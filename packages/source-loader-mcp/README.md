@@ -76,9 +76,10 @@ so a credential never lands in `PRODUCT.md`.
 
 ## What Lands On Disk
 
-One `<id>.md` per item. Frontmatter carries every scalar the item has, not only
-the mapped ones, so a status or an assignee reaches the agent without being
-configured. The three mapped fields are also written under canonical names, so
+One `<id>.md` per item. Frontmatter carries every field the item has except the
+body, not only the mapped ones, so a status, a list of labels, or a nested
+record reaches the agent without being configured. Object keys are sorted at
+every depth, and list order is kept. The three mapped fields are also written under canonical names, so
 a reader sees `title` whether the server called it `subject` or `summary`.
 
 An item is written only when its rendering differs, so an untouched item stays
