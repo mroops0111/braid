@@ -115,14 +115,7 @@ How a `node.name` reads depends on the type it names:
 
 **Strip code jargon too.** The same rule extends to code-side vocabulary: class names, table names, function names, repository ids, route paths, decorators, framework concepts (`Entity`, `Repository`, `Service`, `Controller`, `DAO`, `DTO`, `Saga`). Use the business term the team would say in a meeting. When a code identifier is genuinely the clearest cross-team reference (a public command name a partner team also speaks, an event whose code name shows up in dashboards), put the business term first and the code identifier in parentheses, like `建立訂單 (CreateOrder)` or `Notify Shipping (NotifyShippingPolicy)`. Use the parenthetical sparingly: one or two per description, not every noun. If the description ends up reading like a class diagram in prose, rewrite it.
 
-Recommended skeleton (not a template; adapt freely):
-
-1. **What it is**: one paragraph identifying the node in domain terms.
-2. **Why it exists**: the business reason, not "the spec says so".
-3. **How it connects**: what triggers it, what it triggers, what neighbours matter. Use a bullet list, table, or mermaid diagram for multi-item or flow content; see `content-conventions.md` § `node.description`.
-4. **Caveats**: failure modes, edge cases, things the source explicitly excluded.
-
-Skip any of these the source doesn't ground. A trivial event might be one line; a strategically-critical aggregate might use all four sections.
+How these topics are laid out in the card, the default skeleton or a workspace's own template, is a form rule and lives in `content-conventions.md` § `node.description`.
 
 ## Clarifications: Reviewer Pool and Vocabulary
 

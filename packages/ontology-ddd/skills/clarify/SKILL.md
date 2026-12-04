@@ -10,7 +10,7 @@ braid:
     zh-Hant: 釐清
   order: 200
   summary: Resolve answered clarifications into proposals
-  required-env: [BRAID_WORKSPACE, BRAID_AUDIENCES, BRAID_OUTPUT_FORM, BRAID_UNATTENDED, BRAID_SHARED_REFERENCE, BRAID_ONTOLOGY_REFERENCE]
+  required-env: [BRAID_WORKSPACE, BRAID_AUDIENCES, BRAID_WRITING_STYLE, BRAID_OUTPUT_FORM, BRAID_UNATTENDED, BRAID_SHARED_REFERENCE, BRAID_ONTOLOGY_REFERENCE]
   inputs:
     - name: clarification
       label: Clarification
@@ -166,7 +166,7 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 | `$BRAID_ONTOLOGY_REFERENCE/concept.md` | Before Step 2 | DDD wiring rules, needed when sanity-checking the reviewer's chosen ops against current invariants. |
 | `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 3 | `GraphOperation` variants, status semantics, sizing. |
 | `$BRAID_SHARED_REFERENCE/content-conventions.md` | If you author a new Clarification in Step 2 | Question / candidate-description / rationale conventions. |
-| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 3 | The four server-side validators; self-check supplementary ops here so they don't hit a 400 unnecessarily. |
+| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 3 | The five server-side validators; self-check supplementary ops here so they don't hit a 400 unnecessarily. |
 | `$BRAID_SHARED_REFERENCE/reference-syntax.md` | Whenever prose names a node | Token grammar for node references, and which fields accept them. |
 
 ## Notes

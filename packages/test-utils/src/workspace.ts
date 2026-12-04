@@ -12,6 +12,7 @@ import type {
   StorageDescriptor,
   StorageKind,
   WorkspaceId,
+  WritingStyle,
 } from '@braidhq/schema'
 import { Workspace } from '@braidhq/core'
 import { SourceRole } from '@braidhq/schema'
@@ -38,6 +39,7 @@ export interface MakeWorkspaceOptions {
   readonly mcpServers?: readonly McpServerConfig[]
   readonly storage?: StorageDescriptor
   readonly ontologyId?: string
+  readonly writingStyle?: WritingStyle
 }
 
 /**
@@ -56,6 +58,7 @@ export function makeWorkspace(opts: MakeWorkspaceOptions = {}): Workspace {
     sources: [...(opts.sources ?? [defaultSource(rootPath)])],
     mcpServers: [...(opts.mcpServers ?? [])],
     storage: opts.storage ?? DEFAULT_STORAGE,
+    ...(opts.writingStyle ? { writingStyle: opts.writingStyle } : {}),
   }
   return new Workspace({
     id: id as WorkspaceId,

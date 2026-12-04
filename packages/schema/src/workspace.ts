@@ -5,6 +5,7 @@ import { ReactorConfig } from './reactor.js'
 import { WorkspacePollingConfig } from './source-sync.js'
 import { SourceDescriptor } from './source.js'
 import { StorageDescriptor } from './storage.js'
+import { WritingStyle } from './writing-style.js'
 
 /**
  * owner: settings + members. maintainer: HITL gate + skills. guest: read-only by default. admin is deliberately absent.
@@ -45,6 +46,7 @@ export const ProductManifest = z.object({
   storage: StorageDescriptor,
   reactor: ReactorConfig.optional(),
   polling: WorkspacePollingConfig.optional(),
+  writingStyle: WritingStyle.optional(),
 })
 export type ProductManifest = z.infer<typeof ProductManifest>
 

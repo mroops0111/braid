@@ -10,7 +10,7 @@ braid:
     zh-Hant: 手冊
   summary: Write a container up as a document to look things up in
   hidden: true
-  required-env: [BRAID_WORKSPACE, BRAID_AUDIENCES, BRAID_SHARED_REFERENCE]
+  required-env: [BRAID_WORKSPACE, BRAID_AUDIENCES, BRAID_WRITING_STYLE, BRAID_SHARED_REFERENCE]
   output:
     calls: [showSection, showAnswer, showEvidence, showMatrix, showDiagram, showSubgraph]
     required-calls: [showSection, showAnswer, showSubgraph, showEvidence]
@@ -31,6 +31,7 @@ Nothing in this file is addressed to the reader. These are your constraints, not
 - **Say it once.** A name is a heading or a sentence, not both. Stating the name as a heading and again as the first words of the passage under it is how a generated document doubles its length without adding anything.
 - **The order is not yours.** The material is already nested the way the ontology says this graph nests. Keep that order.
 - **Do not mark status.** The surface reads each node's status from the graph and says so itself, which stays true after somebody settles one. A paragraph of yours announcing that something is a draft is wrong the day after it is written.
+- **The workspace's language and guide.** When `$BRAID_WRITING_STYLE` declares a `language`, write the whole document in it, and read its `guide` before writing when it names one. Its card templates and the server's style checks cover node descriptions, not this document.
 
 ## Initialization
 

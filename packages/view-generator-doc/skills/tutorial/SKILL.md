@@ -10,7 +10,7 @@ braid:
     zh-Hant: 教學
   summary: Teach a container to someone new to the subject
   hidden: true
-  required-env: [BRAID_WORKSPACE, BRAID_AUDIENCES, BRAID_SHARED_REFERENCE]
+  required-env: [BRAID_WORKSPACE, BRAID_AUDIENCES, BRAID_WRITING_STYLE, BRAID_SHARED_REFERENCE]
   output:
     calls: [showSection, showAnswer, showCheck, showDiagram, showSubgraph]
     required-calls: [showSection, showAnswer, showCheck]
@@ -33,6 +33,7 @@ Nothing in this file is addressed to the reader. These are your constraints, not
 - **Name a node, do not describe it.** `show_subgraph` takes ids and the surface draws each node from the graph. Work the idea into your teaching rather than copying the description across.
 - **What the graph has not settled is the interesting part.** Where the material lists a node under `concerns`, teach the open question rather than picking a side nobody established.
 - **No jargon the material did not introduce.**, and none it did introduce without saying what it means first.
+- **The workspace's language and guide.** When `$BRAID_WRITING_STYLE` declares a `language`, write the whole document in it, and read its `guide` before writing when it names one. Its card templates and the server's style checks cover node descriptions, not this document.
 
 ## Initialization
 

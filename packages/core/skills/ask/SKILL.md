@@ -6,7 +6,7 @@ disable-model-invocation: true
 braid:
   category: ask
   summary: Answer questions from the graph and the workspace's declared sources
-  required-env: [BRAID_WORKSPACE, BRAID_SOURCE_ROLES, BRAID_AUDIENCES, BRAID_OUTPUT_FORM, BRAID_UNATTENDED, BRAID_SHARED_REFERENCE, BRAID_ONTOLOGY_REFERENCE]
+  required-env: [BRAID_WORKSPACE, BRAID_SOURCE_ROLES, BRAID_AUDIENCES, BRAID_WRITING_STYLE, BRAID_OUTPUT_FORM, BRAID_UNATTENDED, BRAID_SHARED_REFERENCE, BRAID_ONTOLOGY_REFERENCE]
   allowed-roles: [owner, maintainer, guest]
   inputs:
     - name: question

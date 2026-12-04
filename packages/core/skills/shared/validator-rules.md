@@ -1,10 +1,10 @@
 # Validator Rules
 
-The server runs four validators on every proposal submission (and on Apply). If any reports a `severity: 'error'` issue, the call returns `400` with a `code: BRAID-VAL` body and an `issues[]` array naming each violation. `warning` issues don't block apply but do appear on the proposal review pane.
+The server runs five validators on every proposal submission (and on Apply). If any reports a `severity: 'error'` issue, the call returns `400` with a `code: BRAID-VAL` body and an `issues[]` array naming each violation. `warning` issues don't block apply but do appear on the proposal review pane.
 
 Reading this doc lets a skill self-check its operations before POSTing, avoiding round-trips on issues the LLM can spot locally.
 
-Validator source: `packages/core/src/infrastructure/validation/`.
+The validators live in `packages/core/src/domain/validation/`.
 
 ## 1. OntologyTypeValidator
 
@@ -73,6 +73,27 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 | `edge.dangling-target` | Edge points at a `toNodeId` that doesn't exist |
 
 **How to self-check.** When emitting `addEdge`, the endpoints must either already exist in the model snapshot OR be `addNode`d earlier in the same `operations[]` array. Removing a node (`removeNode`) without first removing edges that touch it leaves orphans. Prefer `updateNode { status: 'deprecated' }` instead.
+
+## 5. StyleValidator
+
+**What it checks.** The name and description of every node the proposal adds or changes, against the workspace's writing style. Nodes the proposal leaves alone are not checked, so a workspace that tightens its style never blocks a proposal over older nodes.
+
+Two checks always run as warnings, since they protect how Studio renders a node. The rest take their level from `$BRAID_WRITING_STYLE` `checks`, and a workspace can raise any of them to `error`, which blocks the proposal like any other error.
+
+**Codes emitted.**
+
+| Code | Check | Default | When |
+|---|---|---|---|
+| `style.markdown-in-name` | always | warning | `node.name` carries markdown |
+| `style.first-block-not-prose` | always | warning | `node.description` opens with a list, table, heading, quote, code, or a bold label |
+| `style.language` | `language` | warning | A line is not in the declared language, or Chinese is in the other script. Runs only when a language is declared |
+| `style.template-missing-section` | `template` | warning | A required section of the type's card template is missing. Runs only for a type with a template |
+| `style.unstructured-long` | `unstructured-long` | warning | A description over 600 characters has no list, table, code block, or section label |
+| `style.punctuation` | `punctuation` | off | An em-dash, a semicolon, or a mid-sentence colon in prose |
+| `style.cjk-spacing` | `cjk-spacing` | off | Chinese sits next to a Latin letter or digit with no space |
+| `style.fullwidth-parens` | `fullwidth-parens` | off | Full-width parentheses `（）` |
+
+**How to self-check.** Read `content-conventions.md` § Language Policy and § `node.description` before writing. Code spans, fenced blocks, URLs, `@node:` tokens, and parentheticals such as `建立訂單 (CreateOrder)` are skipped by the language check, so an identifier never counts as the wrong language.
 
 ## Reading the 400 Response
 

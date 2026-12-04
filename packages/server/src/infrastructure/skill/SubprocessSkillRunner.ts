@@ -271,6 +271,9 @@ export class SubprocessSkillRunner implements SkillRunner {
         // The readers this ontology splits for,
         // so a builtin prompt reads the vocabulary, rather than naming any product's own facets.
         ...this.audiencesEnv(workspace),
+        // How the workspace wants its text written,
+        // so every skill writes to one style rather than each reading the manifest.
+        ...writingStyleEnv(workspace),
         // Absolute paths to the reference docs a prompt may Read, so no SKILL.md carries a location of its own.
         ...this.referenceEnv(workspace, skillId, sessionDir),
         // The form this run was settled on, told rather than left to be inferred.
@@ -881,4 +884,15 @@ export class SubprocessSkillRunner implements SkillRunner {
 async function defaultSpawn(): Promise<SpawnFn> {
   const mod = await import('node:child_process')
   return (command, args, options) => mod.spawn(command, [...args], options)
+}
+
+// Serialise the workspace's writing style into a `BRAID_WRITING_STYLE` env pair,
+// with the guide resolved to an absolute path.
+// Absent when the workspace declares none, so a prompt branches on the variable rather than on an empty object.
+function writingStyleEnv(workspace: Workspace): Record<string, string> {
+  const style = workspace.productManifest.writingStyle
+  if (!style)
+    return {}
+  const wire = { ...style, ...(style.guide ? { guide: join(workspace.rootPath, style.guide) } : {}) }
+  return { BRAID_WRITING_STYLE: JSON.stringify(wire) }
 }

@@ -19,6 +19,10 @@ This is your whole source vocabulary. **Never name a role the list does not cont
 
 The same rule holds as for roles. The list is the vocabulary, and a reader it does not name does not exist for this run.
 
+## The Writing Style
+
+`$BRAID_WRITING_STYLE` is the workspace's own style for generated text, as JSON, and it is unset when the workspace declares none. It applies to every name, description, and document this run writes. `content-conventions.md` § Workspace Writing Style says what each field means and how it ranks against the other rules.
+
 ## The Reference Mounts
 
 - `$BRAID_SHARED_REFERENCE` holds the framework contracts, this file among them.

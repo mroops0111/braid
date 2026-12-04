@@ -10,7 +10,7 @@ braid:
     zh-Hant: 對齊
   order: 300
   summary: Cross-link sources and validate the graph globally
-  required-env: [BRAID_WORKSPACE, BRAID_SOURCE_ROLES, BRAID_AUDIENCES, BRAID_OUTPUT_FORM, BRAID_UNATTENDED, BRAID_CHANGED_UNITS, BRAID_SHARED_REFERENCE, BRAID_ONTOLOGY_REFERENCE]
+  required-env: [BRAID_WORKSPACE, BRAID_SOURCE_ROLES, BRAID_AUDIENCES, BRAID_WRITING_STYLE, BRAID_OUTPUT_FORM, BRAID_UNATTENDED, BRAID_CHANGED_UNITS, BRAID_SHARED_REFERENCE, BRAID_ONTOLOGY_REFERENCE]
   inputs:
     - name: mode
       label: Mode
@@ -210,7 +210,7 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 | `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 7 | `GraphOperation` discriminated union, `DriftIssue` shape, status semantics. |
 | `$BRAID_SHARED_REFERENCE/clarification-format.md` | Before Step 8 | `Clarification` request body and candidate shape. |
 | `$BRAID_SHARED_REFERENCE/content-conventions.md` | Whenever writing a `name`, `description`, `rationale`, or `question` | Plain-text rule, length caps, structural conventions for every user-facing string field. |
-| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 7 | The four server-side validators; self-check ops here so they don't hit a 400 unnecessarily. |
+| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 7 | The five server-side validators; self-check ops here so they don't hit a 400 unnecessarily. |
 | `$BRAID_SHARED_REFERENCE/drift-detection.md` | Step 3 | The framework `DriftIssue` contract, description pattern, severity rules. |
 | `$BRAID_ONTOLOGY_REFERENCE/concept.md` § Drift Dimensions | Step 3, alongside `drift-detection.md` | The dimensions DDD checks, with a worked example finding for each. |
 | `$BRAID_SHARED_REFERENCE/reference-syntax.md` | Whenever prose names a node | Token grammar for node references, and which fields accept them. |

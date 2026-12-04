@@ -1,9 +1,10 @@
-import type { GraphOperation, ModelSnapshot, ValidationCode, ValidationIssue, ValidationResult } from '@braidhq/schema'
+import type { GraphNode, GraphOperation, ModelSnapshot, ValidationCode, ValidationIssue, ValidationResult } from '@braidhq/schema'
 import type { PluginRegistry } from '../domain/plugin/PluginRegistry.js'
 import type { Workspace } from '../domain/workspace/Workspace.js'
 import { Model } from '../domain/model/Model.js'
 import { validateEvidence } from '../domain/validation/validateEvidence.js'
 import { validateOrphanEdges } from '../domain/validation/validateOrphanEdges.js'
+import { validateWritingStyle } from '../domain/validation/validateWritingStyle.js'
 
 export interface ModelValidationServiceDeps {
   pluginRegistry: PluginRegistry
@@ -22,6 +23,8 @@ export interface ModelValidationServiceDeps {
  *     plus any the ontology author adds.
  *     Looked up by `workspace.productManifest.ontologyId` at validate-time,
  *     so switching a workspace's ontology immediately changes which rules apply.
+ *
+ * Proposals also get a third layer, the workspace's writing style, run in `validateOperations` over the nodes the proposal writes.
  *
  * There is no separate `Validator` plugin axis.
  * If user code needs cross-cutting rules in the future,
@@ -71,6 +74,21 @@ export class ModelValidationService {
         }],
       }
     }
-    return this.validate(next, workspace)
+    const result = await this.validate(next, workspace)
+    const style = validateWritingStyle(writtenNodes(snapshot, next), workspace.productManifest.writingStyle)
+    const issues = [...result.issues, ...style]
+    return { ok: issues.every(issue => issue.severity !== 'error'), issues }
   }
+}
+
+/**
+ * The nodes whose text a proposal adds or changes, found by comparing snapshots rather than reading operations,
+ * so a new node whose id the server derived is found the same way as an update.
+ */
+function writtenNodes(before: ModelSnapshot, after: ModelSnapshot): readonly GraphNode[] {
+  const previous = new Map(before.nodes.map(node => [node.id, node]))
+  return after.nodes.filter((node) => {
+    const old = previous.get(node.id)
+    return !old || old.name !== node.name || old.description !== node.description
+  })
 }

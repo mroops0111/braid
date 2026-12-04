@@ -633,6 +633,26 @@ describe('SubprocessSkillRunner', () => {
     expect(invocations[0]!.options.env?.BRAID_SOURCE_ROLES).toBeUndefined()
   })
 
+  it('injects the workspace writing style as BRAID_WRITING_STYLE, with the guide made absolute', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    const { runner, invocations } = await buildRunner({ rootPath })
+    const workspace = makeWorkspace({ rootPath, writingStyle: { language: 'zh-Hant', guide: 'style/CONTENT.md' } })
+
+    await collectRunEvents(runner, workspace, 'q')
+
+    const injected = invocations[0]!.options.env?.BRAID_WRITING_STYLE
+    expect(JSON.parse(injected!)).toEqual({ language: 'zh-Hant', guide: join(rootPath, 'style/CONTENT.md') })
+  })
+
+  it('omits BRAID_WRITING_STYLE when the workspace declares no style', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    const { runner, workspace, invocations } = await buildRunner({ rootPath })
+
+    await collectRunEvents(runner, workspace, 'q')
+
+    expect(invocations[0]!.options.env?.BRAID_WRITING_STYLE).toBeUndefined()
+  })
+
   it('passes --resume to the binding and marks started.resumed=true when resumeSessionId is set', async () => {
     const rootPath = await makeWorkspaceRoot()
     const { runner, workspace, invocations } = await buildRunner({ rootPath })

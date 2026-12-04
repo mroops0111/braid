@@ -6,7 +6,7 @@ import type {
   ValidationIssue,
 } from '@braidhq/schema'
 import type { OntologyValidator } from '../../src/index.js'
-import { makeOntology, makeWorkspace } from '@braidhq/test-utils'
+import { makeNode, makeOntology, makeWorkspace } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { ModelValidationService, PluginRegistry } from '../../src/index.js'
 
@@ -104,6 +104,26 @@ describe('ModelValidationService', () => {
       // Two new nodes without sourceReferences trip the EvidenceValidator (framework invariant).
       expect(result.ok).toBe(false)
       expect(observedNodeCount).toBe(2)
+    })
+
+    it('checks writing style on the nodes the proposal writes, and leaves older nodes alone', async () => {
+      const service = new ModelValidationService({ pluginRegistry: new PluginRegistry() })
+      const evidenced = { sourceReferences: [], missingRoles: ['code'] } as never
+      const before: ModelSnapshot = {
+        nodes: [
+          makeNode('old', { name: 'Old English Name', metadata: evidenced }),
+          makeNode('kept', { name: '保留', metadata: evidenced }),
+        ],
+        edges: [],
+      }
+      const workspace = makeWorkspace({ writingStyle: { language: 'zh-Hant', checks: { language: 'error' } } })
+      const ops = [{ operation: 'updateNode' as const, nodeId: 'kept' as never, patch: { name: 'Kept In English' } }]
+
+      const result = await service.validateOperations(before, ops, workspace)
+
+      expect(result.ok).toBe(false)
+      expect(result.issues.filter(issue => issue.code.startsWith('style.')).map(issue => [issue.code, issue.nodeId]))
+        .toEqual([['style.language', 'kept']])
     })
   })
 })
