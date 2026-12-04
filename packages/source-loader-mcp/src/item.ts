@@ -85,8 +85,9 @@ function withSortedKeys(value: unknown): unknown {
 }
 
 /**
- * A copy of the record without the value at `path`, so the body is not written twice
- * while its siblings under the same parent, such as an `author` beside `content.text`, are still carried.
+ * A copy of the record without the value at `path`,
+ * so the body is not written twice while its siblings under the same parent,
+ * such as an `author` beside `content.text`, are still carried.
  */
 function withoutPath(record: Record<string, unknown>, path: readonly string[]): Record<string, unknown> {
   const [head, ...rest] = path
