@@ -97,7 +97,7 @@ describe('resolveMcpGateway', () => {
     const resolution = resolveMcpGateway(completeEnv, context)
     // Without the extra the gateway starts and then refuses every call,
     // since it cannot verify the token the caller arrived with.
-    expect(resolution.kind === 'ready' && resolution.gatewayPackage).toBe('openapi-mcp-gateway[oidc]')
+    expect(resolution.kind === 'ready' && resolution.gatewayPackage).toBe('openapi-mcp-gateway[oidc]<1')
     const pinned = resolveMcpGateway({ ...completeEnv, BRAID_MCP_GATEWAY_PACKAGE: 'openapi-mcp-gateway[oidc]==1.2.3' }, context)
     expect(pinned.kind === 'ready' && pinned.gatewayPackage).toBe('openapi-mcp-gateway[oidc]==1.2.3')
   })

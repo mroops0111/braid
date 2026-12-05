@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path'
 import { carriedEvents, ConflictError, describeViolations, newBlockId, newSkillRunId, NotFoundError, restateRunId, runScope, ServiceUnavailableError, validateOutput } from '@braidhq/core'
 import { AbsolutePath as AbsolutePathSchema, localize, McpServerId, rendersBlocks, settleOutputForm, settleRenderCalls, SkillEvent as SkillEventSchema, SkillRunId as SkillRunIdSchema, splitSkillId } from '@braidhq/schema'
 import { sessionDirPath } from '../_shared/paths.js'
+import { GATEWAY_REQUIREMENT } from '../mcp/mcpGatewaySettings.js'
 import { type AsyncQueue, createAsyncQueue } from './asyncQueue.js'
 import { BUILTIN_SKILL_NAMESPACE } from './FsSkillRegistry.js'
 import { attachOutputBuffers, type LineParser } from './subprocessEventStream.js'
@@ -64,7 +65,7 @@ export interface SubprocessSkillRunnerDeps {
   /**
    * Enables the built-in `braid-core` MCP gateway.
    * When set, every spawned skill gets a stdio MCP server entry,
-   * running `<uvxBin> openapi-mcp-gateway --spec <specUrl> --transport stdio`.
+   * running `<uvxBin> --from <GATEWAY_REQUIREMENT> openapi-mcp-gateway --spec <specUrl> --transport stdio`.
    * claude spawns the gateway as a per-session child.
    * The gateway fetches the OpenAPI spec from `specUrl`,
    * and exposes the REST surface as MCP tools such as `braid_search_nodes`.
@@ -191,6 +192,8 @@ export class SubprocessSkillRunner implements SkillRunner {
       declaredCalls: manifest.frontmatter.braid.output?.calls,
     })
     const gatewayArgs = [
+      '--from',
+      GATEWAY_REQUIREMENT,
       'openapi-mcp-gateway',
       '--spec',
       this.deps.coreGateway?.specUrlFor(toolSurface, outputForm, renderCalls) ?? '',
@@ -458,7 +461,7 @@ export class SubprocessSkillRunner implements SkillRunner {
 
   private probeGateway(spawnFn: SpawnFn, uvxBin: string, specUrl: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const child = spawnFn(uvxBin, ['openapi-mcp-gateway', '--spec', specUrl, '--dry-run'], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawnFn(uvxBin, ['--from', GATEWAY_REQUIREMENT, 'openapi-mcp-gateway', '--spec', specUrl, '--dry-run'], { stdio: ['ignore', 'pipe', 'pipe'] })
       let output = ''
       const collect = (chunk: string): void => {
         output += chunk

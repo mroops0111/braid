@@ -2,6 +2,7 @@ import type { AppDependencies } from './composeApp.js'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
 import { createLogger } from '@braidhq/core'
+import { GATEWAY_REQUIREMENT } from './infrastructure/mcp/mcpGatewaySettings.js'
 import { reapOrphanRuns } from './infrastructure/skill/orphanReaper.js'
 
 /**
@@ -85,7 +86,7 @@ export async function startupAfterServe(deps: AppDependencies): Promise<void> {
 // This lives in the after-serve pass, not composition, so it stays out of tests that build the app directly.
 function warmGateway(): void {
   const uvxBin = process.env.BRAID_UVX_BIN || 'uvx'
-  const child = spawn(uvxBin, ['openapi-mcp-gateway', '--help'], { stdio: 'ignore' })
+  const child = spawn(uvxBin, ['--from', GATEWAY_REQUIREMENT, 'openapi-mcp-gateway', '--help'], { stdio: 'ignore' })
   child.once('error', () => {})
   child.unref()
   const timer = setTimeout(() => child.kill(), 30_000)
