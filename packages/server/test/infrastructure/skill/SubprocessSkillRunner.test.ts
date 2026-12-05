@@ -327,6 +327,34 @@ describe('SubprocessSkillRunner', () => {
     expect(invocations[0]!.args).toEqual(expect.arrayContaining(['openapi-mcp-gateway', '--dry-run']))
   })
 
+  it('pins the gateway release in the pre-flight and in the agent\'s MCP entry, since 1.0 renamed the flags Braid passes', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    let gatewayArgs: readonly string[] | undefined
+    const { runner, workspace, invocations } = await buildRunner({
+      rootPath,
+      coreGateway: { specUrlFor: (category, form, calls) => `http://localhost:4321/openapi/runs/${category}/${form}/openapi.json?calls=${calls.join(',')}` },
+      sequence: [{ stdoutLines: [], exitCode: 0 }, { stdoutLines: [], exitCode: 0 }],
+      buildAgentBinding: (descriptor) => {
+        const inner = new ClaudeCodeAgentBinding(descriptor)
+        return {
+          descriptor: inner.descriptor,
+          parseLine: (line, now) => inner.parseLine(line, now),
+          resolveSpawn: async (input) => {
+            const core = input.mcpServers.find(server => server.id === 'braid-core')
+            gatewayArgs = core?.transport === 'stdio' ? core.args : undefined
+            return inner.resolveSpawn(input)
+          },
+        }
+      },
+    })
+
+    await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
+
+    const pinned = ['--from', 'openapi-mcp-gateway<1', 'openapi-mcp-gateway']
+    expect(invocations[0]!.args.slice(0, 3)).toEqual(pinned)
+    expect(gatewayArgs?.slice(0, 3)).toEqual(pinned)
+  })
+
   it('points the gateway at the loopback API, since the spec names the public one', async () => {
     const rootPath = await makeWorkspaceRoot()
     let gatewayArgs: readonly string[] | undefined
