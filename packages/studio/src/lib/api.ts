@@ -206,7 +206,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ sourceId, location }),
     }),
-  authConfig: () => fetchJson<AuthConfig>('/auth/config'),
+  authConfig: (signal?: AbortSignal) => fetchJson<AuthConfig>('/auth/config', signal ? { signal } : undefined),
   listAgents: () => fetchJson<{ agents: AgentSummary[] }>('/agents'),
   getAgentCredential: (agentKind: string) =>
     fetchJson<AgentCredentialStatus>(`/users/me/agent-credentials/${agentKind}`),

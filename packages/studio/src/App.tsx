@@ -24,6 +24,7 @@ import { WorkspaceDetailsSheet } from './components/WorkspaceDetailsSheet'
 import { asNodeId } from './lib/brands'
 import { useLandingSurface, useSurfaceReach } from './lib/landingSurface'
 import { useBatchStatus, useReactorCycles, useWorkspaces } from './lib/queries'
+import { getServerUrl } from './lib/serverUrl'
 import { useAuthGate } from './lib/useAuthGate'
 import { GraphNavigationContext } from './lib/useGraphNavigation'
 import { useResetOnRemoteChange } from './lib/useRemoteWorkspaces'
@@ -47,6 +48,8 @@ export function App() {
   const gate = useAuthGate()
   if (gate.status === 'loading')
     return <BootScreen />
+  if (gate.status === 'unreachable')
+    return <UnreachableScreen retrying={gate.retrying} onRetry={gate.retry} />
   if (gate.status === 'login')
     return <LoginPage initialError={gate.error ?? null} />
   return <AppInner />
@@ -58,6 +61,25 @@ function BootScreen() {
     <div className="flex h-screen items-center justify-center bg-background text-xs text-muted-foreground">
       {t('common.loading')}
     </div>
+  )
+}
+
+function UnreachableScreen({ retrying, onRetry }: { retrying: boolean, onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <main className="flex h-screen flex-col items-center justify-center bg-background px-6 text-foreground">
+      <div role="alert" className="w-full max-w-sm space-y-6">
+        <header className="space-y-2 text-center">
+          <h1 className="text-base font-semibold">{t('shell.unreachable.title')}</h1>
+          <p className="text-xs break-words text-muted-foreground">
+            {t('shell.unreachable.description', { url: getServerUrl() })}
+          </p>
+        </header>
+        <Button type="button" size="lg" className="w-full" onClick={onRetry} disabled={retrying}>
+          {retrying ? t('shell.unreachable.retrying') : t('shell.unreachable.tryAgain')}
+        </Button>
+      </div>
+    </main>
   )
 }
 

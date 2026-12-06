@@ -65,6 +65,12 @@ const shell: typeof en = {
     signIn: '登入',
     notConfigured: '此伺服器尚未設定登入方式。請聯絡管理員設定。',
   },
+  unreachable: {
+    title: '無法連線到伺服器',
+    description: 'Studio 沒有收到 {url} 的回應。請確認伺服器正在執行且可以連線，然後再試一次。',
+    tryAgain: '再試一次',
+    retrying: '正在重試…',
+  },
   userPicker: {
     renameAccount: '重新命名帳號',
     dialogTitle: '帳號名稱',

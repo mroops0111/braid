@@ -71,6 +71,13 @@ export const shell = {
     signIn: 'Sign In',
     notConfigured: 'No sign-in is configured on this server. Ask the admin to set one up.',
   },
+  // Boot screen when the server never answered.
+  unreachable: {
+    title: 'Can\'t Reach the Server',
+    description: 'Studio got no answer from {url}. Check that the server is running and reachable, then try again.',
+    tryAgain: 'Try Again',
+    retrying: 'Trying Again…',
+  },
   // Account picker and rename dialog.
   userPicker: {
     renameAccount: 'Rename Account',

@@ -622,7 +622,7 @@ function CanvasInner({ workspaceId, source, embedded = false, selectedNodeId: co
                 nodesDraggable
                 nodesConnectable={false}
               >
-                <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="hsl(var(--border))" />
+                <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border)" />
                 {!embedded && (
                   <MiniMap
                     pannable

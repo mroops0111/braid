@@ -44,6 +44,7 @@ export default defineConfig({
         'src/lib/views.ts',
         'src/lib/conversations.ts',
         'src/lib/skillGroups.ts',
+        'src/lib/workspaceEventChannel.ts',
       ],
       thresholds: {
         statements: 80,

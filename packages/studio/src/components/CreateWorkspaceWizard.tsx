@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
-import { api, workspaceEventsUrl } from '@/lib/api'
+import { api } from '@/lib/api'
 import { asMcpServerId, asOntologyId, asStorageKind } from '@/lib/brands'
 import { type ErrorCase, humaniseApiError } from '@/lib/errors'
 import { useLocale } from '@/lib/i18n'
@@ -16,6 +16,7 @@ import { queryKeys, useOntologies, useSourceLoaders } from '@/lib/queries'
 import { draftPathSegment, loaderKindLabel, nameToId, STUDIO_KNOWN_LOADER_KINDS, toSourceDescriptor } from '@/lib/sourceDraft'
 import { useGithubOAuth } from '@/lib/useGithubOAuth'
 import { useGoogleOAuth } from '@/lib/useGoogleOAuth'
+import { subscribeWorkspaceEvents } from '@/lib/workspaceEventChannel'
 import { MarkdownDescriptionField } from './MarkdownDescriptionField'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
@@ -794,17 +795,16 @@ function ProgressStep({ workspaceName, status, error, provision, expectedSources
   useEffect(() => {
     if (status !== 'pending' || !workspaceName)
       return
-    const source = new EventSource(workspaceEventsUrl(workspaceName))
-    const onSynced = (event: MessageEvent): void => {
-      try {
-        const data = JSON.parse(event.data) as { sourceId?: string }
-        if (data.sourceId)
-          setSyncedIds(prev => new Set(prev).add(data.sourceId!))
-      }
-      catch {}
-    }
-    source.addEventListener('source.synced', onSynced as EventListener)
-    return () => source.close()
+    return subscribeWorkspaceEvents(workspaceName, {
+      'source.synced': (event) => {
+        try {
+          const data = JSON.parse(event.data) as { sourceId?: string }
+          if (data.sourceId)
+            setSyncedIds(prev => new Set(prev).add(data.sourceId!))
+        }
+        catch {}
+      },
+    })
   }, [status, workspaceName])
 
   if (status === 'pending') {
