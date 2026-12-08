@@ -4,13 +4,14 @@ import { wrapText } from './layout'
 import { measureText, SANS } from './measure'
 
 export const NODE_W = 180
-export const NODE_H = 50
+// Tall enough for a type label, two title lines and the type bar beneath them, the same three rows a region card has.
+export const NODE_H = 64
 /** Space between a title or type label and the drift badge beside it. */
 export const BADGE_GAP = 8
-const NODE_FONT = `600 12px ${SANS}`
+const NODE_FONT = `600 13px ${SANS}`
 
 // The type label's size in `.map-node .type-label`, and how wide a small cap runs against a capital at that size, as measured in Overpass.
-const TYPE_LABEL_PX = 9.5
+const TYPE_LABEL_PX = 10
 const SMALL_CAP_SCALE = 0.72
 
 export function MapNode({ x, y, colors, kind, typeLabel, title, fullTitle, drift, selected, cited, dim, added = false, change, onActivate }: {
@@ -64,11 +65,14 @@ export function MapNode({ x, y, colors, kind, typeLabel, title, fullTitle, drift
       {(selected || cited) && <rect className="halo" x={-5} y={-5} width={NODE_W + 10} height={NODE_H + 10} rx={7} />}
       <rect className="b" width={NODE_W} height={NODE_H} rx={4} />
       <rect className="focus-ring" data-export-skip x={-4} y={-4} width={NODE_W + 8} height={NODE_H + 8} rx={7} />
-      <text className="type-label" x={10} y={15}>{label}</text>
-      {colors.length > 1 && colors.slice().reverse().map((color, i) => (
-        <rect key={`${color}-${i}`} x={NODE_W - 10 - (i + 1) * 14} y={NODE_H - 11} width={11} height={4} rx={2} fill={color} />
-      ))}
-      {lines.map((line, i) => <text key={i} className="title" x={10} y={30 + i * 14}>{line}</text>)}
+      <text className="type-label" x={10} y={16}>{label}</text>
+      {lines.map((line, i) => <text key={i} className="title" x={10} y={33 + i * 16}>{line}</text>)}
+      {/* The type as a bar along the foot, as a region card shows its make-up, split evenly where a stack holds several types. */}
+      {colors.map((color, i) => {
+        const room = NODE_W - 20
+        const w = room / Math.max(1, colors.length)
+        return <rect key={`${color}-${i}`} x={10 + i * w} y={NODE_H - 10} width={Math.max(0, w - (colors.length > 1 ? 1.5 : 0))} height={4} rx={2} fill={color} />
+      })}
       {drift > 0 && <DriftBadge right={NODE_W - 6} centerY={11.5} count={drift} size={10} />}
     </g>
   )

@@ -34,7 +34,7 @@ import { ancestorsOf, foldRegion, indexRegions, readHierarchy, regionLinks } fro
 /** Most nodes and stacks a region draws before its fold climbs a level. */
 const BUDGET = 32
 /** Fitting never shrinks text below this, a region wider than the pane scrolls instead. */
-const MIN_FIT_ZOOM = 0.85
+const MIN_FIT_ZOOM = 0.8
 /**
  * The overview is a picture of the whole workspace, so it fits the pane further down than a region does.
  * Its cards stay legible as shapes and counts, and a region opens at a readable zoom.

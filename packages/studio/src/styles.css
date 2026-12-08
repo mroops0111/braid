@@ -374,8 +374,8 @@
   .map-edge {
     fill: none;
     stroke: var(--muted-foreground);
-    stroke-opacity: 0.55;
-    stroke-width: 1.25;
+    stroke-opacity: 0.75;
+    stroke-width: 1.5;
   }
   .map-edge.hot {
     stroke: var(--rule);
@@ -400,24 +400,24 @@
     stroke-width: 4px;
   }
 
+  /* A node is the region card at its smallest tier: a white plate in an ink rule, its type a bar along the foot. */
   .map-node rect.b {
-    fill: color-mix(in oklab, var(--type) 9%, var(--card));
-    stroke: var(--type);
-    stroke-width: 1.6;
+    fill: var(--card);
+    stroke: var(--rule);
+    stroke-width: 1.25;
   }
   .map-node:hover rect.b {
-    stroke: var(--rule);
-    stroke-width: 2;
+    fill: var(--accent);
   }
   /* Small caps at semibold with no tracking, as NodeTypeBadge sets the same label. */
   .map-node .type-label {
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 600;
     font-variant-caps: all-small-caps;
     fill: var(--muted-foreground);
   }
   .map-node .title {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
   }
   /* Selection keeps the type's tint and says "you are here" with a signal halo and a heavier rule. */
