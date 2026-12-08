@@ -6,6 +6,7 @@ import { EvidenceDetailContext, PendingOperationsContext, WorkspaceScopeContext 
 import { usePendingProposals } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useRun } from '@/lib/useRun'
+import { Markdown } from '../SkillTranscript/Markdown'
 import { renderBlock } from './renderBlock'
 import { RunActivity } from './RunActivity'
 
@@ -60,7 +61,7 @@ export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = fal
     <WorkspaceScopeContext value={workspaceId}>
       <PendingOperationsContext value={pending}>
         <EvidenceDetailContext value="full">
-          <section className="flex flex-col gap-3 border-b border-border px-5 py-4">
+          <section className="flex flex-col gap-3 border-b border-border px-4 py-4">
             {!hideHeading && (
               <h2 className="text-xs font-medium text-muted-foreground">
                 {heading ?? t('inbox.reasoning')}
@@ -73,6 +74,18 @@ export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = fal
             ))}
             {blocks.length === 0 && !running && events.length === 0 && (
               <p className="text-xs text-muted-foreground">{t('inbox.reasoningLoading')}</p>
+            )}
+            {/* A step such as extraction leaves no blocks, only its narration.
+                Its closing message is its own account of what it did, so that stands in, rather than an empty section. */}
+            {blocks.length === 0 && !running && events.length > 0 && (
+              <>
+                <p className="text-xs text-muted-foreground">{t('inbox.reasoningNoBlocks')}</p>
+                {activity.narration && (
+                  <div className="text-sm">
+                    <Markdown text={activity.narration} />
+                  </div>
+                )}
+              </>
             )}
           </section>
         </EvidenceDetailContext>

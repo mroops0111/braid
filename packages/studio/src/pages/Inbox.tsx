@@ -1,10 +1,9 @@
 import type { Clarification, CoverageStage, Locale, ProposalId, RunRecord } from '@braidhq/schema'
-import type { ReactNode } from 'react'
 import type { Placement } from '@/components/handoff/placement'
 import type { HandoffReceipt } from '@/components/handoff/receipt'
 import type { Item } from '@/lib/inboxItems'
 import { localize } from '@braidhq/schema'
-import { ChevronDown, ChevronRight, Inbox as InboxIcon, Loader2 } from 'lucide-react'
+import { Inbox as InboxIcon, Loader2 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RunBlocks } from '@/components/blocks/RunBlocks'
@@ -24,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
+import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { useLocaleFormat } from '@/lib/i18n'
 import { buildItems } from '@/lib/inboxItems'
 import { useClarificationByStatus, useCoverage, useMe, useProposalsByStatus, useRuns, useWorkspaceMembers } from '@/lib/queries'
@@ -42,7 +42,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   focusedProposalId?: ProposalId | null
   onFocusConsumed?: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [kind, setKind] = useState<KindFilter>('all')
   const [listOpen, setListOpen] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -225,13 +225,14 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
             </SurfaceBand>
             <PaletteProvider value={palette}>
               <ul ref={listRef} aria-keyshortcuts="j k" className="flex-1 overflow-y-auto scrollbar-thin">
+                {/* One flat queue, each row saying which step raised it, as Ask and History list theirs without headings. */}
                 {groups.map(group => (
                   <Fragment key={group.key}>
-                    <RunGroupHeader group={group} runs={runsById} stages={coverage.data?.stages ?? []} />
                     {group.items.map(item => (
                       <InboxRow
                         key={item.id}
                         item={item}
+                        step={stepOf(group, runsById, coverage.data?.stages ?? [], i18n.language)}
                         placement={placements.get(item.id) ?? NO_PLACEMENT}
                         viewerId={me?.id}
                         active={item.id === selectedId}
@@ -298,10 +299,10 @@ function matchesFilter(item: Item, filter: Exclude<KindFilter, 'all'>): boolean 
  * One waiting item, the thing to decide, with the run that raised it folded underneath.
  *
  * Keyed by the item, so which question is open belongs to the item, rather than to the pane.
- * The decision is the one primary view.
- * The run's reasoning and its full record answer why, which a reviewer opens when the decision alone does not settle it,
- * so they sit in a disclosure under the record rather than as a second row of tabs above it.
+ * The decision is the first view, with the run's basis and its full log a tab away, as Ask lays out an answer.
  */
+type DetailView = 'record' | 'reasoning' | typeof TRANSCRIPT_VIEW
+
 function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, proposalView, onProposalViewChange }: {
   workspaceId: string
   item: Item
@@ -315,9 +316,17 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
   // Which of a parked run's questions is open.
   // The run is one item, so moving between its questions, must not move the reader off it.
   const [questionId, setQuestionId] = useState<string | null>(null)
+  const [view, setView] = useState<DetailView>('record')
   // A running item and a parked one are keyed by the run itself.
   // Everything else names the run that produced it.
   const runId = item.kind === 'running' || item.kind === 'parked' ? item.id : item.record.skillRunId
+  const run = useRun(workspaceId, runId ?? null)
+  const events = run?.events.length ?? 0
+
+  useEffect(() => {
+    if (runId)
+      runStore.loadRun(workspaceId, runId, 'inbox')
+  }, [workspaceId, runId])
 
   const openQuestion = item.kind === 'parked'
     ? item.questions.find(question => question.id === questionId) ?? item.questions[0]!
@@ -328,18 +337,31 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
     return (
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         <RunBlocks workspaceId={workspaceId} runId={runId} />
-        <div className="px-4 py-4">
-          <RunDisclosure workspaceId={workspaceId} runId={runId} reasoning={false} />
-        </div>
       </div>
     )
   }
 
-  const runRecord = runId ? <RunDisclosure workspaceId={workspaceId} runId={runId} reasoning /> : undefined
+  // The same control the Ask surface uses, in the same place: the record, why it was raised, and the run's full log.
+  // Tabs rather than folds under the record, because Ask reads its answer the same way, and a fold at the foot of a long record goes unseen.
+  const viewToggle = (
+    <Tabs value={view} onValueChange={value => setView(value as DetailView)}>
+      <TabsList variant="line">
+        <TabsTrigger value="record">
+          {t(item.kind === 'proposal' ? 'inbox.view.change' : 'inbox.view.question')}
+        </TabsTrigger>
+        <TabsTrigger value="reasoning">{t('inbox.view.reasoning')}</TabsTrigger>
+        <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
+          {t('ask.view.transcript')}
+          {events > 0 && <span className="text-muted-foreground tabular-nums">{events}</span>}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {item.kind === 'parked' && item.questions.length > 1 && (
+      {runId && <SurfaceBand className="px-4">{viewToggle}</SurfaceBand>}
+      {item.kind === 'parked' && item.questions.length > 1 && view === 'record' && (
         // One run, several doubts.
         // They are answered together, so they share an item,
         // and this is how a reader moves between them, without losing their place in the queue.
@@ -359,104 +381,38 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col">
-        {openQuestion
-          ? (
-              <ClarificationDetail
-                key={openQuestion.id}
-                workspaceId={workspaceId}
-                ticket={openQuestion}
-                onComplete={item.kind === 'parked' && item.questions.length > 1 ? () => {} : onComplete}
-                onSettled={onSettled}
-                onReceipt={onReceipt}
-                runRecord={runRecord}
-              />
-            )
-          : item.kind === 'proposal'
+        {view === TRANSCRIPT_VIEW && runId
+          ? <RunTranscript workspaceId={workspaceId} runId={runId} />
+          : view === 'reasoning' && runId
             ? (
-                <ProposalDetail
-                  workspaceId={workspaceId}
-                  proposal={item.record}
-                  onComplete={onComplete}
-                  onReceipt={onReceipt}
-                  previewView={proposalView}
-                  onPreviewViewChange={onProposalViewChange}
-                  runRecord={runRecord}
-                />
+                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+                  <RunBlocks workspaceId={workspaceId} runId={runId} hideHeading />
+                </div>
               )
-            : null}
+            : openQuestion
+              ? (
+                  <ClarificationDetail
+                    key={openQuestion.id}
+                    workspaceId={workspaceId}
+                    ticket={openQuestion}
+                    onComplete={item.kind === 'parked' && item.questions.length > 1 ? () => {} : onComplete}
+                    onSettled={onSettled}
+                    onReceipt={onReceipt}
+                  />
+                )
+              : item.kind === 'proposal'
+                ? (
+                    <ProposalDetail
+                      workspaceId={workspaceId}
+                      proposal={item.record}
+                      onComplete={onComplete}
+                      onReceipt={onReceipt}
+                      previewView={proposalView}
+                      onPreviewViewChange={onProposalViewChange}
+                    />
+                  )
+                : null}
       </div>
-    </div>
-  )
-}
-
-/**
- * The run behind an item, folded: its reasoning and its full record, each opened on demand.
- * Both are read from the same stream, which is loaded only once one is opened.
- */
-function RunDisclosure({ workspaceId, runId, reasoning }: {
-  workspaceId: string
-  runId: string | undefined
-  /** False where the reasoning is already the view above, so it is not offered twice. */
-  reasoning: boolean
-}) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState<'reasoning' | 'transcript' | null>(null)
-  const run = useRun(workspaceId, runId ?? null)
-  const events = run?.events.length ?? 0
-
-  useEffect(() => {
-    if (runId && open)
-      runStore.loadRun(workspaceId, runId, 'inbox')
-  }, [workspaceId, runId, open])
-
-  if (!runId)
-    return null
-  const toggle = (which: 'reasoning' | 'transcript'): void => setOpen(current => current === which ? null : which)
-
-  return (
-    <section className="space-y-1 border-t border-border pt-3">
-      {reasoning && (
-        <Disclosure label={t('inbox.view.reasoning')} open={open === 'reasoning'} onToggle={() => toggle('reasoning')}>
-          <div className="overflow-hidden rounded-md border border-border bg-card [&>section]:border-b-0">
-            <RunBlocks workspaceId={workspaceId} runId={runId} hideHeading />
-          </div>
-        </Disclosure>
-      )}
-      <Disclosure
-        label={t('ask.view.transcript')}
-        meta={events > 0 ? String(events) : undefined}
-        open={open === 'transcript'}
-        onToggle={() => toggle('transcript')}
-      >
-        {/* A transcript scrolls itself, so it gets a box of its own rather than stretching the column. */}
-        <div className="flex h-[28rem] flex-col overflow-hidden rounded-md border border-border bg-card">
-          <RunTranscript workspaceId={workspaceId} runId={runId} />
-        </div>
-      </Disclosure>
-    </section>
-  )
-}
-
-function Disclosure({ label, meta, open, onToggle, children }: {
-  label: string
-  meta?: string | undefined
-  open: boolean
-  onToggle: () => void
-  children: ReactNode
-}) {
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex min-h-9 w-full items-center gap-2 rounded-md text-left text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-        {label}
-        {meta && <span className="font-normal">{meta}</span>}
-      </button>
-      {open && <div className="mt-1">{children}</div>}
     </div>
   )
 }
@@ -519,45 +475,16 @@ function earliest(times: readonly (string | undefined)[]): string | undefined {
   return times.filter((time): time is string => Boolean(time)).sort()[0]
 }
 
-/**
- * A run's heading in the queue: which step, when it started, and what it left.
- * What it left is said here once, so the rows under it need not each repeat their kind.
- */
-function RunGroupHeader({ group, runs, stages }: {
-  group: RunGroup
-  runs: ReadonlyMap<string, RunRecord>
-  stages: readonly CoverageStage[]
-}) {
-  const { t, i18n } = useTranslation()
-  const { formatRelativeTime, formatDateTime } = useLocaleFormat()
-  const { skillId, at } = group.key === NO_RUN ? { skillId: undefined, at: undefined } : describeRun(group, runs)
-  const step = group.key === NO_RUN ? t('inbox.group.noRun') : nameStep(skillId, stages, i18n.language) ?? t('inbox.group.unknownStep')
-  const clarifications = group.items.reduce((sum, item) => sum + (item.kind === 'parked' ? item.questions.length : item.kind === 'question' ? 1 : 0), 0)
-  const proposals = group.items.filter(item => item.kind === 'proposal').length
-  const running = group.items.some(item => item.kind === 'running')
-  const left = [
-    running ? t('inbox.kind.running') : null,
-    clarifications > 0 ? t('inbox.group.clarifications', { count: clarifications }) : null,
-    proposals > 0 ? t('inbox.group.proposals', { count: proposals }) : null,
-  ].filter(Boolean).join(' · ')
-
-  return (
-    <li role="presentation" className="sticky top-0 z-10 flex items-baseline gap-1.5 border-b border-border bg-background px-4 pt-3 pb-1.5 text-xs">
-      <span className="min-w-0 truncate font-medium text-muted-foreground">{step}</span>
-      {at && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="shrink-0 text-2xs text-muted-foreground">{formatRelativeTime(at)}</span>
-          </TooltipTrigger>
-          <TooltipContent>{formatDateTime(at)}</TooltipContent>
-        </Tooltip>
-      )}
-      <span className="ml-auto shrink-0 text-2xs text-muted-foreground">{left}</span>
-    </li>
-  )
+/** Which step of the pipeline raised a group's items, or nothing when no run is on record to name it. */
+function stepOf(group: RunGroup, runs: ReadonlyMap<string, RunRecord>, stages: readonly CoverageStage[], language: string): string | undefined {
+  if (group.key === NO_RUN)
+    return undefined
+  return nameStep(describeRun(group, runs).skillId, stages, language) ?? undefined
 }
 
-function InboxRow({ item, active, onSelect, placement, viewerId }: {
+function InboxRow({ item, active, onSelect, placement, viewerId, step }: {
+  /** The pipeline step that raised it, said on the row now that the queue has no run headings. */
+  step: string | undefined
   item: Item
   active: boolean
   onSelect: () => void
@@ -603,6 +530,7 @@ function InboxRow({ item, active, onSelect, placement, viewerId }: {
                   </span>
                 </span>
               ),
+            step && <span key="step" className="shrink-0">{step}</span>,
             item.kind === 'parked' && item.questions.length > 1 && (
               <span key="count" className="shrink-0">{t('inbox.group.clarifications', { count: item.questions.length })}</span>
             ),

@@ -52,6 +52,8 @@ Shapes stay plain so the ink rules and the signal colour carry the meaning.
 - **Plates**: content groups are `rounded-md border` plates. A plate written for one reader carries an ink rule across its top (`shadow-[inset_0_3px_0_var(--rule)]`). A drift or conflict plate takes the signal ground.
 - **No Side Stripes**: no coloured `border-l` accents on cards, rows, or callouts. A selected list row is a plate boxed in a thin ink rule (`ListRow`), a selected map node gains a heavier ink border and a halo, and the sidebar's current surface is a reversed plate.
 - **Type Marks**: a node type is a short bar in its colour followed by its label in ink (`NodeTypeBadge`), the same as the map legend. A mark on a thing, a badge or a map plate, sets the label in small caps. A control that lists types, the legend or a filter, sets it as the ontology wrote it. An edge type is a mark too, in small caps in a table cell or a drawer's relation row, but a label drawn along an edge on the canvas or map is inline and stays as written.
+- **Inline Node Tags**: a node named in prose (`ReferenceTag`) is ink text on a 14% tint of its type's colour, the ground its card takes on the map. No strip and no box, so a paragraph dense with names still reads as a paragraph.
+- **Status, Type, and Count**: a state a record is in (pending, applied, failed) is a `StatusBadge`. What kind of thing it is, a node type, is the type bar. A number is plain text. A row never shows the same fact twice.
 - **Drift Mark**: a signal-yellow dot, or a rounded pill with a dot and a count on map plates. Never a warning triangle.
 - **Radii** stay small (`--radius` is 0.25rem). Shadows are rare and only for overlays.
 
@@ -60,8 +62,12 @@ Shapes stay plain so the ink rules and the signal colour carry the meaning.
 Every surface sits in the same shell and reuses the same few panes, so a reader learns the layout once.
 
 - **Shell**: a navy rail on the left (`w-60`, or `w-14` collapsed), a workspace header with a 3px ink rule, then at most one banner per concern (sources, reactor, batch, run) and the surface.
-- **Surfaces** use `SurfaceLayout`, which holds an optional list pane, the main column, and an optional detail pane. Reading columns stay near 70 characters.
-- **Detail panes** share `DetailPanel`. It sets badges, a bold title, the id in mono, and an ink rule above the sections.
+- **Surfaces** use `SurfaceLayout`, which holds an optional list pane, the main column, and an optional detail pane.
+- **Width**: a detail pane's content runs its full width, so every block ends at the same edge. The exceptions are a document read as an article and the batch form, which sit in a centred column.
+- **List Rows** are one shape on every queue (Ask, Inbox, History, Activity): the title first at body size, clamped to two lines (`ListRowTitle`), then one muted `text-2xs` line (`ListRowMeta`). That line carries what the row is about on the left, joined by middle dots, and its time alone at the right edge, so the times form one column down the list. A row shows only its own time. One that has none shows none rather than borrowing another. Lists have no group headings; a fact a heading would carry goes into each row's line. Build is the exception: its rows are a table, with fixed columns aligned across rows.
+- **Record Views**: a record with a run behind it offers the same tabs Ask does, under the pane's band: the record itself first (answer, question, or change), then its basis, then the run's transcript with its event count. Nothing that explains a record is folded at the foot of it.
+- **Detail panes** share one header: status badges, a `text-base` semibold title, the id in mono `text-2xs` beneath, then an ink rule (`border-rule`) above the sections. Actions on the record sit in the header (History) or in a footer bar when they settle it (Inbox). Section titles inside are `text-xs font-medium text-muted-foreground`.
+- **List Toggle**: a list is put away and brought back with the panel glyph (`PanelLeftClose` / `PanelLeftOpen`) at every width, never a list or menu glyph, which belongs to the rail's drawer.
 - **The map** owns its whole surface. Its drawer overlays from the right at 384px with an ink left rule, so opening it never relayouts the map.
 - **Reference Peek**: a node mentioned anywhere opens in the peek beside the current surface, and the reader keeps their place. "Open in graph" is the explicit way to leave.
 

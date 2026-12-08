@@ -1,5 +1,4 @@
 import type { Clarification, ClarificationCandidate, ClarificationStatus, ExternalReference, GraphOperation, NodeId, ProposalId } from '@braidhq/schema'
-import type { ReactNode } from 'react'
 import type { HandoffReceipt } from './receipt'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Clock, ExternalLink, Pencil, SkipForward, X } from 'lucide-react'
@@ -131,7 +130,6 @@ export function ClarificationDetail({
   onComplete,
   onSettled,
   onReceipt,
-  runRecord,
 }: {
   workspaceId: string
   ticket: Clarification
@@ -148,8 +146,6 @@ export function ClarificationDetail({
   onSettled?: (ticket: Clarification) => void
   /** Told what was decided, so the surface can say so after the question has left the queue. */
   onReceipt?: (receipt: HandoffReceipt) => void
-  /** The run's own account, folded under the evidence, since it is the reasoning rather than the thing decided. */
-  runRecord?: ReactNode
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -325,7 +321,6 @@ export function ClarificationDetail({
             <ExternalRefs refs={ticket.externalReferences} />
           )}
 
-          {runRecord}
         </div>
       </div>
 

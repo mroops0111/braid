@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { List, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { COMPACT_QUERY, NARROW_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
@@ -149,8 +149,10 @@ function StackedLayout({ list, collapse, revealKey, compact, children }: {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center border-b border-border px-2 py-1">
+        {/* The panel glyph the wide layout's list toggle uses, so one control looks the same at every width,
+            and it is not a second menu icon beside the header's drawer button. */}
         <Button ref={openerRef} variant="ghost" size="sm" aria-expanded={listShown} onClick={() => setListShown(true)}>
-          <List />
+          <PanelLeftOpen />
           {label}
         </Button>
       </div>

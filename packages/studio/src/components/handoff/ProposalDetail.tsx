@@ -53,7 +53,6 @@ export function ProposalDetail({
   onReceipt,
   previewView,
   onPreviewViewChange,
-  runRecord,
 }: {
   workspaceId: string
   proposal: Proposal
@@ -66,8 +65,6 @@ export function ProposalDetail({
    */
   previewView?: PreviewView
   onPreviewViewChange?: (next: PreviewView) => void
-  /** The run's own account, folded under the change, since it is the reasoning rather than the thing decided. */
-  runRecord?: ReactNode
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -159,7 +156,6 @@ export function ProposalDetail({
               </div>
             </section>
           )}
-          after={runRecord}
         />
 
         {isPending && (
