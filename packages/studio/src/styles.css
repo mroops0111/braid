@@ -1,12 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* On the navy rail the strands keep the brand's three hues, which the white tile carries in either theme,
-   since the braid's crossings read only while its strands differ. The i's dot sits on the rail itself, so it takes the rail's light ink. */
-[data-slot="sidebar"] {
-  --braid-tittle: oklch(0.86 0.018 255);
-}
-
 /* Braid Sans is Overpass with its vertical metrics evened out (hhea and OS/2 ascent 1966, descent 566, of 2000).
    As shipped, Overpass keeps 0.17em above its capitals and 0.38em below the baseline, so every one-line label
    sat about 1.5px high beside an icon or inside a bordered box. The patched face puts equal room above and below,
