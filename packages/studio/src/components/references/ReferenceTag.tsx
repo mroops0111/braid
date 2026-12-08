@@ -77,9 +77,9 @@ export function ReferenceTag({ reference, className }: ReferenceTagProps) {
   const tokenStyle = { borderLeftColor: resolved.accent ?? 'var(--color-muted-foreground)' }
   const tokenClass = cn(
     BASE_TOKEN_CLASS,
-    // Ink on the page, marked as a thing by its type's strip, as the map's legend and type badges mark it.
-    // The ground arrives on hover only, so a paragraph dense with names still reads as a paragraph.
-    'border-l-[3px] border-y border-r border-y-border border-r-border text-foreground hover:bg-accent',
+    // Ink on a faint ground, marked as a thing by its type's strip, as the map's legend and type badges mark it.
+    // No box around it, so a paragraph dense with names still reads as a paragraph rather than a grid.
+    'border-l-[3px] bg-muted/60 text-foreground hover:bg-accent',
     activate && 'cursor-pointer',
     className,
   )

@@ -19,6 +19,9 @@ import { useTabNavigation } from '@/lib/useTabNavigation'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
 
+/** One reading column for the whole ticket, wide enough for an option card and narrow enough to read. */
+const COLUMN = 'mx-auto w-full max-w-3xl'
+
 export interface OpsSummary {
   adds: number
   updates: number
@@ -273,22 +276,25 @@ export function ClarificationDetail({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="shrink-0 space-y-1.5 border-b border-rule px-4 py-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <StatusBadge status={STATUS_FAMILY[ticket.status]} label={t(`review.clarify.status.${ticket.status}`)} />
+      {/* Question, options, evidence and the buttons that answer share one centred column,
+          so a wide pane balances its margins rather than leaving the right half bare. */}
+      <header className="shrink-0 border-b border-rule px-4 py-3">
+        <div className={cn(COLUMN, 'space-y-1.5')}>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusBadge status={STATUS_FAMILY[ticket.status]} label={t(`review.clarify.status.${ticket.status}`)} />
+          </div>
+          <h2 className="text-base font-semibold leading-snug text-foreground">
+            <ReferenceText text={ticket.question} />
+          </h2>
+          <p className="break-all font-mono text-2xs text-muted-foreground">{ticket.id}</p>
         </div>
-        <h2 className="max-w-[70ch] text-base font-semibold leading-snug text-foreground">
-          <ReferenceText text={ticket.question} />
-        </h2>
-        <p className="break-all font-mono text-2xs text-muted-foreground">{ticket.id}</p>
       </header>
 
       {/* The options come first and the evidence under them, scrolling together beneath the question,
           so a long context never pushes the choice, or the buttons that make it, out of the pane. */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 scrollbar-thin">
-        <div className="max-w-4xl space-y-5">
-          {/* Option cards hug a reading measure, so a short answer is not a line of text floating in a wide box. */}
-          <section className="max-w-3xl">
+        <div className={cn(COLUMN, 'space-y-5')}>
+          <section>
             <SectionTitle>{isPending ? t('review.clarify.optionsTitle') : t('review.clarify.decisionTitle')}</SectionTitle>
             <CandidatesList
               candidates={ticket.candidates}
@@ -325,67 +331,69 @@ export function ClarificationDetail({
       </div>
 
       {isPending && canWrite && (
-        <div className="shrink-0 space-y-3 border-t border-border bg-background px-4 py-3">
-          {!skipOpen
-            ? (
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      clearErrors()
-                      setSkipOpen(true)
-                    }}
-                    disabled={answer.isPending}
-                  >
-                    <SkipForward />
-                    {t('review.clarify.skipButton')}
-                  </Button>
-                  {ticket.answerMode === 'resumes' && (
+        <div className="shrink-0 border-t border-border bg-background px-4 py-3">
+          <div className={cn(COLUMN, 'space-y-3')}>
+            {!skipOpen
+              ? (
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        clearErrors()
+                        setSkipOpen(true)
+                      }}
+                      disabled={answer.isPending}
+                    >
+                      <SkipForward />
+                      {t('review.clarify.skipButton')}
+                    </Button>
+                    {ticket.answerMode === 'resumes' && (
                     // What Later does takes a sentence to say, so it is reachable by focus as well as hover.
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={answer.isPending || defer.isPending}
-                          onClick={() => defer.mutate()}
-                        >
-                          <Clock />
-                          {t('review.clarify.deferButton')}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-64">{t('review.clarify.deferHint')}</TooltipContent>
-                    </Tooltip>
-                  )}
-                  <Button
-                    size="sm"
-                    disabled={!canAnswer}
-                    onClick={submitAnswer}
-                  >
-                    <Check />
-                    {answerButtonLabel}
-                  </Button>
-                </div>
-              )
-            : (
-                <SkipForm
-                  value={skipReason}
-                  onChange={setSkipReason}
-                  onCancel={() => {
-                    clearErrors()
-                    setSkipOpen(false)
-                    setSkipReason('')
-                  }}
-                  onSubmit={() => skip.mutate(skipReason.trim())}
-                  isPending={skip.isPending}
-                />
-              )}
-          {(answer.error || defer.error || skip.error) && (
-            <p role="alert" className="rounded-md border border-danger-border bg-danger-muted px-3 py-2 text-xs text-danger-ink">
-              {((answer.error ?? defer.error ?? skip.error) as Error).message}
-            </p>
-          )}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={answer.isPending || defer.isPending}
+                            onClick={() => defer.mutate()}
+                          >
+                            <Clock />
+                            {t('review.clarify.deferButton')}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-64">{t('review.clarify.deferHint')}</TooltipContent>
+                      </Tooltip>
+                    )}
+                    <Button
+                      size="sm"
+                      disabled={!canAnswer}
+                      onClick={submitAnswer}
+                    >
+                      <Check />
+                      {answerButtonLabel}
+                    </Button>
+                  </div>
+                )
+              : (
+                  <SkipForm
+                    value={skipReason}
+                    onChange={setSkipReason}
+                    onCancel={() => {
+                      clearErrors()
+                      setSkipOpen(false)
+                      setSkipReason('')
+                    }}
+                    onSubmit={() => skip.mutate(skipReason.trim())}
+                    isPending={skip.isPending}
+                  />
+                )}
+            {(answer.error || defer.error || skip.error) && (
+              <p role="alert" className="rounded-md border border-danger-border bg-danger-muted px-3 py-2 text-xs text-danger-ink">
+                {((answer.error ?? defer.error ?? skip.error) as Error).message}
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -490,7 +498,7 @@ function FiledContext({ ticket }: { ticket: Clarification }) {
   if (!ticket.context && !ticket.relatedNode)
     return null
   return (
-    <section className="max-w-[70ch] space-y-1.5">
+    <section className="space-y-1.5">
       <SectionTitle>{t('review.clarify.contextTitle')}</SectionTitle>
       {ticket.relatedNode && (
         <div className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
@@ -499,7 +507,8 @@ function FiledContext({ ticket }: { ticket: Clarification }) {
         </div>
       )}
       {ticket.context && (
-        <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">
+        // Body size with room between lines, since this is the reading the decision rests on and it is dense with names.
+        <p className="whitespace-pre-wrap text-sm leading-7 text-foreground">
           <ReferenceText text={ticket.context} />
         </p>
       )}
