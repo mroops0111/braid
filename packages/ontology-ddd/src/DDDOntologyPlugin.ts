@@ -95,7 +95,7 @@ export const dddOntology = defineOntologyPlugin({
     {
       id: NodeTypeId.parse('boundedContext'),
       description: 'A subsystem with its own ubiquitous language; everything inside is one consistency boundary. Strategic DDD primitive (Evans Blue Book Part IV; Khononov 2021 ch. 3).',
-      color: 'oklch(0.7 0.035 260)',
+      color: 'oklch(0.55 0.15 275)',
       defaultVisible: true,
       renderHint: { container: true, section: 'Use cases' },
     },
@@ -151,7 +151,7 @@ export const dddOntology = defineOntologyPlugin({
       fromTypes: [NodeTypeId.parse('boundedContext')],
       toTypes: [NodeTypeId.parse('aggregate')],
       cardinality: '1:N',
-      color: 'oklch(0.7 0.035 260)',
+      color: 'oklch(0.55 0.15 275)',
     },
     {
       id: EdgeTypeId.parse('accepts'),

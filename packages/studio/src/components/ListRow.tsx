@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Fragment } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
@@ -131,6 +132,28 @@ export function ListRowTitle({ className, children }: { className?: string, chil
       <p className={cn('line-clamp-2 break-words text-xs leading-relaxed text-foreground/90', className)}>
         {children}
       </p>
+    </div>
+  )
+}
+
+/**
+ * The line under a row's title: what it is about and when, in muted ink, its parts joined by a middle dot.
+ *
+ * Every queue reads title first and facts second, so a reader crossing from Ask to Inbox meets one row, not two.
+ * Parts that are absent are skipped, so no dot is left dangling.
+ */
+export function ListRowMeta({ parts, className }: { parts: readonly ReactNode[], className?: string }) {
+  const shown = parts.filter(part => part !== null && part !== undefined && part !== false && part !== '')
+  if (shown.length === 0)
+    return null
+  return (
+    <div className={cn('flex w-full min-w-0 items-center gap-1.5 text-2xs text-muted-foreground', className)}>
+      {shown.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && <span aria-hidden className="shrink-0">·</span>}
+          {part}
+        </Fragment>
+      ))}
     </div>
   )
 }

@@ -9,18 +9,16 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useTranslation } from 'react-i18next'
 import { RunBlocks } from '@/components/blocks/RunBlocks'
 import { EmptyState } from '@/components/EmptyState'
-import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
-import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
+import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
 import { ClarificationDetail, questionExcerpt } from '@/components/handoff/ClarificationDetail'
 import { NO_PLACEMENT, placeClarification, placeProposal, useRegionIndex } from '@/components/handoff/placement'
 import { firstSentence, type PreviewView, ProposalDetail } from '@/components/handoff/ProposalDetail'
 import { ReceiptStrip } from '@/components/handoff/ReceiptStrip'
-import { ListRow, ListRowTitle } from '@/components/ListRow'
+import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
 import { ReferenceLabel } from '@/components/references/ReferenceLabel'
 import { RunTranscript } from '@/components/RunTranscript'
 import { SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -572,47 +570,51 @@ function InboxRow({ item, active, onSelect, placement, viewerId }: {
   const { title, at } = describe(item)
   const raisedBy = originOf(item, viewerId, t('inbox.bySystem'))
   const region = placement.regions[0]
+  const palette = usePaletteContext()
 
   return (
     <ListRow active={active} onClick={onSelect} className="py-2.5">
       <div data-inbox-row={item.id} className="flex min-w-0 flex-1 flex-col gap-1">
-        {/* What and where first, the way the map reads a node: its type mark, then the region it sits in.
+        {/* Title first and its facts beneath, the shape every queue here shares.
             The kind is the group's to say, and every row here is waiting, so neither is repeated per row. */}
-        <div className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
-          {item.kind === 'running'
-            ? (
-                <span className="flex shrink-0 items-center gap-1 font-medium text-info-ink">
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                  {t('inbox.kind.running')}
-                </span>
-              )
-            : placement.leadType && <NodeTypeBadge type={placement.leadType} className="shrink-0" />}
-          {region && (
-            <span className="min-w-0 truncate">
-              {region.name}
-              {placement.regions.length > 1 && ` ${t('inbox.moreRegions', { count: placement.regions.length - 1 })}`}
-            </span>
-          )}
-          {item.kind === 'parked' && item.questions.length > 1 && (
-            <span className="shrink-0">{t('inbox.group.clarifications', { count: item.questions.length })}</span>
-          )}
-          <span className="ml-auto flex shrink-0 items-center gap-1.5">
-            {raisedBy && <Badge variant="secondary" className="text-2xs">{raisedBy}</Badge>}
-            {at && (
-              // Relative, the way Build and History list their runs, with the exact time a hover away.
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span>{formatRelativeTime(at)}</span>
-                </TooltipTrigger>
-                <TooltipContent>{formatDateTime(at)}</TooltipContent>
-              </Tooltip>
-            )}
-          </span>
-        </div>
         <ListRowTitle {...(active ? { className: 'text-foreground' } : {})}>
           {/* A row is a button, so references read as their names rather than as tags. */}
           {title ? <ReferenceLabel text={title} /> : t('inbox.untitled')}
         </ListRowTitle>
+        <ListRowMeta
+          parts={[
+            item.kind === 'running'
+              ? (
+                  <span key="running" className="flex shrink-0 items-center gap-1 font-medium text-info-ink">
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                    {t('inbox.kind.running')}
+                  </span>
+                )
+              : region && (
+                // Where it lands, led by its type's colour as the map draws it, with the type's name a hover away.
+                <span key="region" className="flex min-w-0 items-center gap-1.5" title={placement.leadType ? palette.nodeLabel(placement.leadType) : undefined}>
+                  {placement.leadType && <i aria-hidden className="h-[5px] w-3 shrink-0 rounded-full" style={{ background: palette.nodeColor(placement.leadType) }} />}
+                  <span className="truncate">
+                    {region.name}
+                    {placement.regions.length > 1 && ` ${t('inbox.moreRegions', { count: placement.regions.length - 1 })}`}
+                  </span>
+                </span>
+              ),
+            item.kind === 'parked' && item.questions.length > 1 && (
+              <span key="count" className="shrink-0">{t('inbox.group.clarifications', { count: item.questions.length })}</span>
+            ),
+            raisedBy && <span key="by" className="shrink-0">{raisedBy}</span>,
+            at && (
+              // Relative, the way Build and History list their runs, with the exact time a hover away.
+              <Tooltip key="at">
+                <TooltipTrigger asChild>
+                  <span className="shrink-0">{formatRelativeTime(at)}</span>
+                </TooltipTrigger>
+                <TooltipContent>{formatDateTime(at)}</TooltipContent>
+              </Tooltip>
+            ),
+          ]}
+        />
       </div>
     </ListRow>
   )

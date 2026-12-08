@@ -11,7 +11,7 @@ import { RunCost } from '@/components/blocks/RunCost'
 import { type TrustSummary, trustSummary } from '@/components/blocks/trustSummary'
 import { EmptyState } from '@/components/EmptyState'
 import { cardTitle } from '@/components/graph/map/layout'
-import { ListRow, ListRowTitle } from '@/components/ListRow'
+import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
 import { MentionTextarea } from '@/components/references/MentionTextarea'
 import { ReferenceLabel } from '@/components/references/ReferenceLabel'
 import { usePeekTarget } from '@/components/references/ReferencePeek'
@@ -431,22 +431,23 @@ function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
         <div className="flex w-full items-start gap-2">
           <ListRowTitle><ReferenceLabel text={group.title ?? group.firstPrompt} /></ListRowTitle>
         </div>
-        <div className="flex w-full items-center gap-1.5 text-2xs text-muted-foreground">
-          {/* Relative, the way Inbox, Build and History list theirs, with the exact time a hover away. */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="shrink-0">{formatRelativeTime(group.lastStartedAt)}</span>
-            </TooltipTrigger>
-            <TooltipContent>{formatDateTime(group.lastStartedAt)}</TooltipContent>
-          </Tooltip>
-          {shareNote && (
-            <>
-              <span aria-hidden className="shrink-0">·</span>
-              <Share2 className="size-3.5 shrink-0" />
-              <span className="truncate">{shareNote}</span>
-            </>
-          )}
-        </div>
+        <ListRowMeta
+          parts={[
+            // Relative, the way Inbox, Build and History list theirs, with the exact time a hover away.
+            <Tooltip key="at">
+              <TooltipTrigger asChild>
+                <span className="shrink-0">{formatRelativeTime(group.lastStartedAt)}</span>
+              </TooltipTrigger>
+              <TooltipContent>{formatDateTime(group.lastStartedAt)}</TooltipContent>
+            </Tooltip>,
+            shareNote && (
+              <span key="share" className="flex min-w-0 items-center gap-1">
+                <Share2 className="size-3.5 shrink-0" />
+                <span className="truncate">{shareNote}</span>
+              </span>
+            ),
+          ]}
+        />
       </ListRow>
       {canShare && group.sessionId && (
         <ShareConversationDialog

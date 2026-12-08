@@ -13,7 +13,7 @@ import { narrowToChangesWithRemoved } from '@/components/graph/GraphDataSource'
 import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
 import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
-import { ListRow, ListRowTitle } from '@/components/ListRow'
+import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
 import { NodeReferenceTag } from '@/components/references/ReferenceTag'
 import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
@@ -345,19 +345,21 @@ function CommitRow({ commit, tags, active, compareActive, base, onSelect }: {
       onClick={onSelect}
       className="flex-col items-start gap-1.5"
     >
-      <div className="flex w-full items-center gap-1.5">
-        <StatusBadge status={KIND_STATUS[commit.message.kind]} label={t(KIND_LABEL_KEY[commit.message.kind])} />
-        {base && <Badge variant="outline" className="text-2xs font-semibold text-foreground">{t('history.baseBadge')}</Badge>}
-        {compareActive && <Badge variant="outline" className="text-2xs font-semibold text-foreground">{t('history.compareBadge')}</Badge>}
-        <span className="ml-auto shrink-0 text-2xs text-muted-foreground">{formatRelativeTime(commit.committedAt)}</span>
-      </div>
+      {/* Title first and its facts beneath, the shape every queue in Studio shares. */}
       <ListRowTitle>{decisionOf(t, commit)}</ListRowTitle>
-      {(target || commit.stats) && (
-        <div className="flex w-full min-w-0 items-center gap-2 text-2xs text-muted-foreground">
-          {target && <span className="min-w-0 truncate font-mono">{target}</span>}
-          {commit.stats && <StatsInline className="ml-auto shrink-0" stats={commit.stats} />}
-        </div>
-      )}
+      <div className="flex w-full min-w-0 items-center gap-2">
+        <ListRowMeta
+          className="w-auto flex-1"
+          parts={[
+            <StatusBadge key="kind" status={KIND_STATUS[commit.message.kind]} label={t(KIND_LABEL_KEY[commit.message.kind])} className="shrink-0" />,
+            base && <Badge key="base" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.baseBadge')}</Badge>,
+            compareActive && <Badge key="compare" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.compareBadge')}</Badge>,
+            target && <span key="target" className="min-w-0 truncate font-mono">{target}</span>,
+            <span key="at" className="shrink-0">{formatRelativeTime(commit.committedAt)}</span>,
+          ]}
+        />
+        {commit.stats && <StatsInline className="shrink-0" stats={commit.stats} />}
+      </div>
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {tags.map(tag => (

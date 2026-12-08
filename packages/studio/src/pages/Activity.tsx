@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SectionTitle } from '@/components/DetailPanel'
 import { EmptyState } from '@/components/EmptyState'
-import { ListRow } from '@/components/ListRow'
+import { ListRow, ListRowMeta } from '@/components/ListRow'
 import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
@@ -154,18 +154,19 @@ function CycleListItem({ cycle, selected, onSelect }: {
   const outcome = outcomeOf(cycle)
   return (
     <ListRow active={selected} onClick={onSelect} className="flex-col items-start gap-1.5">
-      <span className="flex w-full items-center gap-2">
-        <StatusBadge status={OUTCOME_STATUS[outcome]} label={t(OUTCOME_LABEL[outcome])} />
-        <span className="ml-auto shrink-0 text-2xs text-muted-foreground">
-          {formatRelativeTime(cycle.startedAt)}
-        </span>
-      </span>
+      {/* Title first and its facts beneath, the shape every queue in Studio shares. */}
       <span className="w-full truncate font-mono text-xs text-foreground">{cycle.sourceId}</span>
-      <span className="text-xs text-muted-foreground">
-        {outcome === 'dropped'
-          ? (cycle.throttledReason ?? t('history.activity.throttledCapReason'))
-          : t('history.activity.cycleSummary', { success: counts.success, total: cycle.units.length })}
-      </span>
+      <ListRowMeta
+        parts={[
+          <StatusBadge key="outcome" status={OUTCOME_STATUS[outcome]} label={t(OUTCOME_LABEL[outcome])} className="shrink-0" />,
+          <span key="summary" className="min-w-0 truncate">
+            {outcome === 'dropped'
+              ? (cycle.throttledReason ?? t('history.activity.throttledCapReason'))
+              : t('history.activity.cycleSummary', { success: counts.success, total: cycle.units.length })}
+          </span>,
+          <span key="at" className="shrink-0">{formatRelativeTime(cycle.startedAt)}</span>,
+        ]}
+      />
     </ListRow>
   )
 }
