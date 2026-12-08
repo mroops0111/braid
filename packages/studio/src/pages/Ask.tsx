@@ -433,13 +433,6 @@ function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
         </div>
         <ListRowMeta
           parts={[
-            // Relative, the way Inbox, Build and History list theirs, with the exact time a hover away.
-            <Tooltip key="at">
-              <TooltipTrigger asChild>
-                <span className="shrink-0">{formatRelativeTime(group.lastStartedAt)}</span>
-              </TooltipTrigger>
-              <TooltipContent>{formatDateTime(group.lastStartedAt)}</TooltipContent>
-            </Tooltip>,
             shareNote && (
               <span key="share" className="flex min-w-0 items-center gap-1">
                 <Share2 className="size-3.5 shrink-0" />
@@ -447,6 +440,15 @@ function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
               </span>
             ),
           ]}
+          // Relative, the way Inbox, Build and History list theirs, with the exact time a hover away.
+          at={(
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span>{formatRelativeTime(group.lastStartedAt)}</span>
+              </TooltipTrigger>
+              <TooltipContent>{formatDateTime(group.lastStartedAt)}</TooltipContent>
+            </Tooltip>
+          )}
         />
       </ListRow>
       {canShare && group.sessionId && (

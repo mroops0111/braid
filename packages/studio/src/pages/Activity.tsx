@@ -164,8 +164,8 @@ function CycleListItem({ cycle, selected, onSelect }: {
               ? (cycle.throttledReason ?? t('history.activity.throttledCapReason'))
               : t('history.activity.cycleSummary', { success: counts.success, total: cycle.units.length })}
           </span>,
-          <span key="at" className="shrink-0">{formatRelativeTime(cycle.startedAt)}</span>,
         ]}
+        at={formatRelativeTime(cycle.startedAt)}
       />
     </ListRow>
   )

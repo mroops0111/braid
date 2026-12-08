@@ -234,7 +234,6 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
                         item={item}
                         placement={placements.get(item.id) ?? NO_PLACEMENT}
                         viewerId={me?.id}
-                        runAt={group.key === NO_RUN ? undefined : describeRun(group, runsById).at}
                         active={item.id === selectedId}
                         onSelect={() => select(item.id)}
                       />
@@ -558,9 +557,7 @@ function RunGroupHeader({ group, runs, stages }: {
   )
 }
 
-function InboxRow({ item, active, onSelect, placement, viewerId, runAt }: {
-  /** When the run that raised it started, for an item that carries no time of its own, as clarifications do not. */
-  runAt?: string | undefined
+function InboxRow({ item, active, onSelect, placement, viewerId }: {
   item: Item
   active: boolean
   onSelect: () => void
@@ -571,9 +568,8 @@ function InboxRow({ item, active, onSelect, placement, viewerId, runAt }: {
 }) {
   const { t } = useTranslation()
   const { formatRelativeTime, formatDateTime } = useLocaleFormat()
-  const described = describe(item)
-  const title = described.title
-  const at = described.at ?? runAt
+  // The item's own time only. A record filed before it carried one shows none, rather than a time borrowed from elsewhere.
+  const { title, at } = describe(item)
   const raisedBy = originOf(item, viewerId, t('inbox.bySystem'))
   const region = placement.regions[0]
   const palette = usePaletteContext()
@@ -611,16 +607,16 @@ function InboxRow({ item, active, onSelect, placement, viewerId, runAt }: {
               <span key="count" className="shrink-0">{t('inbox.group.clarifications', { count: item.questions.length })}</span>
             ),
             raisedBy && <span key="by" className="shrink-0">{raisedBy}</span>,
-            at && (
-              // Relative, the way Build and History list their runs, with the exact time a hover away.
-              <Tooltip key="at">
-                <TooltipTrigger asChild>
-                  <span className="shrink-0">{formatRelativeTime(at)}</span>
-                </TooltipTrigger>
-                <TooltipContent>{formatDateTime(at)}</TooltipContent>
-              </Tooltip>
-            ),
           ]}
+          // Relative, the way Build and History list their runs, with the exact time a hover away.
+          at={at && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span>{formatRelativeTime(at)}</span>
+              </TooltipTrigger>
+              <TooltipContent>{formatDateTime(at)}</TooltipContent>
+            </Tooltip>
+          )}
         />
       </div>
     </ListRow>

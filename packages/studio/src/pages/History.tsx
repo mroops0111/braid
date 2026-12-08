@@ -347,19 +347,16 @@ function CommitRow({ commit, tags, active, compareActive, base, onSelect }: {
     >
       {/* Title first and its facts beneath, the shape every queue in Studio shares. */}
       <ListRowTitle>{decisionOf(t, commit)}</ListRowTitle>
-      <div className="flex w-full min-w-0 items-center gap-2">
-        <ListRowMeta
-          className="w-auto flex-1"
-          parts={[
-            <StatusBadge key="kind" status={KIND_STATUS[commit.message.kind]} label={t(KIND_LABEL_KEY[commit.message.kind])} className="shrink-0" />,
-            base && <Badge key="base" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.baseBadge')}</Badge>,
-            compareActive && <Badge key="compare" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.compareBadge')}</Badge>,
-            target && <span key="target" className="min-w-0 truncate font-mono">{target}</span>,
-            <span key="at" className="shrink-0">{formatRelativeTime(commit.committedAt)}</span>,
-          ]}
-        />
-        {commit.stats && <StatsInline className="shrink-0" stats={commit.stats} />}
-      </div>
+      <ListRowMeta
+        parts={[
+          <StatusBadge key="kind" status={KIND_STATUS[commit.message.kind]} label={t(KIND_LABEL_KEY[commit.message.kind])} className="shrink-0" />,
+          base && <Badge key="base" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.baseBadge')}</Badge>,
+          compareActive && <Badge key="compare" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.compareBadge')}</Badge>,
+          target && <span key="target" className="min-w-0 truncate font-mono">{target}</span>,
+          commit.stats && <StatsInline key="stats" className="shrink-0" stats={commit.stats} />,
+        ]}
+        at={formatRelativeTime(commit.committedAt)}
+      />
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {tags.map(tag => (

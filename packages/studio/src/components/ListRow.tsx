@@ -138,14 +138,19 @@ export function ListRowTitle({ className, children }: { className?: string, chil
 }
 
 /**
- * The line under a row's title: what it is about and when, in muted ink, its parts joined by a middle dot.
+ * The line under a row's title: what it is about on the left, joined by a middle dot, and when at the right edge.
  *
  * Every queue reads title first and facts second, so a reader crossing from Ask to Inbox meets one row, not two.
  * Parts that are absent are skipped, so no dot is left dangling.
  */
-export function ListRowMeta({ parts, className }: { parts: readonly ReactNode[], className?: string }) {
+export function ListRowMeta({ parts, at, className }: {
+  parts: readonly ReactNode[]
+  /** When, set at the line's right edge, so down a list the times form one column to scan, as a mail inbox's do. */
+  at?: ReactNode
+  className?: string
+}) {
   const shown = parts.filter(part => part !== null && part !== undefined && part !== false && part !== '')
-  if (shown.length === 0)
+  if (shown.length === 0 && !at)
     return null
   return (
     <div className={cn('flex w-full min-w-0 items-center gap-1.5 text-2xs text-muted-foreground', className)}>
@@ -155,6 +160,7 @@ export function ListRowMeta({ parts, className }: { parts: readonly ReactNode[],
           {part}
         </Fragment>
       ))}
+      {at && <span className="ml-auto shrink-0 pl-2 tabular-nums">{at}</span>}
     </div>
   )
 }
