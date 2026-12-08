@@ -1,4 +1,5 @@
 import type { NodeId, Reference } from '@braidhq/schema'
+import type { CSSProperties } from 'react'
 import type { ResolvedReference } from '@/lib/references/ReferenceResolver'
 import { NODE_REFERENCE_KIND } from '@braidhq/schema'
 import { useMemo, useRef, useState } from 'react'
@@ -74,12 +75,12 @@ export function ReferenceTag({ reference, className }: ReferenceTagProps) {
         target()
       }
     : undefined
-  const tokenStyle = { borderLeftColor: resolved.accent ?? 'var(--color-muted-foreground)' }
+  const tokenStyle = { '--tag-type': resolved.accent ?? 'var(--muted-foreground)' } as CSSProperties
   const tokenClass = cn(
     BASE_TOKEN_CLASS,
-    // Ink on a faint ground, marked as a thing by its type's strip, as the map's legend and type badges mark it.
-    // No box around it, so a paragraph dense with names still reads as a paragraph rather than a grid.
-    'border-l-[3px] bg-muted/60 text-foreground hover:bg-accent',
+    // Ink on a tint of the type's colour, the same ground a node's card takes on the map.
+    // No strip or box, so a paragraph dense with names reads as marked-up text rather than a row of fences.
+    'bg-[color-mix(in_oklab,var(--tag-type)_14%,transparent)] text-foreground hover:bg-[color-mix(in_oklab,var(--tag-type)_26%,transparent)]',
     activate && 'cursor-pointer',
     className,
   )

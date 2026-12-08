@@ -19,8 +19,8 @@ import { useTabNavigation } from '@/lib/useTabNavigation'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
 
-/** One reading column for the whole ticket, wide enough for an option card and narrow enough to read. */
-const COLUMN = 'w-full max-w-3xl'
+/** The ticket runs the pane's full width, as it always has, so every block ends at the same edge. */
+const COLUMN = 'w-full'
 
 export interface OpsSummary {
   adds: number
@@ -276,8 +276,7 @@ export function ClarificationDetail({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Question, options, evidence and the buttons that answer share one reading column,
-          left-aligned with the list and the header as every reading surface is, so they end at one edge. */}
+      {/* Question, options, evidence and the buttons that answer all run to the pane's edge, so none stops short of the rest. */}
       <header className="shrink-0 border-b border-rule px-4 py-3">
         <div className={cn(COLUMN, 'space-y-1.5')}>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -657,7 +656,7 @@ function CandidateRow({
         {letter}
       </span>
       <div className="min-w-0 flex-1">
-        <p className={cn('max-w-[70ch] text-sm leading-snug', dimmed ? 'text-muted-foreground' : 'text-foreground')}>{candidate.description}</p>
+        <p className={cn('text-sm leading-snug', dimmed ? 'text-muted-foreground' : 'text-foreground')}>{candidate.description}</p>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span className="font-medium">{t('review.clarify.impact')}</span>
           {summary.total === 0
