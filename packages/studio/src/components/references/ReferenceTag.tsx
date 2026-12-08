@@ -3,20 +3,20 @@ import type { ResolvedReference } from '@/lib/references/ReferenceResolver'
 import { NODE_REFERENCE_KIND } from '@braidhq/schema'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { useReferenceRegistry } from '@/lib/references/ReferenceRegistryContext'
 import { cn } from '@/lib/utils'
 import { ReferenceLabel } from './ReferenceLabel'
-import { useReferencePeek } from './ReferencePeek'
+import { usePeekTarget, useReferencePeek } from './ReferencePeek'
 
 interface ReferenceTagProps {
   reference: Reference
   className?: string
 }
 
-const BASE_TOKEN_CLASS = 'rounded-sm px-1 py-px transition-colors'
+// Inline and cloned across a line break, so a long name wraps with the sentence rather than as a centred block.
+const BASE_TOKEN_CLASS = 'inline rounded-sm px-1 py-px text-left transition-colors [box-decoration-break:clone]'
 
 /**
  * An id nobody could resolve is an address, so it is set as one.
@@ -39,9 +39,12 @@ export function ReferenceTag({ reference, className }: ReferenceTagProps) {
   const [cardOpen, setCardOpen] = useState(false)
   const suppressCardRef = useRef(false)
   const resolved = registry?.resolve(reference) ?? null
+  // While a peek is open it already shows the node in full, and below `xl` it lies over the page,
+  // where a card left open would sit on top of the very node it is showing.
+  const peekOverlaid = usePeekTarget() !== null
 
   function changeCardOpen(next: boolean): void {
-    if (next && suppressCardRef.current)
+    if (next && (suppressCardRef.current || peekOverlaid))
       return
     setCardOpen(next)
   }
@@ -71,29 +74,42 @@ export function ReferenceTag({ reference, className }: ReferenceTagProps) {
         target()
       }
     : undefined
+  const tokenStyle = { borderLeftColor: resolved.accent ?? 'var(--color-muted-foreground)' }
   const tokenClass = cn(
     BASE_TOKEN_CLASS,
-    'bg-primary/10 text-primary/90 hover:bg-primary/20',
+    // Ink on the page, marked as a thing by its type's strip, as the map's legend and type badges mark it.
+    // The ground arrives on hover only, so a paragraph dense with names still reads as a paragraph.
+    'border-l-[3px] border-y border-r border-y-border border-r-border text-foreground hover:bg-accent',
     activate && 'cursor-pointer',
     className,
   )
 
   return (
-    <HoverCard open={cardOpen} onOpenChange={changeCardOpen} openDelay={200} closeDelay={100}>
+    <HoverCard open={cardOpen && !peekOverlaid} onOpenChange={changeCardOpen} openDelay={200} closeDelay={100}>
       <HoverCardTrigger asChild>
         {activate
           ? (
-              <button
-                type="button"
+              // A span acting as a button, because WebKit sets a real button inline-block whatever its class says,
+              // and an inline-block tag cannot wrap with the sentence it sits in.
+              <span
+                role="button"
+                tabIndex={0}
                 onClick={activate}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    activate()
+                  }
+                }}
                 onPointerLeave={() => { suppressCardRef.current = false }}
-                className={tokenClass}
+                className={cn(tokenClass, 'outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+                style={tokenStyle}
               >
                 {resolved.title}
-              </button>
+              </span>
             )
           : (
-              <span className={tokenClass}>{resolved.title}</span>
+              <span className={tokenClass} style={tokenStyle}>{resolved.title}</span>
             )}
       </HoverCardTrigger>
       <HoverCardContent align="start" side="top" className="w-72 space-y-1.5 p-3">
@@ -112,11 +128,7 @@ export function NodeReferenceTag({ nodeId, className }: { nodeId: NodeId, classN
 function ReferenceCard({ resolved, onOpen }: { resolved: ResolvedReference, onOpen: () => void }) {
   return (
     <>
-      {resolved.badge && (
-        <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">
-          {resolved.badge}
-        </Badge>
-      )}
+      {resolved.badge && <div>{resolved.badge}</div>}
       <p className="text-sm font-medium text-foreground">{resolved.title}</p>
       {resolved.description && (
         <p className="line-clamp-4 text-xs leading-relaxed text-muted-foreground"><ReferenceLabel text={resolved.description} /></p>
@@ -128,7 +140,7 @@ function ReferenceCard({ resolved, onOpen }: { resolved: ResolvedReference, onOp
           <Button
             variant="ghost"
             size="xs"
-            className="shrink-0 text-2xs [&_svg]:size-2.5"
+            className="shrink-0 text-2xs"
             onClick={() => {
               onOpen()
               resolved.open?.()

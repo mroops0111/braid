@@ -1,8 +1,8 @@
 /**
- * Shared visual tokens for the graph and table views.
- * Anything that must match across `GraphCanvas`, `GraphTablePage`,
+ * Shared visual tokens for the map and table views.
+ * Anything that must match across `GraphMap`, `GraphTablePage`,
  * and `NodeDetailPanel` lives here so the three stay in lockstep.
- * In particular the aside width affects right-side toolbar positioning, across both views.
+ * In particular the aside width decides how far the map pans a selection clear of its drawer.
  *
  * Tailwind class strings stay inline at the call site.
  * Only raw values referenced from multiple files get a const here.
@@ -15,30 +15,22 @@
  */
 export const NODE_DETAIL_ASIDE_WIDTH = 384
 
-/** Reduced opacity used to dim non-neighbour nodes and edges when a selection is active. */
-export const DIMMED_NODE_OPACITY = 0.25
-export const DIMMED_EDGE_OPACITY = 0.2
-export const DIMMED_ROW_OPACITY = 0.3
+/**
+ * Width classes for a detail aside that always overlays its surface, as the map's drawer does.
+ * Below `md` the drawer takes the whole width, since a 384px panel would leave a sliver of map
+ * too narrow to read beside it.
+ */
+export const OVERLAY_ASIDE_CLASS = 'absolute inset-y-0 right-0 z-10 w-full md:w-96'
 
-/** Stroke widths for ReactFlow edges in various states. */
-export const EDGE_STROKE = {
-  selected: 2.5,
-  incident: 2,
-  /**
-   * Added edges in a proposal preview.
-   * Pumped above `incident` so an incremental fix stands out, instead of blending into the existing topology,
-   * such as a model audit adding a handful of edges, to an otherwise unchanged graph.
-   */
-  added: 3,
-  default: 1.25,
-} as const
+/**
+ * Classes for a detail aside that sits beside its surface from `xl` up and overlays it below,
+ * so a narrow window keeps the table readable instead of squeezing it to a strip.
+ * The surrounding row must be `relative`.
+ */
+export const DOCKED_ASIDE_CLASS = 'absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l border-border bg-card shadow-[-6px_0_20px_rgb(20_24_31/0.08)] md:w-96 xl:static xl:z-auto xl:shrink-0 xl:shadow-none'
 
-/** Dasharray for diff-state edge strokes. */
-export const EDGE_DASH = {
-  removed: '6 4',
-  updated: '2 3',
-} as const
-
-/** Dim factor for the type-coloured edge stroke when not selected or incident. */
-export const EDGE_DIM_REMOVED = 0.35
-export const EDGE_DIM_DEFAULT = 0.45
+/** How wide the detail aside is drawn inside a pane this wide, for code that pans content clear of it. */
+export function detailAsideWidth(paneWidth: number): number {
+  const wide = typeof window === 'undefined' || window.matchMedia('(min-width: 768px)').matches
+  return wide ? Math.min(NODE_DETAIL_ASIDE_WIDTH, paneWidth) : paneWidth
+}

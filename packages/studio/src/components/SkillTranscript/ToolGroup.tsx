@@ -16,12 +16,12 @@ export function ToolGroup({ calls }: ToolGroupProps) {
   return (
     <details className="group my-1 rounded border border-border/40 bg-muted/20 open:bg-muted/30">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1 marker:hidden hover:bg-accent/40">
-        <ChevronRight className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90" />
-        <span className="text-amber-400">
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90" />
+        <span className="text-info-ink">
           {t('transcript.toolGroup.toolCallCount', { count: calls.length })}
         </span>
         {failed > 0 && (
-          <span className="text-red-400">
+          <span className="text-danger-ink">
             ·
             {' '}
             {t('transcript.toolGroup.failedCount', { count: failed })}

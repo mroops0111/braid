@@ -1,15 +1,14 @@
 import type { ShowSubgraph } from '@braidhq/schema'
-import { NODE_REFERENCE_KIND } from '@braidhq/schema'
 import { useTranslation } from 'react-i18next'
-import { GraphCanvas } from '@/components/graph/GraphCanvas'
 import { emphasizeAddedFor, useSubgraphDataSource } from '@/components/graph/GraphDataSource'
-import { ReferenceTag } from '@/components/references/ReferenceTag'
+import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
 import { usePendingOperations, useWorkspaceScope } from '@/lib/blocks/WorkspaceScopeContext'
+import { decodeEntities } from '@/lib/entities'
 
 /**
  * The slice of the graph an answer stands on, drawn by the graph surface itself.
  *
- * The same canvas, palette, and node cards the Graph view uses, fed a source filtered to these ids.
+ * The same node plates, palette, and left-to-right reading the map's region view uses, fed a source filtered to these ids.
  * Drawing it any other way would give the product two visual languages,
  * for one thing, and a reader would have to learn both.
  *
@@ -30,28 +29,17 @@ export function ShowSubgraphBlock({ block }: { block: ShowSubgraph }) {
 
   return (
     <figure className="my-1">
-      <figcaption className="mb-2 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-        {block.title ?? t('blocks.subgraph.title')}
+      <figcaption className="mb-2 text-xs font-medium text-muted-foreground">
+        {block.title === undefined ? t('blocks.subgraph.title') : decodeEntities(block.title)}
       </figcaption>
       {workspaceId && !source.isEmpty && (
-        // Tall enough to read a dozen nodes without panning, and short enough that the answer around it stays the page.
-        <div className="h-128 overflow-hidden rounded-md border border-border">
-          <GraphCanvas
-            workspaceId={workspaceId}
-            source={source}
-            embedded
-            focusMode
-            emphasizeAdded={emphasizeAddedFor(source)}
-          />
+        // Drawn at its own size, so a slice of a dozen nodes is read whole rather than panned.
+        <div className="rounded-md border border-border bg-background">
+          <SubgraphMap workspaceId={workspaceId} source={source} emphasizeAdded={emphasizeAddedFor(source)} />
         </div>
       )}
-      <div className="mt-2 flex flex-wrap gap-1">
-        {block.nodes.map(nodeId => (
-          <ReferenceTag key={nodeId} reference={{ kind: NODE_REFERENCE_KIND, id: nodeId }} className="text-2xs" />
-        ))}
-      </div>
       {missing.length > 0 && (
-        <p className="mt-1.5 text-2xs text-muted-foreground">
+        <p className="mt-1.5 text-xs text-muted-foreground">
           {t('blocks.subgraph.notInGraph', { count: missing.length })}
         </p>
       )}

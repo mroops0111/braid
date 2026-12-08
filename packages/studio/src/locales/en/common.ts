@@ -1,4 +1,6 @@
 export const common = {
+  // What sits between two sentences run together. English needs a space; Chinese ends a sentence with its own full stop.
+  sentenceSeparator: ' ',
   // Actions. Verbs that appear on buttons across the whole app.
   add: 'Add',
   save: 'Save',
@@ -12,7 +14,7 @@ export const common = {
   retry: 'Retry',
   // One control on every surface offering a column of things to pick from,
   // so it says the same thing wherever a reader finds it.
-  showList: 'Show list',
+  showList: 'Show List',
   hideList: 'Hide list',
   confirm: 'Confirm',
   submit: 'Submit',
@@ -43,6 +45,11 @@ export const common = {
   running: 'Running…',
   // Generic labels.
   name: 'Name',
+  descriptionField: {
+    label: 'Description (optional)',
+    placeholder: 'What is this about? Markdown supported.',
+    helper: 'Stored in PRODUCT.md and visible to skills at run time.',
+  },
   description: 'Description',
   role: 'Role',
   status: 'Status',

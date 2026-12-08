@@ -121,7 +121,7 @@ export const dddOntology = defineOntologyPlugin({
     {
       id: NodeTypeId.parse('event'),
       description: 'Past-tense fact about something that has already happened (OrderPlaced, ItemAdded). Tactical DDD primitive (Vernon IDDD ch. 8) and the orange sticky in EventStorming.',
-      color: 'oklch(0.76 0.13 80)',
+      color: 'oklch(0.69 0.14 58)',
       renderHint: { expandedUnder: NodeTypeId.parse('command') },
     },
     {
@@ -167,7 +167,7 @@ export const dddOntology = defineOntologyPlugin({
       fromTypes: [NodeTypeId.parse('command'), NodeTypeId.parse('aggregate')],
       toTypes: [NodeTypeId.parse('event')],
       cardinality: '1:N',
-      color: 'oklch(0.76 0.13 80)',
+      color: 'oklch(0.69 0.14 58)',
     },
     {
       id: EdgeTypeId.parse('triggers'),

@@ -1,6 +1,7 @@
 import type { common as en } from '../en/common'
 
 const common: typeof en = {
+  sentenceSeparator: '',
   add: '新增',
   save: '儲存',
   cancel: '取消',
@@ -40,6 +41,11 @@ const common: typeof en = {
   loading: '載入中…',
   running: '執行中…',
   name: '名稱',
+  descriptionField: {
+    label: '說明（選填）',
+    placeholder: '這是關於什麼？支援 Markdown。',
+    helper: '存放在 PRODUCT.md，skill 執行時會讀到。',
+  },
   description: '描述',
   role: '角色',
   status: '狀態',

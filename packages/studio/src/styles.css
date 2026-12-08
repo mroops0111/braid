@@ -1,84 +1,188 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
-
-/* Linear-aligned tokens. Purple primary #5E6AD2 matches Linear's brand
-   accent; the neutral scale carries a very small cool-blue tint (chroma
-   ~0.005 at hue 260) instead of pure gray, mirroring how Linear's
-   chrome reads. Surface layering: card / popover are the brightest
-   plane, page background sits below, sidebar slightly recessed. */
-:root {
-  --radius: 0.375rem;
-
-  --background: oklch(0.97 0.003 260);
-  --foreground: oklch(0.2 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0 0);
-  --primary: oklch(0.55 0.12 274);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.94 0.003 260);
-  --secondary-foreground: oklch(0.2 0 0);
-  --muted: oklch(0.94 0.003 260);
-  --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.93 0.003 260);
-  --accent-foreground: oklch(0.2 0 0);
-  --destructive: oklch(0.577 0.245 27);
-  --border: oklch(0.9 0.003 260);
-  --input: oklch(0.9 0.003 260);
-  --ring: oklch(0.55 0.12 274);
-  --sidebar: oklch(0.955 0.003 260);
-  --sidebar-foreground: oklch(0.2 0 0);
-  --sidebar-primary: oklch(0.55 0.12 274);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.93 0.003 260);
-  --sidebar-accent-foreground: oklch(0.2 0 0);
-  --sidebar-border: oklch(0.9 0.003 260);
-  --sidebar-ring: oklch(0.55 0.12 274);
+/* On the navy rail the logo's strands take the rail's own inks, so the mark reads as signage rather than a sticker. */
+[data-slot="sidebar"] {
+  --braid-strand-1: oklch(0.55 0.06 262);
+  --braid-strand-2: oklch(0.27 0.035 262);
+  --braid-strand-3: oklch(0.7 0.04 262);
+  /* The i's dot sits on the rail itself, not on the white tile, so it takes the rail's light ink. */
+  --braid-tittle: oklch(0.86 0.018 255);
 }
 
-.dark {
-  --background: oklch(0.21 0.005 260);
-  --foreground: oklch(0.96 0 0);
-  --card: oklch(0.26 0.005 260);
-  --card-foreground: oklch(0.96 0 0);
-  --popover: oklch(0.27 0.005 260);
-  --popover-foreground: oklch(0.96 0 0);
-  --primary: oklch(0.62 0.13 274);
+/* Braid Sans is Overpass with its vertical metrics evened out (hhea and OS/2 ascent 1966, descent 566, of 2000).
+   As shipped, Overpass keeps 0.17em above its capitals and 0.38em below the baseline, so every one-line label
+   sat about 1.5px high beside an icon or inside a bordered box. The patched face puts equal room above and below,
+   with the same total height, so nothing reflows. Renamed, as the Open Font License asks of a modified font. */
+@font-face {
+  font-family: "Braid Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./assets/fonts/braid-sans-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Braid Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./assets/fonts/braid-sans-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Braid Mono is Overpass Mono with the same evened metrics, so an id beside a name sits on the same centre. */
+@font-face {
+  font-family: "Braid Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./assets/fonts/braid-mono-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Braid Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./assets/fonts/braid-mono-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Overpass draws its middle dot with uneven side bearings, so "63 個區域 · 1,021" sat tight on one side.
+   The separator alone comes from a system face whose dot is centred. */
+@font-face {
+  font-family: "Braid Middle Dot";
+  src: local("Helvetica Neue"), local("Arial"), local("Segoe UI");
+  unicode-range: U+00B7, U+2022;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+/* Network Map tokens. Studio reads like a transit system map: a signage-navy rail
+   as a full colour field, an ink ground for rules and the one reversed plate per
+   screen, and signal yellow kept for drift and "you are here", never for chrome.
+   Content colour comes only from the ontology's declared type colours. */
+:root {
+  /* Native controls such as checkboxes follow the theme, rather than staying white blocks in dark. */
+  color-scheme: light;
+  --radius: 0.25rem;
+
+  --background: oklch(0.973 0.003 260);
+  --foreground: oklch(0.2 0.012 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.012 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.012 260);
+  --primary: oklch(0.2 0.012 260);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.26 0.005 260);
-  --secondary-foreground: oklch(0.96 0 0);
-  --muted: oklch(0.25 0.005 260);
-  --muted-foreground: oklch(0.7 0 0);
-  --accent: oklch(0.3 0.005 260);
-  --accent-foreground: oklch(0.96 0 0);
-  --destructive: oklch(0.6 0.22 25);
-  --border: oklch(0.3 0.005 260);
-  --input: oklch(0.29 0.005 260);
-  --ring: oklch(0.62 0.13 274);
-  --sidebar: oklch(0.19 0.005 260);
-  --sidebar-foreground: oklch(0.9 0 0);
-  --sidebar-primary: oklch(0.62 0.13 274);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.28 0.005 260);
-  --sidebar-accent-foreground: oklch(0.96 0 0);
-  --sidebar-border: oklch(0.3 0.005 260);
-  --sidebar-ring: oklch(0.62 0.13 274);
+  --secondary: oklch(0.948 0.004 260);
+  --secondary-foreground: oklch(0.2 0.012 260);
+  --muted: oklch(0.948 0.004 260);
+  --muted-foreground: oklch(0.43 0.02 260);
+  --accent: oklch(0.94 0.005 260);
+  --accent-foreground: oklch(0.2 0.012 260);
+  --destructive: oklch(0.55 0.17 28);
+  --border: oklch(0.9 0.006 260);
+  --input: oklch(0.84 0.008 260);
+  --ring: oklch(0.27 0.035 262);
+  --rule: oklch(0.2 0.012 260);
+  --signal: oklch(0.84 0.15 88);
+  --signal-foreground: oklch(0.2 0.012 260);
+  --signal-muted: oklch(0.975 0.035 92);
+  --signal-border: oklch(0.72 0.14 85);
+  --sidebar: oklch(0.27 0.035 262);
+  --sidebar-foreground: oklch(0.86 0.018 255);
+  --sidebar-primary: oklch(1 0 0);
+  --sidebar-primary-foreground: oklch(0.27 0.035 262);
+  --sidebar-accent: oklch(0.32 0.038 262);
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.35 0.035 262);
+  --sidebar-ring: oklch(0.86 0.018 255);
+  /* Status families. Each has a mark, a quiet ground, a rule, and an ink safe for text on that ground.
+     Signal yellow is not among them: it stays for drift and conflicts, citations, and where the reader is. */
+  --success: oklch(0.6 0.13 155);
+  --success-muted: oklch(0.965 0.025 155);
+  --success-border: oklch(0.8 0.07 155);
+  --success-ink: oklch(0.42 0.1 155);
+  --info: oklch(0.55 0.13 255);
+  --info-muted: oklch(0.965 0.018 255);
+  --info-border: oklch(0.82 0.05 255);
+  --info-ink: oklch(0.42 0.12 258);
+  --attention: oklch(0.55 0.16 305);
+  --attention-muted: oklch(0.965 0.022 305);
+  --attention-border: oklch(0.82 0.06 305);
+  --attention-ink: oklch(0.45 0.15 305);
+  --danger: oklch(0.55 0.17 28);
+  --danger-muted: oklch(0.965 0.022 28);
+  --danger-border: oklch(0.82 0.07 28);
+  --danger-ink: oklch(0.47 0.16 28);
+}
+
+/* Night service: the rail stays signage navy, the ground drops to near-black ink,
+   the reversed plate turns light, and signal yellow keeps its job. */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.18 0.012 262);
+  --foreground: oklch(0.94 0.008 255);
+  --card: oklch(0.215 0.014 262);
+  --card-foreground: oklch(0.94 0.008 255);
+  --popover: oklch(0.235 0.015 262);
+  --popover-foreground: oklch(0.94 0.008 255);
+  --primary: oklch(0.94 0.008 255);
+  --primary-foreground: oklch(0.18 0.012 262);
+  --secondary: oklch(0.25 0.016 262);
+  --secondary-foreground: oklch(0.94 0.008 255);
+  --muted: oklch(0.25 0.016 262);
+  --muted-foreground: oklch(0.74 0.02 255);
+  --accent: oklch(0.28 0.018 262);
+  --accent-foreground: oklch(0.94 0.008 255);
+  --destructive: oklch(0.64 0.17 28);
+  --border: oklch(0.31 0.018 262);
+  --input: oklch(0.36 0.02 262);
+  --ring: oklch(0.82 0.015 255);
+  --rule: oklch(0.82 0.015 255);
+  --signal: oklch(0.84 0.15 88);
+  --signal-foreground: oklch(0.2 0.012 260);
+  --signal-muted: oklch(0.29 0.05 88);
+  --signal-border: oklch(0.6 0.12 85);
+  --sidebar: oklch(0.255 0.035 262);
+  --sidebar-foreground: oklch(0.86 0.018 255);
+  --sidebar-primary: oklch(0.94 0.008 255);
+  --sidebar-primary-foreground: oklch(0.255 0.035 262);
+  --sidebar-accent: oklch(0.31 0.038 262);
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.34 0.035 262);
+  --sidebar-ring: oklch(0.86 0.018 255);
+  --success: oklch(0.72 0.13 155);
+  --success-muted: oklch(0.27 0.035 155);
+  --success-border: oklch(0.45 0.08 155);
+  --success-ink: oklch(0.84 0.1 155);
+  --info: oklch(0.7 0.11 255);
+  --info-muted: oklch(0.27 0.035 258);
+  --info-border: oklch(0.46 0.08 258);
+  --info-ink: oklch(0.84 0.08 255);
+  --attention: oklch(0.7 0.13 305);
+  --attention-muted: oklch(0.27 0.04 305);
+  --attention-border: oklch(0.47 0.09 305);
+  --attention-ink: oklch(0.85 0.09 305);
+  --danger: oklch(0.66 0.16 28);
+  --danger-muted: oklch(0.27 0.045 28);
+  --danger-border: oklch(0.48 0.1 28);
+  --danger-ink: oklch(0.85 0.09 28);
 }
 
 @theme inline {
   --font-sans:
-    "Geist Variable", "Geist", "Noto Sans TC Variable", "Noto Sans TC",
+    "Braid Middle Dot", "Braid Sans", "Overpass Variable", "Overpass", "Noto Sans TC Variable", "Noto Sans TC",
     -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-mono:
-    "Geist Mono Variable", "Geist Mono", "SF Mono", "Menlo", "Consolas",
+    "Braid Mono", "Overpass Mono Variable", "Overpass Mono", "SF Mono", "Menlo", "Consolas",
     monospace;
 
-  /* Linear-tuned type scale, no arbitrary px in components.
+  /* Signage type scale, no arbitrary px in components.
      text-2xs 11px for micro labels, badges, kbd, and metadata.
-     text-xs lifts to 13px so body and secondary copy read at Linear's body size. */
+     text-xs 13px is the body size. */
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --text-xs: 0.8125rem;
@@ -115,6 +219,27 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-rule: var(--rule);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-signal-muted: var(--signal-muted);
+  --color-signal-border: var(--signal-border);
+  --color-success: var(--success);
+  --color-success-muted: var(--success-muted);
+  --color-success-border: var(--success-border);
+  --color-success-ink: var(--success-ink);
+  --color-info: var(--info);
+  --color-info-muted: var(--info-muted);
+  --color-info-border: var(--info-border);
+  --color-info-ink: var(--info-ink);
+  --color-attention: var(--attention);
+  --color-attention-muted: var(--attention-muted);
+  --color-attention-border: var(--attention-border);
+  --color-attention-ink: var(--attention-ink);
+  --color-danger: var(--danger);
+  --color-danger-muted: var(--danger-muted);
+  --color-danger-border: var(--danger-border);
+  --color-danger-ink: var(--danger-ink);
 }
 
 @layer base {
@@ -132,13 +257,18 @@
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
   }
-  /* Linear-style focus ring */
   *:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
+  /* On the navy rail the ink ring would vanish, so it takes a pale ink that reads on navy. */
+  [data-slot="sidebar"] *:focus-visible {
+    outline-color: var(--sidebar-ring);
+  }
+  /* Selected text takes the info ground, signal yellow stays for drift and conflicts, citations, and where the reader is. */
   ::selection {
-    background: color-mix(in oklch, var(--primary) 35%, transparent);
+    background: var(--info-muted);
+    color: var(--foreground);
   }
   /* Tailwind v4 drops the default button cursor, restore it for controls. */
   button:not(:disabled),
@@ -180,5 +310,189 @@
   .touch-target {
     min-height: 2.75rem;
     min-width: 2.75rem;
+  }
+}
+
+/*
+ * Graph map, drawn in SVG.
+ * Content colour comes from the ontology through `--type`, and the chrome uses the theme tokens,
+ * so the same rules read in light and dark.
+ * Signal yellow marks only drift, cited nodes, and where the reader is.
+ */
+@layer components {
+  .graph-map text {
+    font-family: var(--font-sans);
+    fill: var(--foreground);
+  }
+  .graph-map [role="button"] {
+    cursor: pointer;
+    outline: none;
+  }
+  /* The keyboard ring is ink held 2px off the card, since --ring sits too close to the card's own rule to be seen on it. */
+  .graph-map .focus-ring {
+    fill: none;
+    stroke: none;
+    pointer-events: none;
+  }
+  .graph-map [role="button"]:focus-visible > .focus-ring {
+    stroke: var(--foreground);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+  }
+  .graph-map .dim {
+    opacity: 0.3;
+  }
+  /* A fold stays legible while quieted, since it is still the way in to what it hides. */
+  .map-node.stack.dim {
+    opacity: 0.65;
+  }
+  .map-link.dim {
+    opacity: 0.2;
+  }
+
+  .map-link {
+    fill: none;
+    stroke: var(--muted-foreground);
+    stroke-opacity: 0.45;
+    stroke-linecap: round;
+  }
+  .map-link.hot {
+    stroke: var(--rule);
+    stroke-opacity: 0.85;
+  }
+  .map-link.cited {
+    stroke: var(--signal);
+    stroke-opacity: 1;
+  }
+  .map-card rect.b {
+    fill: var(--card);
+    stroke: var(--rule);
+  }
+  .map-card:hover rect.b {
+    fill: var(--accent);
+  }
+  .map-card.cited rect.b {
+    fill: var(--signal-muted);
+  }
+  .map-card .halo {
+    fill: none;
+    stroke: var(--signal);
+    stroke-width: 4;
+  }
+
+  .map-edge {
+    fill: none;
+    stroke: var(--muted-foreground);
+    stroke-opacity: 0.55;
+    stroke-width: 1.25;
+  }
+  .map-edge.hot {
+    stroke: var(--rule);
+    stroke-opacity: 0.9;
+    stroke-width: 1.75;
+  }
+  .map-edge.ghost {
+    stroke-dasharray: 5 4;
+    stroke-opacity: 0.7;
+  }
+  .map-more {
+    font-size: 11px;
+    font-weight: 500;
+    fill: var(--muted-foreground) !important;
+  }
+  .map-edge-label {
+    font-size: 11px;
+    font-weight: 600;
+    fill: var(--muted-foreground) !important;
+    paint-order: stroke;
+    stroke: var(--background);
+    stroke-width: 4px;
+  }
+
+  .map-node rect.b {
+    fill: color-mix(in oklab, var(--type) 9%, var(--card));
+    stroke: var(--type);
+    stroke-width: 1.6;
+  }
+  .map-node:hover rect.b {
+    stroke: var(--rule);
+    stroke-width: 2;
+  }
+  /* Small caps at semibold with no tracking, as NodeTypeBadge sets the same label. */
+  .map-node .type-label {
+    font-size: 9.5px;
+    font-weight: 600;
+    font-variant-caps: all-small-caps;
+    fill: var(--muted-foreground);
+  }
+  .map-node .title {
+    font-size: 12px;
+    font-weight: 600;
+  }
+  /* Selection keeps the type's tint and says "you are here" with a signal halo and a heavier rule. */
+  .map-node.selected rect.b {
+    stroke: var(--rule);
+    stroke-width: 2.5;
+  }
+  .map-node .halo {
+    fill: none;
+    stroke: var(--signal);
+    stroke-width: 4;
+  }
+  .map-node.cited rect.b {
+    stroke-width: 2;
+  }
+  /* Cited but not where the reader stands, so a lighter ring: "you are here" stays the one full halo on the map. */
+  .map-node.cited:not(.selected) .halo {
+    stroke: var(--signal-border);
+    stroke-width: 2.5;
+  }
+  .map-node.added rect.b {
+    stroke: var(--success);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+  }
+  .map-node.updated rect.b {
+    stroke: var(--info);
+    stroke-width: 2;
+  }
+  .map-node.removed rect.b {
+    fill: var(--danger-muted);
+    stroke: var(--danger);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+  }
+  .map-node.removed .title {
+    text-decoration: line-through;
+  }
+  .map-edge.added {
+    stroke: var(--success);
+  }
+  .map-edge.removed {
+    stroke: var(--danger);
+    stroke-dasharray: 5 3;
+  }
+  .map-node.stack rect.b {
+    fill: var(--card);
+    stroke-dasharray: 5 4;
+  }
+  .map-node.ghost rect.b {
+    fill: none;
+    stroke: var(--muted-foreground);
+    stroke-dasharray: 5 4;
+  }
+  .map-node.ghost .title {
+    fill: var(--muted-foreground);
+  }
+
+  .map-drift rect {
+    fill: var(--signal);
+  }
+  .map-drift circle {
+    fill: var(--signal-foreground);
+  }
+  .map-drift text {
+    font-weight: 600;
+    fill: var(--signal-foreground) !important;
   }
 }

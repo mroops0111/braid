@@ -9,9 +9,9 @@ import { SourceUnitSha } from './source-unit.js'
  * Mechanical rather than semantic, so it holds for any ontology.
  * What a unit means, and which steps it passes through, are the ontology's to declare, and ride on `stage` instead.
  *
- * `sourceChanged` and `conflicted` are two different kinds of out of date, and are kept apart on purpose.
+ * `sourceChanged` and `drifted` are two different kinds of out of date, and are kept apart on purpose.
  * A changed source is fixed by reading it again, which is mechanical.
- * A conflict is the model and its evidence disagreeing, which needs a person to say which is right.
+ * Drift is the model and its evidence disagreeing, which needs a person to say which is right.
  */
 export const CoverageState = z.enum([
   'uncovered',
@@ -19,7 +19,7 @@ export const CoverageState = z.enum([
   'awaitingDecision',
   'failed',
   'sourceChanged',
-  'conflicted',
+  'drifted',
   'covered',
 ])
 export type CoverageState = z.infer<typeof CoverageState>
@@ -27,16 +27,16 @@ export type CoverageState = z.infer<typeof CoverageState>
 /**
  * The order a card is judged in when more than one state is true.
  *
- * A unit can be both changed at source and holding a conflict, and the board has one column per card,
+ * A unit can be both changed at source and carrying drift, and the board has one column per card,
  * so the tie is broken somewhere stated rather than by whichever check ran first.
- * Reading again settles a changed source and makes any conflict moot, so it comes first.
+ * Reading again settles a changed source and makes any drift moot, so it comes first.
  */
 export const COVERAGE_STATE_PRECEDENCE: readonly CoverageState[] = [
   'running',
   'awaitingDecision',
   'failed',
   'sourceChanged',
-  'conflicted',
+  'drifted',
   'uncovered',
   'covered',
 ]

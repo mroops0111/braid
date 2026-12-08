@@ -1,6 +1,6 @@
 import type { NodeId, Workspace } from '@braidhq/schema'
 import type { Sparkles } from 'lucide-react'
-import { Activity, Boxes, FileText, GitGraph, Inbox, MessageCircleQuestion, Network, Settings, Settings2 } from 'lucide-react'
+import { Activity, Boxes, FileText, GitGraph, Inbox, Loader2, MessageCircleQuestion, Network, Settings, Settings2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -16,6 +16,9 @@ import { useSurfaceReach } from '@/lib/landingSurface'
 import { useNodeSearch } from '@/lib/queries'
 import { useDebounced } from '@/lib/useDebounced'
 import { useEmbeddingProgress } from '@/lib/useEmbeddingProgress'
+import { cn } from '@/lib/utils'
+import { NodeTypeBadge } from './graph/NodeTypeBadge'
+import { PaletteProvider, usePalette } from './graph/usePalette'
 import { WorkspaceSwatch } from './WorkspaceSwatch'
 
 interface CommandPaletteProps {
@@ -41,7 +44,7 @@ interface CommandPaletteProps {
 export const SURFACES = [
   'activity',
   'ask',
-  'batch',
+  'bootstrap',
   'build',
   'documents',
   'graph',
@@ -78,9 +81,10 @@ function chordSecondKey(key: string): ChordTarget | undefined {
 
 // `as const` keeps labelKey literal so t() validates each against the typed catalog.
 // A shortcut is printed only where `chordSecondKey` answers it, so the hint never promises a key that does nothing.
+// In the rail's order, so a reader finds a surface in the same place in both.
 const SURFACE_ITEMS = [
-  { id: null, labelKey: 'shell.commandPalette.graphHome', Icon: Network, shortcut: 'G G' },
   { id: 'ask', labelKey: 'shell.surfaces.ask', Icon: MessageCircleQuestion, shortcut: 'G A' },
+  { id: null, labelKey: 'shell.commandPalette.graphHome', Icon: Network, shortcut: 'G G' },
   { id: 'build', labelKey: 'shell.surfaces.build', Icon: Boxes, shortcut: 'G B' },
   { id: 'inbox', labelKey: 'shell.surfaces.inbox', Icon: Inbox, shortcut: 'G I' },
   { id: 'documents', labelKey: 'shell.surfaces.documents', Icon: FileText, shortcut: 'G D' },
@@ -90,7 +94,7 @@ const SURFACE_ITEMS = [
   // Each reaches the same records once they are settled, which is browsing rather than working,
   // so they keep a way in without taking a sidebar row or a chord for it.
   { id: 'activity', labelKey: 'shell.surfaces.activity', Icon: Activity },
-  { id: 'batch', labelKey: 'shell.surfaces.batch', Icon: Boxes },
+  { id: 'bootstrap', labelKey: 'shell.surfaces.bootstrap', Icon: Boxes },
 ] as const satisfies readonly { id: Surface | null, labelKey: string, Icon: typeof Sparkles, shortcut?: string }[]
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -103,6 +107,21 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 const CHORD_TIMEOUT_MS = 1000
+
+// The row for where the reader already is stays unselectable, as before,
+// but reads as "you are here" in full ink rather than as a greyed-out option.
+// No ground or rule, so it never looks stronger than the keyboard cursor row.
+const HERE_CLASS = 'data-[disabled=true]:opacity-100 text-foreground'
+
+function YouAreHere() {
+  const { t } = useTranslation()
+  return (
+    <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+      <i aria-hidden className="size-2 rounded-full bg-signal ring-1 ring-signal-border" />
+      {t('workspace.youAreHere')}
+    </span>
+  )
+}
 
 export function CommandPalette({
   workspaces,
@@ -125,6 +144,8 @@ export function CommandPalette({
     debouncedQuery,
   )
   const reaches = useSurfaceReach(activeWorkspaceId)
+  // A result names its type the way the map's legend does, so the palette has to know this workspace's ontology.
+  const palette = usePalette(activeWorkspaceId ?? '')
   const { rebuilding } = useEmbeddingProgress(open ? activeWorkspaceId : null)
 
   useEffect(() => {
@@ -181,6 +202,23 @@ export function CommandPalette({
   }, [activeWorkspaceId, onSelectSurface, onOpenWorkspaceDetails, reaches])
 
   const nodes = nodeData?.items ?? []
+  // Node results land a beat after the keystroke, by when cmdk has already highlighted a matching page further down,
+  // so Enter would open that page. Once nodes arrive the highlight moves to the best node, which is what the reader typed for.
+  // A query that names a page is a trip to that page, as it always was, so the highlight is left where cmdk put it.
+  const needle = query.trim().toLocaleLowerCase()
+  const namesAPage = needle !== '' && [
+    ...SURFACE_ITEMS.map(item => t(item.labelKey)),
+    t('shell.commandPalette.workspaceSettings'),
+  ].some(label => label.toLocaleLowerCase().includes(needle))
+  const topNodeValue = nodes.length > 0 && !namesAPage ? `${query} ${nodes[0]!.id}` : null
+  const [highlighted, setHighlighted] = useState('')
+  const [steeredFor, setSteeredFor] = useState<string | null>(null)
+  if (topNodeValue !== steeredFor) {
+    setSteeredFor(topNodeValue)
+    if (topNodeValue)
+      setHighlighted(topNodeValue)
+  }
+  const nodesPending = activeWorkspaceId != null && query.trim() !== '' && (query !== debouncedQuery || searching)
   // A rebuild leaves out any node whose vector no longer matches its text,
   // so the list is short for a reason worth naming.
   const nodesHeading = rebuilding
@@ -190,89 +228,111 @@ export function CommandPalette({
       : t('shell.commandPalette.nodesTitle')
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen} title={t('shell.commandPalette.accessibilityTitle')} description={t('shell.commandPalette.accessibilityDescription')}>
-      <CommandInput
-        placeholder={t('shell.commandPalette.searchPlaceholder')}
-        value={query}
-        onValueChange={setQuery}
-      />
-      <CommandList>
-        <CommandEmpty>{t('shell.commandPalette.noMatches')}</CommandEmpty>
+    <PaletteProvider value={palette}>
+      <CommandDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={t('shell.commandPalette.accessibilityTitle')}
+        description={t('shell.commandPalette.accessibilityDescription')}
+        {...(topNodeValue ? { commandProps: { value: highlighted, onValueChange: setHighlighted } } : {})}
+      >
+        <CommandInput
+          placeholder={t('shell.commandPalette.searchPlaceholder')}
+          value={query}
+          onValueChange={setQuery}
+        />
+        <CommandList>
+          {/* Node results arrive a beat after the keystroke, so until they do the list is searching, not empty. */}
+          <CommandEmpty>
+            {nodesPending
+              ? (
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                    {t('shell.commandPalette.searching')}
+                  </span>
+                )
+              : t('shell.commandPalette.noMatches')}
+          </CommandEmpty>
 
-        {nodes.length > 0 && (
-          <CommandGroup heading={nodesHeading}>
-            {nodes.map(node => (
-              <CommandItem
-                key={node.id}
-                // cmdk scores an item by this value, and the server already ranked these,
-                // so carrying the query keeps every result.
-                value={`${query} ${node.id}`}
-                onSelect={() => {
-                  onSelectNode(node.id)
-                  setOpen(false)
-                }}
-              >
-                <Network className="mr-2 size-3.5 text-muted-foreground" />
-                <span className="truncate">{node.name}</span>
-                <CommandShortcut className="uppercase tracking-wider">{node.type}</CommandShortcut>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-
-        <CommandGroup heading={t('shell.commandPalette.goToTitle')}>
-          {SURFACE_ITEMS.filter(({ id }) => reaches(id)).map((item) => {
-            const { id, labelKey, Icon } = item
-            const shortcut = 'shortcut' in item ? item.shortcut : undefined
-            return (
-              <CommandItem
-                key={id ?? 'home'}
-                onSelect={() => {
-                  onSelectSurface(id)
-                  setOpen(false)
-                }}
-                disabled={(id !== 'settings' && !activeWorkspaceId) || activeSurface === id}
-              >
-                <Icon />
-                <span>{t(labelKey)}</span>
-                {shortcut && <CommandShortcut>{shortcut}</CommandShortcut>}
-              </CommandItem>
-            )
-          })}
-          {activeWorkspaceId && (
-            <CommandItem
-              key="workspace-details"
-              onSelect={() => {
-                onOpenWorkspaceDetails()
-                setOpen(false)
-              }}
-            >
-              <Settings2 />
-              <span>{t('shell.commandPalette.workspaceSettings')}</span>
-              <CommandShortcut>G W</CommandShortcut>
-            </CommandItem>
+          {nodes.length > 0 && (
+            <CommandGroup heading={nodesHeading}>
+              {nodes.map(node => (
+                <CommandItem
+                  key={node.id}
+                  // cmdk scores an item by this value, and the server already ranked these,
+                  // so carrying the query keeps every result.
+                  value={`${query} ${node.id}`}
+                  onSelect={() => {
+                    onSelectNode(node.id)
+                    setOpen(false)
+                  }}
+                >
+                  <Network className="mr-2 size-3.5 text-muted-foreground" />
+                  <span className="truncate">{node.name}</span>
+                  <NodeTypeBadge type={node.type} className="ml-auto shrink-0 pl-3" />
+                </CommandItem>
+              ))}
+            </CommandGroup>
           )}
-        </CommandGroup>
 
-        {workspaces.length > 0 && (
-          <CommandGroup heading={t('shell.commandPalette.workspacesTitle')}>
-            {workspaces.map(ws => (
+          <CommandGroup heading={t('shell.commandPalette.goToTitle')}>
+            {SURFACE_ITEMS.filter(({ id }) => reaches(id)).map((item) => {
+              const { id, labelKey, Icon } = item
+              const shortcut = 'shortcut' in item ? item.shortcut : undefined
+              return (
+                <CommandItem
+                  key={id ?? 'home'}
+                  onSelect={() => {
+                    onSelectSurface(id)
+                    setOpen(false)
+                  }}
+                  disabled={(id !== 'settings' && !activeWorkspaceId) || activeSurface === id}
+                  className={cn(activeSurface === id && HERE_CLASS)}
+                >
+                  <Icon />
+                  <span>{t(labelKey)}</span>
+                  {activeSurface === id && <YouAreHere />}
+                  {shortcut && <CommandShortcut className={cn(activeSurface === id && 'ml-2')}>{shortcut}</CommandShortcut>}
+                </CommandItem>
+              )
+            })}
+            {activeWorkspaceId && (
               <CommandItem
-                key={ws.id}
+                key="workspace-details"
                 onSelect={() => {
-                  onSelectWorkspace(ws.id)
+                  onOpenWorkspaceDetails()
                   setOpen(false)
                 }}
-                disabled={ws.id === activeWorkspaceId}
               >
-                <WorkspaceSwatch workspaceId={ws.id} size="sm" />
-                <span className="font-mono">{ws.id}</span>
+                <Settings2 />
+                <span>{t('shell.commandPalette.workspaceSettings')}</span>
+                <CommandShortcut>G W</CommandShortcut>
               </CommandItem>
-            ))}
+            )}
           </CommandGroup>
-        )}
 
-      </CommandList>
-    </CommandDialog>
+          {workspaces.length > 0 && (
+            <CommandGroup heading={t('shell.commandPalette.workspacesTitle')}>
+              {workspaces.map(ws => (
+                <CommandItem
+                  key={ws.id}
+                  onSelect={() => {
+                    onSelectWorkspace(ws.id)
+                    setOpen(false)
+                  }}
+                  disabled={ws.id === activeWorkspaceId}
+                  className={cn(ws.id === activeWorkspaceId && HERE_CLASS)}
+                >
+                  <WorkspaceSwatch workspaceId={ws.id} size="sm" />
+                  <span className="font-mono">{ws.id}</span>
+                  {ws.id === activeWorkspaceId && <YouAreHere />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+
+        </CommandList>
+      </CommandDialog>
+    </PaletteProvider>
   )
 }

@@ -1,10 +1,10 @@
+import type { TFunction } from 'i18next'
 import { Check, Globe, Laptop, Loader2, LogIn, LogOut, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge } from '@/components/ui/badge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { clearAuthToken } from '@/lib/authToken'
 import {
   addRemote,
@@ -17,16 +17,26 @@ import {
 } from '@/lib/remotes'
 import { DEFAULT_SERVER_URL, getServerUrlFor } from '@/lib/serverUrl'
 import { startSignIn } from '@/lib/signIn'
+import { Field, FormPlate, SettingsSection } from './SettingsForm'
 
 export function ServersTab() {
   const { t } = useTranslation()
   const remotes = useRemotes()
   const activeId = useActiveRemoteId()
+  const [adding, setAdding] = useState(false)
   return (
-    <div className="space-y-6">
-      <section className="space-y-2">
-        <h2 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{t('admin.servers.connections')}</h2>
-        <ul className="space-y-2">
+    <div className="space-y-10">
+      <SettingsSection
+        title={t('admin.servers.connections')}
+        // At the title's trailing edge, where Users keeps its own add action, so the two tabs offer it in one place.
+        action={!adding && (
+          <Button variant="ghost" size="sm" onClick={() => setAdding(true)} className="h-8 text-xs">
+            <Plus className="size-3.5" />
+            {t('admin.servers.addRemoteButton')}
+          </Button>
+        )}
+      >
+        <ul className="overflow-hidden rounded-md border border-border bg-card">
           <ServerRow
             id={LOCAL_REMOTE_ID}
             name={t('admin.servers.localName')}
@@ -44,8 +54,8 @@ export function ServersTab() {
             />
           ))}
         </ul>
-      </section>
-      <AddRemoteForm />
+        {adding && <AddRemoteForm onClose={() => setAdding(false)} />}
+      </SettingsSection>
     </div>
   )
 }
@@ -84,83 +94,65 @@ function ServerRow({ id, name, url, isLocal, isActive }: ServerRowProps) {
   }
 
   return (
-    <li className="rounded-md border border-border p-3">
-      <div className="flex items-center gap-3">
-        <div className="shrink-0">
+    <li className="border-b border-border p-3 last:border-b-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
           {isLocal
-            ? <Laptop className="size-4 text-muted-foreground" />
-            : <Globe className="size-4 text-muted-foreground" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm">{name}</span>
-            {isActive && (
-              <Badge variant="outline" className="bg-primary/15 text-2xs uppercase tracking-wider text-primary">
-                {t('admin.servers.active')}
-              </Badge>
-            )}
-            {!isActive && connected && (
-              <Badge variant="outline" className="bg-emerald-500/15 text-2xs uppercase tracking-wider text-emerald-400">
-                {t('admin.servers.connected')}
-              </Badge>
-            )}
-            {!connected && (
-              <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">
-                {t('admin.servers.notSignedIn')}
-              </Badge>
-            )}
+            ? <Laptop className="size-4 shrink-0 text-muted-foreground" />
+            : <Globe className="size-4 shrink-0 text-muted-foreground" />}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-sm font-semibold">{name}</span>
+              <ConnectionBadge isActive={isActive} connected={connected} />
+            </div>
+            <p className="truncate font-mono text-2xs text-muted-foreground">{url}</p>
           </div>
-          <p className="truncate font-mono text-2xs text-muted-foreground">{url}</p>
         </div>
         {!armedForRemove && (
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             {!isActive && connected && (
-              <Button variant="ghost" size="sm" className="h-7 text-2xs" onClick={activate}>
-                <Check className="mr-1 size-3" />
+              <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={activate}>
+                <Check className="size-3.5" />
                 {t('admin.servers.useThisButton')}
               </Button>
             )}
             {!isLocal && !connected && (
-              <Button variant="default" size="sm" className="h-7 text-2xs" onClick={beginSignIn}>
-                <LogIn className="mr-1 size-3" />
+              <Button variant="default" size="sm" className="h-8 text-xs" onClick={beginSignIn}>
+                <LogIn className="size-3.5" />
                 {t('common.signIn')}
               </Button>
             )}
             {!isLocal && connected && (
-              <Button variant="ghost" size="sm" className="h-7 text-2xs" onClick={disconnect}>
-                <LogOut className="mr-1 size-3" />
+              <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={disconnect}>
+                <LogOut className="size-3.5" />
                 {t('common.signOut')}
               </Button>
             )}
             {!isLocal && (
               <Button
                 variant="ghost"
-                size="icon"
+                size="icon-sm"
                 onClick={() => setArmedForRemove(true)}
                 title={t('admin.servers.removeServerButton')}
                 aria-label={t('admin.servers.removeServerButton')}
-                className="text-destructive hover:text-destructive"
+                className="text-danger-ink hover:bg-danger-muted hover:text-danger-ink"
               >
-                <Trash2 />
+                <Trash2 className="size-3.5" />
               </Button>
             )}
           </div>
         )}
       </div>
       {armedForRemove && (
-        <div className="mt-2 space-y-2 border-t border-border pt-2">
-          <p className="text-2xs text-muted-foreground">
+        <div className="mt-3 space-y-2 border-t border-border pt-3">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             {t('admin.servers.removeConfirm', { name })}
           </p>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" className="flex-1" onClick={() => setArmedForRemove(false)}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setArmedForRemove(false)}>
               {t('common.cancel')}
             </Button>
-            <Button
-              size="sm"
-              className="flex-1 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={confirmRemove}
-            >
+            <Button variant="destructive" size="sm" onClick={confirmRemove}>
               {t('admin.servers.removePermanentlyButton')}
             </Button>
           </div>
@@ -170,30 +162,65 @@ function ServerRow({ id, name, url, isLocal, isActive }: ServerRowProps) {
   )
 }
 
+/**
+ * One connection state per server, in the status families every surface shares.
+ * The server in use is boxed in ink, the "you are here" of a list.
+ * A signed-in one has succeeded, and one waiting on a sign-in waits on the reader.
+ * The registry has no connection statuses of its own yet, so each borrows the status whose family it belongs to.
+ */
+function ConnectionBadge({ isActive, connected }: { isActive: boolean, connected: boolean }) {
+  const { t } = useTranslation()
+  if (isActive) {
+    return (
+      <span className="inline-flex items-center rounded-md border border-rule px-1.5 py-0.5 text-2xs font-medium text-foreground">
+        {t('admin.servers.active')}
+      </span>
+    )
+  }
+  if (connected)
+    return <StatusBadge status="connected" label={t('admin.servers.connected')} />
+  return <StatusBadge status="notSignedIn" label={t('admin.servers.notSignedIn')} />
+}
+
+/** A probe failure carried as a message key, so the form can say it in the reader's language. */
+class ProbeError extends Error {
+  constructor(readonly key: 'unreachable' | 'status' | 'notJson' | 'notBraid', readonly params: Record<string, string> = {}) {
+    super(key)
+  }
+}
+
+function probeMessage(t: TFunction, err: ProbeError): string {
+  switch (err.key) {
+    case 'unreachable': return t('admin.servers.probe.unreachable', { url: err.params.url, reason: err.params.reason })
+    case 'status': return t('admin.servers.probe.status', { status: err.params.status })
+    case 'notJson': return t('admin.servers.probe.notJson')
+    case 'notBraid': return t('admin.servers.probe.notBraid')
+  }
+}
+
 async function probeBraidServer(url: string): Promise<void> {
   let response: Response
   try {
     response = await fetch(`${url}/auth/config`, { method: 'GET' })
   }
   catch (err) {
-    throw new Error(`Could not reach ${url}: ${err instanceof Error ? err.message : 'network error'}`)
+    throw new ProbeError('unreachable', { url, reason: err instanceof Error ? err.message : '' })
   }
   if (!response.ok)
-    throw new Error(`Server replied ${response.status}. Is this a Braid instance?`)
+    throw new ProbeError('status', { status: String(response.status) })
   let body: unknown
   try {
     body = await response.json()
   }
   catch {
-    throw new Error('Server replied with non-JSON. Is this a Braid instance?')
+    throw new ProbeError('notJson')
   }
   if (typeof body !== 'object' || body === null || !('requiresAuth' in body) || !('loginProvider' in body))
-    throw new Error('Response did not match a Braid `/auth/config` shape')
+    throw new ProbeError('notBraid')
 }
 
-function AddRemoteForm() {
+function AddRemoteForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -204,7 +231,7 @@ function AddRemoteForm() {
     setUrl('')
     setError(null)
     setValidating(false)
-    setOpen(false)
+    onClose()
   }
 
   async function save() {
@@ -230,7 +257,7 @@ function AddRemoteForm() {
       await probeBraidServer(trimmedUrl)
     }
     catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(err instanceof ProbeError ? probeMessage(t, err) : err instanceof Error ? err.message : String(err))
       setValidating(false)
       return
     }
@@ -239,44 +266,38 @@ function AddRemoteForm() {
     reset()
   }
 
-  if (!open) {
-    return (
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)} className="h-7 text-2xs">
-        <Plus className="mr-1 size-3" />
-        {t('admin.servers.addRemoteButton')}
-      </Button>
-    )
-  }
   return (
-    <section className="space-y-3 rounded-md border border-border p-3">
-      <h3 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{t('admin.servers.newServer')}</h3>
-      <div className="space-y-2">
-        <Label htmlFor="add-remote-url" className="text-xs">{t('admin.servers.url')}</Label>
+    <FormPlate
+      title={t('admin.servers.newServer')}
+      footer={(
+        <>
+          <Button variant="ghost" size="sm" onClick={reset} disabled={validating}>{t('common.cancel')}</Button>
+          <Button size="sm" onClick={save} disabled={validating}>
+            {validating && <Loader2 className="size-3.5 animate-spin" />}
+            {validating ? t('admin.servers.verifying') : t('common.save')}
+          </Button>
+        </>
+      )}
+    >
+      <Field label={t('admin.servers.url')} htmlFor="add-remote-url" error={error}>
         <Input
           id="add-remote-url"
+          type="url"
           autoFocus
           placeholder={DEFAULT_SERVER_URL}
           value={url}
+          aria-invalid={error !== null || undefined}
           onChange={e => setUrl(e.target.value)}
         />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="add-remote-name" className="text-xs">{t('admin.servers.optionalLabel')}</Label>
+      </Field>
+      <Field label={t('admin.servers.optionalLabel')} htmlFor="add-remote-name">
         <Input
           id="add-remote-name"
           placeholder={t('admin.servers.namePlaceholder')}
           value={name}
           onChange={e => setName(e.target.value)}
         />
-      </div>
-      {error && <p className="text-2xs text-destructive">{error}</p>}
-      <div className="flex gap-2">
-        <Button variant="ghost" size="sm" onClick={reset} className="flex-1" disabled={validating}>{t('common.cancel')}</Button>
-        <Button size="sm" onClick={save} className="flex-1" disabled={validating}>
-          {validating && <Loader2 className="mr-1 size-3 animate-spin" />}
-          {validating ? t('admin.servers.verifying') : t('common.save')}
-        </Button>
-      </div>
-    </section>
+      </Field>
+    </FormPlate>
   )
 }

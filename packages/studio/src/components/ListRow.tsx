@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 interface ListRowProps {
@@ -10,8 +11,10 @@ interface ListRowProps {
    */
   variant?: 'sidebar' | 'content'
   className?: string
-  /** Forwarded to the native `title` attribute, for tooltip text when the row is icon-only. */
+  /** Forwarded to the native `title` attribute. */
   title?: string | undefined
+  /** A real tooltip for an icon-only row, which keyboard focus reaches as well as hover. Replaces `title`. */
+  tooltip?: string
   /**
    * Optional left-edge identity stripe.
    * Used by the multi-server sidebar to mark a workspace's remote.
@@ -26,23 +29,32 @@ interface ListRowProps {
    * The row reserves its width whether or not it is showing, so a title does not reflow when a pointer arrives.
    */
   trailing?: ReactNode
+  /**
+   * `end`: the control sits at the row's top right, the row padding its title clear of it.
+   * `foot`: the controls run along the row's last line, which the row's own content keeps clear,
+   * for a row whose trailing controls are a set, such as the forms a document is written in.
+   */
+  trailingPlacement?: 'end' | 'foot'
   children: ReactNode
 }
 
 /**
- * Standard list-row pattern, with a 3px purple active bar flush against the left edge.
+ * Standard list-row pattern.
+ * In the sidebar the active row is a reversed plate, like a station sign.
+ * In content lists it is a plate boxed in ink, the "you are here" of a list, with no stripe down one side.
  * Used by every selectable list in Studio,
  * so the visual language stays consistent, across hover transition, active bg, and bar position.
  */
-export function ListRow({ active, onClick, variant = 'content', className, title, stripeClassName, stripeDim, trailing, children }: ListRowProps) {
+export function ListRow({ active, onClick, variant = 'content', className, title, tooltip, stripeClassName, stripeDim, trailing, trailingPlacement = 'end', children }: ListRowProps) {
+  const foot = trailingPlacement === 'foot'
   const tokens = variant === 'sidebar'
     ? {
         bar: 'inset-y-1',
         button: cn(
           'group flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors duration-150',
-          'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground',
-          active && 'bg-sidebar-accent text-sidebar-foreground',
-          trailing && 'pr-8',
+          'font-semibold text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+          active && 'bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary hover:text-sidebar-primary-foreground',
+          trailing && !foot && 'pr-8',
         ),
         trailing: 'right-2.5 top-2',
       }
@@ -50,8 +62,8 @@ export function ListRow({ active, onClick, variant = 'content', className, title
         bar: 'inset-y-2',
         button: cn(
           'flex w-full border-b border-border px-4 py-3 text-left transition-colors duration-150 hover:bg-accent',
-          active && 'bg-accent',
-          trailing && 'pr-10',
+          active && 'bg-card shadow-[inset_0_0_0_1.5px_var(--rule)] hover:bg-card',
+          trailing && !foot && 'pr-10',
         ),
         trailing: 'right-4 top-3',
       }
@@ -70,13 +82,35 @@ export function ListRow({ active, onClick, variant = 'content', className, title
           aria-hidden
         />
       )}
-      {active && (
-        <span className={cn('absolute w-[3px] rounded-r-full bg-primary', stripeClassName ? 'left-[2px]' : 'left-0', tokens.bar)} />
+      {tooltip
+        ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button type="button" data-slot="list-row" aria-current={active || undefined} aria-label={tooltip} onClick={onClick} className={cn(tokens.button, className)}>
+                  {children}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">{tooltip}</TooltipContent>
+            </Tooltip>
+          )
+        : (
+            <button type="button" data-slot="list-row" aria-current={active || undefined} onClick={onClick} title={title} className={cn(tokens.button, className)}>
+              {children}
+            </button>
+          )}
+      {trailing && (
+        <div
+          className={cn(
+            'absolute flex',
+            foot
+              // The strip passes the pointer through between its controls, so the gaps still open the row.
+              ? cn('pointer-events-none flex-wrap items-center gap-1 *:pointer-events-auto', variant === 'sidebar' ? 'inset-x-2.5 bottom-2' : 'inset-x-4 bottom-3')
+              : cn('items-start', tokens.trailing),
+          )}
+        >
+          {trailing}
+        </div>
       )}
-      <button type="button" onClick={onClick} title={title} className={cn(tokens.button, className)}>
-        {children}
-      </button>
-      {trailing && <div className={cn('absolute flex items-start', tokens.trailing)}>{trailing}</div>}
     </li>
   )
 }

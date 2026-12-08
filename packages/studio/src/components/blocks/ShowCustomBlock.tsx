@@ -14,8 +14,8 @@ export function ShowCustomBlock({ block }: { block: ShowCustom }) {
   const { t } = useTranslation()
   return (
     <section className="flex items-center gap-2 rounded-md border border-dashed border-border px-3 py-2.5">
-      <PackageOpen className="size-3 shrink-0 text-muted-foreground" />
-      <p className="text-2xs text-muted-foreground">
+      <PackageOpen className="size-3.5 shrink-0 text-muted-foreground" />
+      <p className="text-xs text-muted-foreground">
         {t('blocks.custom.notDrawn')}
         {' '}
         <span className="font-mono text-foreground/70">{block.kind}</span>

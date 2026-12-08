@@ -23,6 +23,11 @@ export function useReferencePeek(): ReferencePeek | null {
 
 const PeekTargetContext = createContext<Reference | null>(null)
 
+/** What the peek shows, or null while it is shut, for a surface that gives up a column to make room for it. */
+export function usePeekTarget(): Reference | null {
+  return useContext(PeekTargetContext)
+}
+
 /**
  * Reads a reference in place, beside whatever surface the reader is on.
  *
@@ -110,7 +115,10 @@ export function ReferencePeekAside() {
 
   return (
     <aside
-      className="flex shrink-0 flex-col overflow-hidden border-l border-border bg-card duration-150 animate-in slide-in-from-right-4"
+      // Beside the surface when there is room, laid over it below `xl`, so the answer it came from is not squeezed unreadable.
+      // At `lg` the full rail and the list pane already take over half the window, and a docked peek left the answer a sliver.
+      // The ink edge is the map drawer's, since this is the same node read from somewhere else.
+      className="flex shrink-0 flex-col overflow-hidden border-l-[3px] border-rule bg-card duration-150 animate-in slide-in-from-right-4 max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:max-w-full max-xl:shadow-xl"
       style={{ width: NODE_DETAIL_ASIDE_WIDTH }}
     >
       <div className="min-h-0 flex-1 overflow-hidden">
@@ -121,7 +129,7 @@ export function ReferencePeekAside() {
           <Button
             variant="outline"
             size="sm"
-            className="w-full justify-center [&_svg]:size-3"
+            className="w-full justify-center"
             onClick={() => {
               resolved.open?.()
               peek?.close()
@@ -158,9 +166,13 @@ function UnknownReferenceBody({ reference, resolved, onClose }: {
       >
         <X className="size-3.5" />
       </button>
-      <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">
-        {reference.kind}
-      </Badge>
+      {resolved?.badge
+        ? <div>{resolved.badge}</div>
+        : (
+            <Badge variant="outline" className="text-2xs text-muted-foreground">
+              {reference.kind}
+            </Badge>
+          )}
       <h2 className="text-sm font-semibold text-foreground">
         {resolved?.title ?? t('references.peek.missingTitle')}
       </h2>

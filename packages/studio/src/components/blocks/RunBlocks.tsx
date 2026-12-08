@@ -24,7 +24,9 @@ import { RunActivity } from './RunActivity'
  * because a run that proposes drew its slice against the graph it asked for, rather than the graph as it stands.
  * Only this run's, so a block is never drawn over a change, that some other run happens to have waiting.
  */
-export function RunBlocks({ workspaceId, runId, heading, note }: {
+export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = false }: {
+  /** Leaves the heading out, where the caller already names the section, as a disclosure does. */
+  hideHeading?: boolean
   workspaceId: string
   runId: string | undefined
   /** Overrides the heading, for a caller whose run means something else. */
@@ -59,10 +61,12 @@ export function RunBlocks({ workspaceId, runId, heading, note }: {
       <PendingOperationsContext value={pending}>
         <EvidenceDetailContext value="full">
           <section className="flex flex-col gap-3 border-b border-border px-5 py-4">
-            <h2 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-              {heading ?? t('inbox.reasoning')}
-            </h2>
-            {note && <p className="text-2xs text-muted-foreground">{note}</p>}
+            {!hideHeading && (
+              <h2 className="text-xs font-medium text-muted-foreground">
+                {heading ?? t('inbox.reasoning')}
+              </h2>
+            )}
+            {note && <p className="text-xs text-muted-foreground">{note}</p>}
             {running && <RunActivity activity={activity} />}
             {blocks.map(({ id, block }) => (
               <div key={id}>{renderBlock(block)}</div>

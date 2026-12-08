@@ -1,2 +1,2 @@
-declare module '@fontsource-variable/geist'
-declare module '@fontsource-variable/geist-mono'
+declare module '@fontsource-variable/overpass'
+declare module '@fontsource-variable/overpass-mono'

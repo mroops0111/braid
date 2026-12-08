@@ -1,42 +1,41 @@
-import type { Clarification, CoverageStage, Locale, ProposalId } from '@braidhq/schema'
-import type { TranslationKey } from '@/lib/i18n'
+import type { Clarification, CoverageStage, Locale, ProposalId, RunRecord } from '@braidhq/schema'
+import type { ReactNode } from 'react'
+import type { Placement } from '@/components/handoff/placement'
+import type { HandoffReceipt } from '@/components/handoff/receipt'
 import type { Item } from '@/lib/inboxItems'
 import { localize } from '@braidhq/schema'
-import { Inbox as InboxIcon, Loader2 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, Inbox as InboxIcon, Loader2 } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RunBlocks } from '@/components/blocks/RunBlocks'
 import { EmptyState } from '@/components/EmptyState'
+import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
+import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
 import { ClarificationDetail, questionExcerpt } from '@/components/handoff/ClarificationDetail'
-import { ProposalDetail } from '@/components/handoff/ProposalDetail'
+import { NO_PLACEMENT, placeClarification, placeProposal, useRegionIndex } from '@/components/handoff/placement'
+import { firstSentence, type PreviewView, ProposalDetail } from '@/components/handoff/ProposalDetail'
+import { ReceiptStrip } from '@/components/handoff/ReceiptStrip'
 import { ListRow, ListRowTitle } from '@/components/ListRow'
+import { ReferenceLabel } from '@/components/references/ReferenceLabel'
 import { RunTranscript } from '@/components/RunTranscript'
 import { SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
-import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
-import { formatTimestamp } from '@/lib/conversations'
+import { useLocaleFormat } from '@/lib/i18n'
 import { buildItems } from '@/lib/inboxItems'
-import { useClarificationByStatus, useCoverage, useMe, useProposalsByStatus, useWorkspaceMembers } from '@/lib/queries'
+import { useClarificationByStatus, useCoverage, useMe, useProposalsByStatus, useRuns, useWorkspaceMembers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
-
 import { useRun } from '@/lib/useRun'
 import { useWorkspacePolicy } from '@/policy'
 
-type KindFilter = 'all' | 'asked' | 'proposal'
+type KindFilter = 'all' | 'clarifications' | 'proposals'
 
-/**
- * What the reader is looking at, not how they look at it.
- *
- * Stacking the run's working above the record cost both of them room,
- * and on a clarification it pushed the answer button off the bottom.
- * They are two things a reviewer wants one at a time, the thing to decide and the reasoning behind it,
- * so each takes the pane rather than half of it.
- */
-type DetailView = 'record' | 'reasoning' | typeof TRANSCRIPT_VIEW
+/** The group key for items no run raised. */
+const NO_RUN = '__no-run__'
 
 export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   workspaceId: string
@@ -49,6 +48,10 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   const [listOpen, setListOpen] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
+  // Held here, above the layout that swaps tree at `lg`, so a resize keeps the reader on the tab they chose.
+  const [proposalView, setProposalView] = useState<PreviewView>('list')
+  // The last decision, said once the record has left the queue, until it is dismissed or replaced by the next.
+  const [receipt, setReceipt] = useState<HandoffReceipt | null>(null)
   const { data: me } = useMe()
   const { data: members } = useWorkspaceMembers(workspaceId)
   const seesEveryone = useWorkspacePolicy(workspaceId).can('workspace.manage')
@@ -65,7 +68,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     running: (coverage.data?.cards ?? []).filter(card => card.state === 'running'),
   }), [clarifications.data, proposals.data, coverage.data])
 
-  const shown = kind === 'all' ? items : items.filter(item => matchesFilter(item, kind))
+  const shown = useMemo(() => kind === 'all' ? items : items.filter(item => matchesFilter(item, kind)), [items, kind])
   const selected = shown.find(item => item.id === selectedId) ?? null
 
   // A deep link outranks landing on the first item, and is consumed once,
@@ -124,8 +127,58 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     })
   }, [workspaceId])
 
-  const askedCount = items.filter(item => item.kind === 'parked' || item.kind === 'question').length
-  const proposedCount = items.filter(item => item.kind === 'proposal').length
+  const palette = usePalette(workspaceId)
+  const regionIndex = useRegionIndex(workspaceId)
+  const runs = useRuns(workspaceId)
+  const runsById = useMemo(() => new Map((runs.data?.items ?? []).map(run => [run.runId as string, run])), [runs.data])
+  // Placed against the graph once per item, since a queue row and the detail both lead with where the change lands.
+  const placements = useMemo(() => {
+    const out = new Map<string, Placement>()
+    if (!regionIndex)
+      return out
+    for (const item of items) {
+      if (item.kind === 'proposal')
+        out.set(item.id, placeProposal(regionIndex.snapshot, regionIndex.index, item.record.operations, regionIndex.hierarchy))
+      else if (item.kind === 'question')
+        out.set(item.id, placeClarification(regionIndex.snapshot, regionIndex.index, item.record))
+      else if (item.kind === 'parked')
+        out.set(item.id, placeClarification(regionIndex.snapshot, regionIndex.index, item.questions[0]!))
+    }
+    return out
+  }, [items, regionIndex])
+  const groups = useMemo(() => groupByRun(shown), [shown])
+  // The order rows are drawn in, which is what j and k step through.
+  const ordered = useMemo(() => groups.flatMap(group => group.items), [groups])
+  const listRef = useRef<HTMLUListElement>(null)
+
+  const select = useCallback((id: string) => {
+    setSelectedId(id)
+    setReceipt(null)
+  }, [])
+
+  // j and k step through the queue the way they do in a mail client, and the row they land on takes focus,
+  // so Enter presses it, which is what opens it from a list laid over the surface on a narrow window.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target))
+        return
+      if (event.key !== 'j' && event.key !== 'k')
+        return
+      if (ordered.length === 0)
+        return
+      const at = ordered.findIndex(item => item.id === selectedId)
+      const next = event.key === 'j' ? Math.min(ordered.length - 1, at + 1) : Math.max(0, at - 1)
+      const target = ordered[next]!
+      event.preventDefault()
+      select(target.id)
+      listRef.current?.querySelector<HTMLElement>(`[data-inbox-row="${CSS.escape(target.id)}"]`)?.closest('button')?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [ordered, selectedId, select])
+
+  const clarificationCount = items.filter(item => item.kind === 'parked' || item.kind === 'question').length
+  const proposalCount = items.filter(item => item.kind === 'proposal').length
   const waitingOnClarify = answered.data?.items.length ?? 0
 
   return (
@@ -134,6 +187,8 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     // and anything pinned to the bottom of a detail ends up below the fold.
     <div className="flex h-full flex-col">
       <SurfaceLayout
+        // A little wider than the default list, so the three filters and their counts fit in English as well.
+        listClassName="lg:w-80"
         collapse={{ collapsed: !listOpen, onToggle: next => setListOpen(!next), showLabel: t('common.showList') }}
         list={(
           <>
@@ -141,51 +196,65 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
               <div className="flex items-center gap-1">
                 {/* Nothing to disambiguate on a solo workspace, every item is yours. */}
                 {seesEveryone && (members?.items.length ?? 0) > 1 && (
-                  <Button
-                    variant={showAll ? 'default' : 'ghost'}
-                    size="sm"
-                    className="h-7 text-2xs"
-                    onClick={() => setShowAll(!showAll)}
-                    title={showAll ? t('inbox.showingAllTooltip') : t('inbox.mineOnlyTooltip')}
-                  >
-                    {showAll ? t('inbox.showingAll') : t('inbox.mineOnly')}
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant={showAll ? 'default' : 'ghost'}
+                        size="sm"
+                        className="h-7 text-xs"
+                        aria-pressed={showAll}
+                        onClick={() => setShowAll(!showAll)}
+                      >
+                        {showAll ? t('inbox.showingAll') : t('inbox.mineOnly')}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{showAll ? t('inbox.showingAllTooltip') : t('inbox.mineOnlyTooltip')}</TooltipContent>
+                  </Tooltip>
                 )}
                 <CollapseListButton label={t('common.hideList')} onCollapse={() => setListOpen(false)} />
               </div>
             )}
             >
               <Tabs value={kind} onValueChange={value => setKind(value as KindFilter)}>
-                <TabsList variant="line">
-                  <TabsTrigger value="all">{t('inbox.filter.all', { count: items.length })}</TabsTrigger>
-                  <TabsTrigger value="asked">{t('inbox.filter.asked', { count: askedCount })}</TabsTrigger>
-                  <TabsTrigger value="proposal">{t('inbox.filter.proposed', { count: proposedCount })}</TabsTrigger>
+                {/* Tight enough that the three filters and their counts fit beside the band's controls in either language. */}
+                <TabsList variant="line" className="gap-0">
+                  <TabsTrigger value="all" className="flex-none px-1.5">{t('inbox.filter.all', { count: items.length })}</TabsTrigger>
+                  <TabsTrigger value="clarifications" className="flex-none px-1.5">{t('inbox.filter.clarifications', { count: clarificationCount })}</TabsTrigger>
+                  <TabsTrigger value="proposals" className="flex-none px-1.5">{t('inbox.filter.proposals', { count: proposalCount })}</TabsTrigger>
                 </TabsList>
               </Tabs>
             </SurfaceBand>
-            <ul className="flex-1 overflow-y-auto scrollbar-thin">
-              {shown.map(item => (
-                <InboxRow
-                  key={item.id}
-                  item={item}
-                  stageLabels={coverage.data?.stages ?? []}
-                  viewerId={me?.id}
-                  active={item.id === selectedId}
-                  onSelect={() => setSelectedId(item.id)}
-                />
-              ))}
-            </ul>
+            <PaletteProvider value={palette}>
+              <ul ref={listRef} aria-keyshortcuts="j k" className="flex-1 overflow-y-auto scrollbar-thin">
+                {groups.map(group => (
+                  <Fragment key={group.key}>
+                    <RunGroupHeader group={group} runs={runsById} stages={coverage.data?.stages ?? []} />
+                    {group.items.map(item => (
+                      <InboxRow
+                        key={item.id}
+                        item={item}
+                        placement={placements.get(item.id) ?? NO_PLACEMENT}
+                        viewerId={me?.id}
+                        active={item.id === selectedId}
+                        onSelect={() => select(item.id)}
+                      />
+                    ))}
+                  </Fragment>
+                ))}
+              </ul>
+            </PaletteProvider>
             {waitingOnClarify > 0 && (
               // Answering a standing question changes nothing on its own.
               // The step that reads answered ones has to be run,
               // and somebody who just worked a queue is who needs telling.
-              <p className="shrink-0 border-t border-border px-3 py-2 text-2xs text-muted-foreground">
+              <p className="shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground">
                 {t('inbox.answeredWaiting', { count: waitingOnClarify })}
               </p>
             )}
           </>
         )}
       >
+        {receipt && <ReceiptStrip receipt={receipt} onDismiss={() => setReceipt(null)} />}
         {selected === null
           ? (
               <div className="flex flex-1 items-center justify-center">
@@ -203,6 +272,9 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
                 item={selected}
                 onComplete={() => setSelectedId(null)}
                 onSettled={continueRun}
+                onReceipt={setReceipt}
+                proposalView={proposalView}
+                onProposalViewChange={setProposalView}
               />
             )}
       </SurfaceLayout>
@@ -210,69 +282,65 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   )
 }
 
+/** Whether a key press is someone typing, which a list shortcut must never take. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement))
+    return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.closest('[role="dialog"], [role="menu"]') !== null
+}
+
 function matchesFilter(item: Item, filter: Exclude<KindFilter, 'all'>): boolean {
-  return filter === 'asked'
+  return filter === 'clarifications'
     ? item.kind === 'parked' || item.kind === 'question'
     : item.kind === 'proposal'
 }
 
 /**
- * One waiting item, and the two ways of looking at it.
+ * One waiting item, the thing to decide, with the run that raised it folded underneath.
  *
- * Keyed by the item, so which view is open belongs to the item, rather than to the pane.
- * Held above, it survived into the next item, and resetting it from an effect fought every re-selection the list made.
+ * Keyed by the item, so which question is open belongs to the item, rather than to the pane.
+ * The decision is the one primary view.
+ * The run's reasoning and its full record answer why, which a reviewer opens when the decision alone does not settle it,
+ * so they sit in a disclosure under the record rather than as a second row of tabs above it.
  */
-function ItemDetail({ workspaceId, item, onComplete, onSettled }: {
+function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, proposalView, onProposalViewChange }: {
   workspaceId: string
   item: Item
   onComplete: () => void
   onSettled: (ticket: Clarification) => void
+  onReceipt: (receipt: HandoffReceipt) => void
+  proposalView: PreviewView
+  onProposalViewChange: (next: PreviewView) => void
 }) {
   const { t } = useTranslation()
-  const [view, setView] = useState<DetailView>(item.kind === 'running' ? 'reasoning' : 'record')
   // Which of a parked run's questions is open.
   // The run is one item, so moving between its questions, must not move the reader off it.
   const [questionId, setQuestionId] = useState<string | null>(null)
   // A running item and a parked one are keyed by the run itself.
   // Everything else names the run that produced it.
   const runId = item.kind === 'running' || item.kind === 'parked' ? item.id : item.record.skillRunId
-  const run = useRun(workspaceId, runId ?? null)
-  const events = run?.events ?? []
-
-  useEffect(() => {
-    if (runId)
-      runStore.loadRun(workspaceId, runId, 'inbox')
-  }, [workspaceId, runId])
 
   const openQuestion = item.kind === 'parked'
     ? item.questions.find(question => question.id === questionId) ?? item.questions[0]!
     : item.kind === 'question' ? item.record : null
 
-  // The same control the Ask surface uses, in the same place, the header row beside whatever the record can be done to.
-  // One band rather than two, and the choice does not move with the view.
-  const viewToggle = (
-    <Tabs value={view} onValueChange={value => setView(value as DetailView)}>
-      <TabsList variant="line">
-        {item.kind !== 'running' && (
-          <TabsTrigger value="record">
-            {t(item.kind === 'proposal' ? 'inbox.view.change' : 'inbox.view.question')}
-          </TabsTrigger>
-        )}
-        <TabsTrigger value="reasoning">
-          {t(item.kind === 'running' ? 'inbox.view.live' : 'inbox.view.reasoning')}
-        </TabsTrigger>
-        <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
-          {t('ask.view.transcript')}
-          {events.length > 0 && <span className="font-mono text-muted-foreground/60">{events.length}</span>}
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
-  )
+  if (item.kind === 'running') {
+    // Nothing to decide yet, so what the run is doing is the view, and its record folds under it.
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+        <RunBlocks workspaceId={workspaceId} runId={runId} />
+        <div className="px-4 py-4">
+          <RunDisclosure workspaceId={workspaceId} runId={runId} reasoning={false} />
+        </div>
+      </div>
+    )
+  }
+
+  const runRecord = runId ? <RunDisclosure workspaceId={workspaceId} runId={runId} reasoning /> : undefined
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <SurfaceBand className="px-4">{viewToggle}</SurfaceBand>
-      {item.kind === 'parked' && item.questions.length > 1 && view === 'record' && (
+      {item.kind === 'parked' && item.questions.length > 1 && (
         // One run, several doubts.
         // They are answered together, so they share an item,
         // and this is how a reader moves between them, without losing their place in the queue.
@@ -282,7 +350,8 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled }: {
               key={question.id}
               size="xs"
               variant={question.id === openQuestion?.id ? 'secondary' : 'ghost'}
-              className="text-2xs"
+              className="text-xs"
+              aria-pressed={question.id === openQuestion?.id}
               onClick={() => setQuestionId(question.id)}
             >
               {t('inbox.questionIndex', { index: index + 1 })}
@@ -291,78 +360,259 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled }: {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col">
-        {view === TRANSCRIPT_VIEW
+        {openQuestion
           ? (
-              <RunTranscript workspaceId={workspaceId} runId={runId} />
+              <ClarificationDetail
+                key={openQuestion.id}
+                workspaceId={workspaceId}
+                ticket={openQuestion}
+                onComplete={item.kind === 'parked' && item.questions.length > 1 ? () => {} : onComplete}
+                onSettled={onSettled}
+                onReceipt={onReceipt}
+                runRecord={runRecord}
+              />
             )
-          : view === 'reasoning'
+          : item.kind === 'proposal'
             ? (
-                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-                  <RunBlocks workspaceId={workspaceId} runId={runId} />
-                </div>
+                <ProposalDetail
+                  workspaceId={workspaceId}
+                  proposal={item.record}
+                  onComplete={onComplete}
+                  onReceipt={onReceipt}
+                  previewView={proposalView}
+                  onPreviewViewChange={onProposalViewChange}
+                  runRecord={runRecord}
+                />
               )
-            : openQuestion
-              ? (
-                  <ClarificationDetail
-                    key={openQuestion.id}
-                    workspaceId={workspaceId}
-                    ticket={openQuestion}
-                    onComplete={item.kind === 'parked' && item.questions.length > 1 ? () => {} : onComplete}
-                    onSettled={onSettled}
-                  />
-                )
-              : item.kind === 'proposal'
-                ? (
-                    <ProposalDetail
-                      workspaceId={workspaceId}
-                      proposal={item.record}
-                      onComplete={onComplete}
-                    />
-                  )
-                : null}
+            : null}
       </div>
     </div>
   )
 }
 
-function InboxRow({ item, active, onSelect, stageLabels, viewerId }: {
+/**
+ * The run behind an item, folded: its reasoning and its full record, each opened on demand.
+ * Both are read from the same stream, which is loaded only once one is opened.
+ */
+function RunDisclosure({ workspaceId, runId, reasoning }: {
+  workspaceId: string
+  runId: string | undefined
+  /** False where the reasoning is already the view above, so it is not offered twice. */
+  reasoning: boolean
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState<'reasoning' | 'transcript' | null>(null)
+  const run = useRun(workspaceId, runId ?? null)
+  const events = run?.events.length ?? 0
+
+  useEffect(() => {
+    if (runId && open)
+      runStore.loadRun(workspaceId, runId, 'inbox')
+  }, [workspaceId, runId, open])
+
+  if (!runId)
+    return null
+  const toggle = (which: 'reasoning' | 'transcript'): void => setOpen(current => current === which ? null : which)
+
+  return (
+    <section className="space-y-1 border-t border-border pt-3">
+      {reasoning && (
+        <Disclosure label={t('inbox.view.reasoning')} open={open === 'reasoning'} onToggle={() => toggle('reasoning')}>
+          <div className="overflow-hidden rounded-md border border-border bg-card [&>section]:border-b-0">
+            <RunBlocks workspaceId={workspaceId} runId={runId} hideHeading />
+          </div>
+        </Disclosure>
+      )}
+      <Disclosure
+        label={t('ask.view.transcript')}
+        meta={events > 0 ? String(events) : undefined}
+        open={open === 'transcript'}
+        onToggle={() => toggle('transcript')}
+      >
+        {/* A transcript scrolls itself, so it gets a box of its own rather than stretching the column. */}
+        <div className="flex h-[28rem] flex-col overflow-hidden rounded-md border border-border bg-card">
+          <RunTranscript workspaceId={workspaceId} runId={runId} />
+        </div>
+      </Disclosure>
+    </section>
+  )
+}
+
+function Disclosure({ label, meta, open, onToggle, children }: {
+  label: string
+  meta?: string | undefined
+  open: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex min-h-9 w-full items-center gap-2 rounded-md text-left text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        {label}
+        {meta && <span className="font-normal">{meta}</span>}
+      </button>
+      {open && <div className="mt-1">{children}</div>}
+    </div>
+  )
+}
+
+/**
+ * The run each item came from, so a queue reads as what each run left behind rather than one long column.
+ * An item with no run recorded groups by the step that raised it, and one with neither keys to a group of its own.
+ */
+function runKey(item: Item): string {
+  if (item.kind === 'running' || item.kind === 'parked')
+    return item.id
+  // Without a run id, items the same step raised still belong together, though not to one run.
+  return item.record.skillRunId ?? (item.record.generatedBy ? `step:${item.record.generatedBy}` : NO_RUN)
+}
+
+interface RunGroup {
+  readonly key: string
+  readonly items: readonly Item[]
+}
+
+/** Items grouped by run, in the order the queue already sorts them, so the first group is still the first thing waiting. */
+function groupByRun(items: readonly Item[]): RunGroup[] {
+  const groups = new Map<string, Item[]>()
+  for (const item of items) {
+    const key = runKey(item)
+    const list = groups.get(key)
+    if (list)
+      list.push(item)
+    else
+      groups.set(key, [item])
+  }
+  return [...groups.entries()].map(([key, list]) => ({ key, items: list }))
+}
+
+/** When a group's run started and which step it was, read from the run log, or from its items when the log has no entry. */
+function describeRun(group: RunGroup, runs: ReadonlyMap<string, RunRecord>): { skillId: string | undefined, at: string | undefined } {
+  const run = runs.get(group.key)
+  if (run)
+    return { skillId: run.skillId, at: run.startedAt }
+  const first = group.items[0]!
+  switch (first.kind) {
+    case 'running':
+      return { skillId: first.card.lastRun?.skillId, at: first.card.lastRun?.startedAt }
+    case 'parked':
+      return { skillId: first.questions[0]?.generatedBy, at: earliest(first.questions.map(question => question.generatedAt)) }
+    case 'question':
+    case 'proposal':
+      return {
+        skillId: first.record.generatedBy,
+        at: earliest(group.items.map(item => item.kind === 'proposal' || item.kind === 'question' ? item.record.generatedAt : undefined)),
+      }
+    default: {
+      const exhaustive: never = first
+      throw new Error(`Unhandled inbox item: ${JSON.stringify(exhaustive)}`)
+    }
+  }
+}
+
+function earliest(times: readonly (string | undefined)[]): string | undefined {
+  return times.filter((time): time is string => Boolean(time)).sort()[0]
+}
+
+/**
+ * A run's heading in the queue: which step, when it started, and what it left.
+ * What it left is said here once, so the rows under it need not each repeat their kind.
+ */
+function RunGroupHeader({ group, runs, stages }: {
+  group: RunGroup
+  runs: ReadonlyMap<string, RunRecord>
+  stages: readonly CoverageStage[]
+}) {
+  const { t, i18n } = useTranslation()
+  const { formatRelativeTime, formatDateTime } = useLocaleFormat()
+  const { skillId, at } = group.key === NO_RUN ? { skillId: undefined, at: undefined } : describeRun(group, runs)
+  const step = group.key === NO_RUN ? t('inbox.group.noRun') : nameStep(skillId, stages, i18n.language) ?? t('inbox.group.unknownStep')
+  const clarifications = group.items.reduce((sum, item) => sum + (item.kind === 'parked' ? item.questions.length : item.kind === 'question' ? 1 : 0), 0)
+  const proposals = group.items.filter(item => item.kind === 'proposal').length
+  const running = group.items.some(item => item.kind === 'running')
+  const left = [
+    running ? t('inbox.kind.running') : null,
+    clarifications > 0 ? t('inbox.group.clarifications', { count: clarifications }) : null,
+    proposals > 0 ? t('inbox.group.proposals', { count: proposals }) : null,
+  ].filter(Boolean).join(' · ')
+
+  return (
+    <li role="presentation" className="sticky top-0 z-10 flex items-baseline gap-1.5 border-b border-border bg-background px-4 pt-3 pb-1.5 text-xs">
+      <span className="min-w-0 truncate font-medium text-muted-foreground">{step}</span>
+      {at && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="shrink-0 text-2xs text-muted-foreground">{formatRelativeTime(at)}</span>
+          </TooltipTrigger>
+          <TooltipContent>{formatDateTime(at)}</TooltipContent>
+        </Tooltip>
+      )}
+      <span className="ml-auto shrink-0 text-2xs text-muted-foreground">{left}</span>
+    </li>
+  )
+}
+
+function InboxRow({ item, active, onSelect, placement, viewerId }: {
   item: Item
   active: boolean
   onSelect: () => void
-  /** What the ontology calls each step, so no row shows a skill id. */
-  stageLabels: readonly CoverageStage[]
+  /** Where the item lands on the map, for the type mark and region the row leads with. */
+  placement: Placement
   /** Who is reading, so a row says whose it is only when it is not theirs. */
   viewerId: string | undefined
 }) {
   const { t } = useTranslation()
-  const { i18n } = useTranslation()
-  const { label, title, source, at } = describe(item, stageLabels, i18n.language)
+  const { formatRelativeTime, formatDateTime } = useLocaleFormat()
+  const { title, at } = describe(item)
   const raisedBy = originOf(item, viewerId, t('inbox.bySystem'))
+  const region = placement.regions[0]
 
   return (
-    <ListRow active={active} onClick={onSelect} {...(active ? { stripeClassName: 'bg-primary' } : {})}>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex items-center gap-1.5">
-          {/* Kind, not status. Everything here is pending, and a badge that
-              said so on every row would carry no information at all. */}
-          <Badge variant="outline" className="shrink-0 text-2xs uppercase">
-            {item.kind === 'running' && <Loader2 className="mr-1 size-2.5 animate-spin" />}
-            {t(label)}
-          </Badge>
-          {raisedBy && (
-            <Badge variant="secondary" className="shrink-0 text-2xs">{raisedBy}</Badge>
+    <ListRow active={active} onClick={onSelect} className="py-2.5">
+      <div data-inbox-row={item.id} className="flex min-w-0 flex-1 flex-col gap-1">
+        {/* What and where first, the way the map reads a node: its type mark, then the region it sits in.
+            The kind is the group's to say, and every row here is waiting, so neither is repeated per row. */}
+        <div className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
+          {item.kind === 'running'
+            ? (
+                <span className="flex shrink-0 items-center gap-1 font-medium text-info-ink">
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  {t('inbox.kind.running')}
+                </span>
+              )
+            : placement.leadType && <NodeTypeBadge type={placement.leadType} className="shrink-0" />}
+          {region && (
+            <span className="min-w-0 truncate">
+              {region.name}
+              {placement.regions.length > 1 && ` ${t('inbox.moreRegions', { count: placement.regions.length - 1 })}`}
+            </span>
           )}
+          {item.kind === 'parked' && item.questions.length > 1 && (
+            <span className="shrink-0">{t('inbox.group.clarifications', { count: item.questions.length })}</span>
+          )}
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            {raisedBy && <Badge variant="secondary" className="text-2xs">{raisedBy}</Badge>}
+            {at && (
+              // Relative, the way Build and History list their runs, with the exact time a hover away.
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span>{formatRelativeTime(at)}</span>
+                </TooltipTrigger>
+                <TooltipContent>{formatDateTime(at)}</TooltipContent>
+              </Tooltip>
+            )}
+          </span>
         </div>
         <ListRowTitle {...(active ? { className: 'text-foreground' } : {})}>
-          {title || t('inbox.untitled')}
+          {/* A row is a button, so references read as their names rather than as tags. */}
+          {title ? <ReferenceLabel text={title} /> : t('inbox.untitled')}
         </ListRowTitle>
-        {/* When it arrived and what raised it,
-            in the shape the answers list already uses. */}
-        <div className="flex w-full items-center gap-1.5 text-2xs text-muted-foreground">
-          {at && <span className="shrink-0">{formatTimestamp(at)}</span>}
-          {at && source && <span aria-hidden className="shrink-0">·</span>}
-          {source && <span className="truncate">{source}</span>}
-        </div>
       </div>
     </ListRow>
   )
@@ -398,47 +648,22 @@ function nameStep(skillId: string | undefined, stages: readonly CoverageStage[],
 }
 
 /**
- * What a row says about one handoff.
- *
- * `source` is what the ontology calls the step that raised it, never an id.
- * A run id on screen names something no reader can look up,
- * and a skill id names it in the framework's vocabulary, rather than in the product's.
- * `at` is when it arrived, which is what a reader scans a queue by.
+ * What a row says about one handoff: a title, and when it arrived, which is what a reader scans a queue by.
+ * A change is titled by its rationale's first sentence, the same title its detail carries.
  */
-function describe(
-  item: Item,
-  stages: readonly CoverageStage[],
-  locale: string,
-): { label: TranslationKey, title: string, source: string | undefined, at: string | undefined } {
+function describe(item: Item): { title: string, at: string | undefined } {
   switch (item.kind) {
     case 'running':
-      return {
-        label: 'inbox.kind.running',
-        title: item.card.name,
-        source: nameStep(item.card.lastRun?.skillId, stages, locale),
-        at: item.card.lastRun?.startedAt,
-      }
+      return { title: item.card.name, at: item.card.lastRun?.startedAt }
     case 'parked':
       return {
-        label: item.questions.length > 1 ? 'inbox.kind.questions' : 'inbox.kind.question',
         title: item.questions.map(question => questionExcerpt(question.question)).join(' · '),
-        source: nameStep(item.questions[0]?.generatedBy, stages, locale),
         at: item.questions[0]?.generatedAt,
       }
     case 'question':
-      return {
-        label: 'inbox.kind.question',
-        title: questionExcerpt(item.record.question),
-        source: nameStep(item.record.generatedBy, stages, locale),
-        at: item.record.generatedAt,
-      }
+      return { title: questionExcerpt(item.record.question), at: item.record.generatedAt }
     case 'proposal':
-      return {
-        label: 'inbox.kind.change',
-        title: item.record.rationale,
-        source: nameStep(item.record.generatedBy, stages, locale),
-        at: item.record.generatedAt,
-      }
+      return { title: firstSentence(item.record.rationale), at: item.record.generatedAt }
     default: {
       const exhaustive: never = item
       throw new Error(`Unhandled inbox item: ${JSON.stringify(exhaustive)}`)

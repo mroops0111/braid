@@ -11,6 +11,8 @@ export interface OntologyPalette {
   nodeLabel: (type: NodeTypeId) => string
   /** Localized label for an edge type, or the id when unauthored. */
   edgeLabel: (type: EdgeTypeId) => string
+  /** Localized label for a source role, such as the role a node is missing, or the id when undeclared. */
+  sourceRoleLabel: (role: string) => string
   /** Inline `style` object for the type badge background, border, or text. */
   nodeBadgeStyle: (type: NodeTypeId) => CSSProperties
   /** Inline `style` object for a solid dot in the same colour. */
@@ -40,6 +42,7 @@ export function buildPalette(ontology: OntologyResponse | undefined, locale: Loc
   const nodeLabelById = new Map<NodeTypeId, string>()
   const edgeLabelById = new Map<EdgeTypeId, string>()
   const nodeOrder = new Map<NodeTypeId, number>()
+  const roleLabelById = new Map<string, string>()
 
   if (ontology) {
     ontology.nodeTypes.forEach((descriptor, index) => {
@@ -48,6 +51,8 @@ export function buildPalette(ontology: OntologyResponse | undefined, locale: Loc
       if (descriptor.color)
         nodeColorById.set(descriptor.id, descriptor.color)
     })
+    for (const descriptor of ontology.sourceRoles ?? [])
+      roleLabelById.set(descriptor.id, localize(descriptor.label, locale))
     for (const descriptor of ontology.edgeTypes) {
       if (descriptor.color)
         edgeColorById.set(descriptor.id, descriptor.color)
@@ -90,6 +95,7 @@ export function buildPalette(ontology: OntologyResponse | undefined, locale: Loc
     edgeColor,
     nodeLabel,
     edgeLabel,
+    sourceRoleLabel: role => roleLabelById.get(role) ?? role,
     nodeBadgeStyle,
     nodeDotStyle,
     sortNodeTypes: <T extends NodeTypeId>(types: readonly T[]): T[] => {

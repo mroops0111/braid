@@ -1,4 +1,5 @@
 import type { BlockRef } from '@braidhq/schema'
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, FileText, ShieldQuestion } from 'lucide-react'
 import { useState } from 'react'
@@ -6,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '@/lib/api'
 import { useEvidenceDetail, useWorkspaceScope } from '@/lib/blocks/WorkspaceScopeContext'
 import { cn } from '@/lib/utils'
+import { HintText } from './HintText'
 
 // A file whose name says nothing about the document it holds.
 // The folder around it carries the title, the convention for a spec per folder.
@@ -33,10 +35,27 @@ function documentName(uri: string): string {
  * and a full path is mostly noise.
  * The reference is not hidden, only spelled differently.
  */
-function summariseLocation(ref: BlockRef): string {
+function summariseLocation(ref: BlockRef): ReactNode {
   const { uri, anchor } = ref.reference.location
   const readable = documentName(uri)
-  return anchor ? `${readable} · ${anchor}` : readable
+  if (!anchor)
+    return <LocationPart text={readable} />
+  return (
+    <>
+      <LocationPart text={readable} />
+      {' · '}
+      <LocationPart text={anchor} />
+    </>
+  )
+}
+
+/** A name with a code mark in it, such as `share_setting` or `L12-30`, rather than a title written as words. */
+const CODE_LIKE = /^[\x21-\x7E]+(?: [\x21-\x7E]+)*$/
+const CODE_MARK = /[_./:#()\d]/
+
+/** A file name or code location is set in mono, as every id is, and a document's title stays in the body face. */
+function LocationPart({ text }: { text: string }) {
+  return CODE_LIKE.test(text) && CODE_MARK.test(text) ? <span className="font-mono">{text}</span> : <>{text}</>
 }
 
 /**
@@ -65,18 +84,18 @@ function CanonicalLink({ reference }: { reference: BlockRef['reference'] }) {
   if (wanted && data !== undefined && data.url === null)
     return null
 
-  const shared = 'ml-1 inline-flex text-muted-foreground/60 transition-colors duration-150 hover:text-primary'
+  const shared = 'mt-0.5 inline-flex shrink-0 text-muted-foreground transition-colors duration-150 hover:text-primary'
   const want = (): void => setWanted(true)
 
   return data?.url
     ? (
         <a href={data.url} target="_blank" rel="noreferrer" title={t('blocks.evidence.openCanonical')} className={shared}>
-          <ExternalLink className="size-2.5" />
+          <ExternalLink className="size-3.5" />
         </a>
       )
     : (
         <span onMouseEnter={want} onFocus={want} title={t('blocks.evidence.openCanonical')} className={shared}>
-          <ExternalLink className="size-2.5" />
+          <ExternalLink className="size-3.5" />
         </span>
       )
 }
@@ -116,7 +135,7 @@ function InlineExcerpt({ reference }: { reference: BlockRef['reference'] }) {
   })
 
   if (isError)
-    return <p className="mt-1 text-2xs text-muted-foreground/70">{t('blocks.evidence.excerptMissing')}</p>
+    return <p className="mt-1 text-xs text-muted-foreground">{t('blocks.evidence.excerptMissing')}</p>
   if (!data)
     return null
 
@@ -126,8 +145,8 @@ function InlineExcerpt({ reference }: { reference: BlockRef['reference'] }) {
   return (
     <>
       {drifted && (
-        <p className="mt-1 flex items-start gap-1 text-2xs text-amber-600 dark:text-amber-400">
-          <AlertTriangle className="mt-0.5 size-2.5 shrink-0" />
+        <p className="mt-1 flex items-start gap-1 text-xs font-semibold text-foreground">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
           {t('blocks.evidence.snippetDrifted')}
         </p>
       )}
@@ -137,10 +156,10 @@ function InlineExcerpt({ reference }: { reference: BlockRef['reference'] }) {
             key={index}
             className={cn(
               'flex gap-2 px-2',
-              index >= data.highlightFrom && index <= data.highlightTo && 'bg-amber-500/10',
+              index >= data.highlightFrom && index <= data.highlightTo && 'bg-signal-muted',
             )}
           >
-            <span className="shrink-0 select-none text-right text-muted-foreground/40 tabular-nums" style={{ minWidth: '2.5em' }}>
+            <span className="shrink-0 select-none text-right text-muted-foreground tabular-nums" style={{ minWidth: '2.5em' }}>
               {data.firstLine + index}
             </span>
             <span className="whitespace-pre text-muted-foreground">{line || ' '}</span>
@@ -154,7 +173,7 @@ function InlineExcerpt({ reference }: { reference: BlockRef['reference'] }) {
 /**
  * A reference the run opened itself reads as unrecorded, because no node in the graph cites it yet.
  */
-function EvidenceRow({ entry }: { entry: BlockRef }) {
+function EvidenceRow({ entry, startClosed }: { entry: BlockRef, startClosed: boolean }) {
   const { t } = useTranslation()
   const detail = useEvidenceDetail()
   const readable = entry.reference.location.startLine !== undefined
@@ -170,34 +189,36 @@ function EvidenceRow({ entry }: { entry: BlockRef }) {
   // Held as an override rather than as the state itself, so changing reader changes what a reference opens as,
   // while a row this reader has already opened or shut stays as they left it.
   const [override, setOverride] = useState<boolean | null>(null)
-  const open = override ?? (readable && detail === 'full')
+  const open = override ?? (readable && detail === 'full' && !startClosed)
   const unrecorded = entry.provenance === 'agent'
   const label = summariseLocation(entry)
 
   return (
     <li className="flex items-start gap-1.5">
       {unrecorded
-        ? <ShieldQuestion className="mt-0.5 size-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
-        : <FileText className="mt-0.5 size-2.5 shrink-0 text-muted-foreground" />}
+        ? <ShieldQuestion className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        : <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
       <div className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-x-1">
+        {/* Top-aligned and unwrapped, so a long location wraps under itself, starting flush left,
+            and the link icon stays beside its first line rather than dropping to a line of its own. */}
+        <span className="flex items-start gap-x-1.5">
           {readable
             ? (
                 <button
                   type="button"
                   onClick={() => setOverride(!open)}
-                  className="inline-flex items-center gap-0.5 text-2xs break-words text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                  className="flex min-w-0 items-start gap-0.5 text-left text-xs break-words text-muted-foreground transition-colors duration-150 hover:text-foreground"
                 >
-                  {open ? <ChevronDown className="size-2.5 shrink-0" /> : <ChevronRight className="size-2.5 shrink-0" />}
-                  {label}
+                  {open ? <ChevronDown className="mt-0.5 size-3.5 shrink-0" /> : <ChevronRight className="mt-0.5 size-3.5 shrink-0" />}
+                  <span className="min-w-0">{label}</span>
                 </button>
               )
-            : <span className="text-2xs break-words text-muted-foreground">{label}</span>}
+            : <span className="min-w-0 text-xs break-words text-muted-foreground">{label}</span>}
           <CanonicalLink reference={entry.reference} />
           {unrecorded && (
-            <span className="text-2xs text-amber-600 dark:text-amber-400" title={t('blocks.evidence.unrecordedHint')}>
+            <HintText className="shrink-0 text-xs text-muted-foreground" hint={t('blocks.evidence.unrecordedHint')}>
               {t('blocks.evidence.unrecorded')}
-            </span>
+            </HintText>
           )}
         </span>
         {open && <InlineExcerpt reference={entry.reference} />}
@@ -206,13 +227,21 @@ function EvidenceRow({ entry }: { entry: BlockRef }) {
   )
 }
 
-export function EvidenceRefs({ refs, className }: { refs: readonly BlockRef[], className?: string }) {
+export function EvidenceRefs({ refs, className, startClosed = false }: {
+  refs: readonly BlockRef[]
+  className?: string
+  /**
+   * Starts every excerpt shut whatever the reader, for a block that lists many references,
+   * where opening them all would stretch one answer across screens of code.
+   */
+  startClosed?: boolean
+}) {
   if (refs.length === 0)
     return null
   return (
     <ul className={cn('space-y-1', className)}>
       {refs.map((entry, index) => (
-        <EvidenceRow key={`${entry.reference.sourceId}-${index}`} entry={entry} />
+        <EvidenceRow key={`${entry.reference.sourceId}-${index}`} entry={entry} startClosed={startClosed} />
       ))}
     </ul>
   )

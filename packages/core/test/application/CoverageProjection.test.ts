@@ -209,18 +209,18 @@ describe('coverageProjection', () => {
     expect(card).toMatchObject({ state: 'awaitingDecision', clarificationIds: ['ct-1'] })
   })
 
-  it('calls a unit conflicted when the nodes resting on it carry drift', async () => {
+  it('calls a unit drifted when the nodes resting on it carry drift', async () => {
     const [card] = await cards({
       observations: [observation(OLD)],
       proposals: [derived({ id: 'p-1', sha: OLD, status: 'applied' })],
       nodes: [node('ctx.a', `intents/source-a/${UNIT}index.md`, ['drift-1'])],
     })
-    expect(card).toMatchObject({ state: 'conflicted', driftIssueIds: ['drift-1'], nodeIds: ['ctx.a'] })
+    expect(card).toMatchObject({ state: 'drifted', driftIssueIds: ['drift-1'], nodeIds: ['ctx.a'] })
   })
 
-  // Reading it again settles the change and makes any conflict under it moot,
+  // Reading it again settles the change and makes any drift under it moot,
   // so the cheaper mechanical fix is the one the board asks for first.
-  it('puts a changed source ahead of a conflict when both are true', async () => {
+  it('puts a changed source ahead of drift when both are true', async () => {
     const [card] = await cards({
       observations: [observation(NEW)],
       proposals: [derived({ id: 'p-1', sha: OLD, status: 'applied' })],

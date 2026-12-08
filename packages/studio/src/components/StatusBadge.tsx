@@ -1,33 +1,57 @@
 import { cn } from '@/lib/utils'
 
-const STATUS_STYLES: Record<string, { badge: string, dot: string }> = {
-  draft: { badge: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground/40' },
-  unclear: { badge: 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:text-amber-300', dot: 'bg-amber-500' },
-  completed: { badge: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300', dot: 'bg-emerald-500' },
-  deprecated: { badge: 'bg-zinc-500/15 text-zinc-700 border-zinc-500/30 dark:text-zinc-300', dot: 'bg-zinc-500' },
-  pending: { badge: 'bg-blue-500/15 text-blue-700 border-blue-500/30 dark:text-blue-300', dot: 'bg-blue-500' },
-  applied: { badge: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300', dot: 'bg-emerald-500' },
-  rejected: { badge: 'bg-red-500/15 text-red-700 border-red-500/30 dark:text-red-300', dot: 'bg-red-500' },
-  // Finding verdicts, so a consistency card reads with one vocabulary,
-  // the same as every other status rather than its own colour table.
-  consistent: { badge: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300', dot: 'bg-emerald-500' },
-  conflict: { badge: 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:text-amber-300', dot: 'bg-amber-500' },
-  unverifiable: { badge: 'bg-zinc-500/15 text-zinc-700 border-zinc-500/30 dark:text-zinc-300', dot: 'bg-zinc-500' },
-  // Drift severities, so a conflict is graded in the same vocabulary,
-  // that the rest of Studio grades everything else in.
-  error: { badge: 'bg-red-500/15 text-red-700 border-red-500/30 dark:text-red-300', dot: 'bg-red-500' },
-  warning: { badge: 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:text-amber-300', dot: 'bg-amber-500' },
-  info: { badge: 'bg-blue-500/15 text-blue-700 border-blue-500/30 dark:text-blue-300', dot: 'bg-blue-500' },
-  // Where a source document stands against the model.
-  // Registered here with everything else, so the board tints from one table rather than a second that would drift.
-  uncovered: { badge: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground/40' },
-  running: { badge: 'bg-blue-500/15 text-blue-700 border-blue-500/30 dark:text-blue-300', dot: 'bg-blue-500' },
-  awaitingDecision: { badge: 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:text-amber-300', dot: 'bg-amber-500' },
-  failed: { badge: 'bg-red-500/15 text-red-700 border-red-500/30 dark:text-red-300', dot: 'bg-red-500' },
-  sourceChanged: { badge: 'bg-violet-500/15 text-violet-700 border-violet-500/30 dark:text-violet-300', dot: 'bg-violet-500' },
-  conflicted: { badge: 'bg-orange-500/15 text-orange-700 border-orange-500/30 dark:text-orange-300', dot: 'bg-orange-500' },
-  covered: { badge: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300', dot: 'bg-emerald-500' },
+type Family = 'neutral' | 'success' | 'info' | 'attention' | 'danger' | 'signal'
+
+const FAMILY_STYLES: Record<Family, { badge: string, dot: string }> = {
+  neutral: { badge: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground/40' },
+  success: { badge: 'bg-success-muted text-success-ink border-success-border', dot: 'bg-success' },
+  info: { badge: 'bg-info-muted text-info-ink border-info-border', dot: 'bg-info' },
+  attention: { badge: 'bg-attention-muted text-attention-ink border-attention-border', dot: 'bg-attention' },
+  danger: { badge: 'bg-danger-muted text-danger-ink border-danger-border', dot: 'bg-danger' },
+  // Signal yellow is the map's mark for a conflict, so only a conflict wears it here.
+  signal: { badge: 'bg-signal-muted text-foreground border-signal-border', dot: 'bg-signal' },
 }
+
+/**
+ * Every status Studio shows, sorted into the few families a reader has to learn.
+ * Registered in one table, so a dot and a badge for the same status can never come to disagree.
+ */
+const STATUS_FAMILY: Record<string, Family> = {
+  draft: 'neutral',
+  deprecated: 'neutral',
+  unverifiable: 'neutral',
+  uncovered: 'neutral',
+  completed: 'success',
+  applied: 'success',
+  consistent: 'success',
+  covered: 'success',
+  // Connection and service health, so a server, an endpoint, and a source read alike.
+  connected: 'success',
+  serving: 'success',
+  needsAuth: 'attention',
+  notSignedIn: 'attention',
+  unreachable: 'danger',
+  pending: 'info',
+  running: 'info',
+  info: 'info',
+  // Waiting on a person, which is a different ask from a disagreement between sources.
+  unclear: 'attention',
+  awaitingDecision: 'attention',
+  sourceChanged: 'attention',
+  // A proposal check that wants a second look. It is not drift, so it stays off the signal colour reserved for that.
+  validationWarning: 'attention',
+  rejected: 'danger',
+  failed: 'danger',
+  error: 'danger',
+  // Finding conflicts, drift severities, and units carrying drift wear the map's mark for recorded doubt.
+  conflict: 'signal',
+  drifted: 'signal',
+  warning: 'signal',
+}
+
+const STATUS_STYLES: Record<string, { badge: string, dot: string }> = Object.fromEntries(
+  Object.entries(STATUS_FAMILY).map(([status, family]) => [status, FAMILY_STYLES[family]]),
+)
 
 const NEUTRAL = { badge: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground/40' }
 
@@ -49,7 +73,9 @@ export function StatusBadge({ status, label, className }: { status: string, labe
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-md border px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wide',
+        'inline-flex items-center rounded-md border px-1.5 py-0.5 text-2xs font-medium',
+        // A raw status id is set in caps as a code, a translated label is left as written.
+        !label && 'uppercase tracking-wide',
         style,
         className,
       )}

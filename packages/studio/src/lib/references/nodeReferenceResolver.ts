@@ -1,4 +1,4 @@
-import type { GraphNode, NodeId } from '@braidhq/schema'
+import type { GraphNode, NodeId, NodeTypeId } from '@braidhq/schema'
 import type { ReactNode } from 'react'
 import type { ReferenceCandidate, ReferenceResolver, ResolvedReference } from './ReferenceResolver'
 import { NODE_REFERENCE_KIND } from '@braidhq/schema'
@@ -11,6 +11,10 @@ export interface NodeReferenceResolverDeps {
   readonly openLabel?: string
   /** Destination icon, passed in so this module stays free of the icon set. */
   readonly openIcon?: ReactNode
+  /** Names a node type the way the ontology does, passed in so this module stays free of the palette and React. */
+  readonly typeMark?: (type: NodeTypeId) => ReactNode
+  /** The type's colour from the ontology, so an inline tag carries the same hue as the node on the map. */
+  readonly typeColor?: (type: NodeTypeId) => string
 }
 
 // Ranked so an exact id beats a name that merely contains the query.
@@ -33,7 +37,8 @@ export function createNodeReferenceResolver(deps: NodeReferenceResolverDeps): Re
     return {
       reference: { kind: NODE_REFERENCE_KIND, id: node.id },
       title: node.name,
-      badge: node.type,
+      badge: deps.typeMark ? deps.typeMark(node.type) : node.type,
+      ...(deps.typeColor ? { accent: deps.typeColor(node.type) } : {}),
       ...(node.description ? { description: previewOf(node.description) } : {}),
       ...(onOpen ? { open: () => onOpen(node.id) } : {}),
       ...(onOpen && deps.openLabel ? { openLabel: deps.openLabel } : {}),

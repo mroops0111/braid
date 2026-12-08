@@ -13,7 +13,7 @@ export const blocks = {
     wrong: 'Not quite',
   },
   custom: {
-    notDrawn: 'This block is drawn by the application that produced it, not here. Its kind is',
+    notDrawn: 'Only the application that produced this block can show it. Its kind is',
   },
   activity: {
     starting: 'Starting…',
@@ -23,10 +23,14 @@ export const blocks = {
   },
   canvas: {
     emptyTitle: 'No Answer Yet',
-    emptyDescription: 'Ask a question below and the answer appears here, one block at a time.',
+    emptyDescription: 'Ask a question below and the answer appears here.',
     workingTitle: 'Working',
-    workingDescription: 'A block appears here as each part of the answer settles.',
+    workingDescription: 'Each part of the answer appears here when it is done.',
     followUp: 'Follow-up',
+    unwrittenTitle: 'No {audience} Version of This Answer',
+    unwrittenDescription: 'This answer was written for a different audience. Switch to that audience, or open the transcript.',
+    readAs: 'Read as {audience}',
+    readTranscript: 'Open Transcript',
   },
   matrix: {
     cellHint: 'Select a cell to see the evidence behind it.',
@@ -39,10 +43,11 @@ export const blocks = {
     },
   },
   subgraph: {
-    notInGraph: '{count, plural, one {# node is} other {# nodes are}} in neither the graph nor a pending proposal, so not drawn above.',
+    notInGraph: '{count, plural, one {# node is} other {# nodes are}} not in the graph or any pending proposal, so not shown.',
     title: 'Graph Slice',
   },
   trace: {
+    summary: 'Search Trail',
     searches: 'searches',
     hits: 'hits',
     read: 'read',
@@ -55,6 +60,8 @@ export const blocks = {
     hitCount: '{count, plural, one {# hit} other {# hits}}',
   },
   outline: {
+    // The outline's heading, the same on an answer and a document.
+    title: 'Contents',
     showSection: 'Section',
     showCheck: 'Question',
     showCustom: 'Plugin block',
@@ -65,31 +72,34 @@ export const blocks = {
     showTrace: 'Trace',
     showDiagram: 'Diagram',
     showSubgraph: 'Subgraph',
-    consistency: 'Consistency',
-    findingSummary: '{total} checked, {conflicts} in conflict',
   },
   evidence: {
     title: 'Evidence',
     // Marks a reference the run opened itself, which no node cites yet.
     unrecorded: 'unrecorded',
-    unrecordedHint: 'This run opened the location itself. No node in the graph cites it yet.',
+    unrecordedHint: 'Found by this run. No node in the graph cites it yet.',
     openCanonical: 'Open the canonical source',
-    excerptMissing: 'The local mirror no longer holds this location.',
-    snippetDrifted: 'The cited text is no longer at these lines. The source has moved since this was recorded.',
+    excerptMissing: 'This location is no longer in the local copy.',
+    snippetDrifted: 'The cited text is no longer at these lines. The source has changed since it was cited.',
     refCount: '{count, plural, one {# source} other {# sources}}',
   },
   finding: {
+    verdict: {
+      consistent: 'Consistent',
+      conflict: 'Conflict',
+      unverifiable: 'Unverifiable',
+    },
     support: {
       corroborated: 'corroborated evidence',
-      corroboratedHint: 'Every side rests on a location the graph already cites.',
+      corroboratedHint: 'Every side is backed by a location the graph already cites.',
       partial: 'partial evidence',
-      partialHint: 'Every side has a source, but at least one is unrecorded in the graph.',
+      partialHint: 'Every side has a source, but at least one is not in the graph yet.',
       thin: 'thin evidence',
-      thinHint: 'At least one side carries no source at all.',
+      thinHint: 'At least one side has no source.',
     },
     recorded: 'recorded',
     unrecorded: 'unrecorded',
-    unrecordedHint: 'The graph holds no drift record for this. This run surfaced it.',
+    unrecordedHint: 'Found by this run. The graph has no drift recorded for it.',
     suggestedSource: 'Would settle this: {source}',
   },
 }

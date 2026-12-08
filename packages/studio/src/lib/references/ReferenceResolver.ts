@@ -5,8 +5,10 @@ import type { ReactNode } from 'react'
 export interface ResolvedReference {
   readonly reference: Reference
   readonly title: string
-  /** Short kind-specific label, such as a node's type id. */
-  readonly badge?: string
+  /** Short kind-specific mark, such as a node's type named by the ontology. */
+  readonly badge?: ReactNode
+  /** A raw CSS colour naming the target's kind at a glance, drawn as the tag's leading strip. */
+  readonly accent?: string
   readonly description?: string
   /**
    * Leaves the current surface for the one that owns the target.

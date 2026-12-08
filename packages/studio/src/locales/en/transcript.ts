@@ -13,12 +13,14 @@ export const transcript = {
   rateLimitWaiting: 'waiting on rate limit',
   rateLimitReset: '(resets {time})',
   // Terminal-style event lines. Bracket tags stay verbatim.
-  blockLine: '[block] {call}',
+  // `kind` is the block's translated kind, such as Answer or Evidence.
+  blockLine: 'Showed {kind}',
   artifactLine: '[artifact] {kind} {id}: {path}',
   completedLine: '[completed] exit={code}',
   errorLine: '[error] {message}',
   // Usage footer turn count.
   turnCount: '{count, plural, one {# turn} other {# turns}}',
+  durationMinutes: '{value} min',
   toolCall: {
     arguments: 'Args',
     result: 'Result',

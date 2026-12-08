@@ -13,7 +13,7 @@ export function BlockList({ blocks }: { blocks: readonly EmittedBlock[] }) {
     return null
   return (
     <div className="max-h-[55%] shrink-0 overflow-y-auto scrollbar-thin border-b border-border px-4 py-3">
-      <h2 className="mb-2 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+      <h2 className="mb-2 text-xs font-medium text-muted-foreground">
         {t('blocks.title')}
       </h2>
       <div className="space-y-2.5">

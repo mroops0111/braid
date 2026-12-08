@@ -95,12 +95,12 @@ export function ShareConversationDialog({ workspaceId, sessionId, startedBy, ope
                             >
                               <div className="flex min-w-0 items-baseline gap-2">
                                 <span className="truncate text-xs text-foreground/90">{nameOf(member.userId)}</span>
-                                <span className="shrink-0 text-2xs uppercase text-muted-foreground">{member.role}</span>
+                                <span className="shrink-0 text-2xs text-muted-foreground">{member.role}</span>
                               </div>
                               <Button
                                 size="xs"
                                 variant={holds ? 'secondary' : 'ghost'}
-                                className={cn('shrink-0 [&_svg]:size-2.5', !holds && 'text-muted-foreground')}
+                                className={cn('shrink-0', !holds && 'text-muted-foreground')}
                                 disabled={toggle.isPending}
                                 onClick={() => toggle.mutate({ userId: member.userId, holds })}
                               >
@@ -117,7 +117,7 @@ export function ShareConversationDialog({ workspaceId, sessionId, startedBy, ope
               </div>
             )}
         {toggle.isError && (
-          <p className="text-2xs text-destructive">{t('ask.shareFailed')}</p>
+          <p className="text-xs text-destructive">{t('ask.shareFailed')}</p>
         )}
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>

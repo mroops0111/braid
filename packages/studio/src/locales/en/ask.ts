@@ -2,12 +2,32 @@ export const ask = {
   // Left panel listing past answers, titled by the question that produced them.
   loading: 'Loading…',
   answersHeading: 'Answers',
+  showOnMap: 'Show {count} Cited Nodes on the Map',
+  mapOrigin: 'This answer',
   newQuestion: 'New',
-  noAnswers: 'No answers yet. Ask a question below.',
+  noAnswersTitle: 'No Answers Yet',
+  noAnswers: 'Ask a question below.',
   showAnswers: 'Show Answers',
   hideAnswers: 'Hide Answers',
   placeholderHeading: 'Ask a question about this workspace.',
+  // Before anything is asked, the largest regions of the domain as places to start.
+  startingPoints: 'Start from a region',
+  startFrom: 'Start from {name}',
+  regionSize: '{count, plural, one {# node} other {# nodes}}',
+  // Finding a past answer in the list.
+  filterPlaceholder: 'Filter answers…',
+  filterNoMatches: 'No answer matches.',
+  showSameTitle: '{count, plural, one {# more with this title} other {# more with this title}}',
+  hideSameTitle: '{count, plural, one {Hide # with this title} other {Hide # with this title}}',
+  // Under the question, the counts a reader weighs the answer by.
+  trust: {
+    consistent: '{count, plural, one {# check consistent} other {# checks consistent}}',
+    sources: '{count, plural, one {# source} other {# sources}}',
+    conflicts: '{count, plural, one {# conflict} other {# conflicts}}',
+    skipped: '{count} read but not cited',
+  },
   inputPlaceholder: 'Ask anything, or use @ to point at a node…',
+  followUpPlaceholder: 'Ask a follow-up…',
   send: 'Ask',
   asking: 'Asking…',
   // Letting another member of the workspace read one conversation.
@@ -29,11 +49,11 @@ export const ask = {
   shareHolds: 'Shared',
   shareFailed: 'Could not change the share. Try again.',
   shareDone: 'Done',
-  sharedReadOnlyNotice: 'Shared with you to read. Start your own conversation to carry the work on.',
+  sharedReadOnlyNotice: 'Shared with you, read-only. Start a new conversation to continue.',
   sharedPlaceholder: 'Shared with you to read.',
   // Shown when the workspace has no skill in the ask category.
   noSkillTitle: 'No Ask Skill',
-  noSkillDescription: 'This workspace has no skill in the ask category, so there is nothing to ask.',
+  noSkillDescription: 'This workspace has no skill in the ask category.',
   // Only the transcript is named here.
   // Audience labels come from the ontology that declared them, so a downstream product names its own.
   view: {
@@ -43,9 +63,11 @@ export const ask = {
   form: {
     blocks: 'Interactive',
     prose: 'Plain Text',
-    blocksHint: 'The answer as blocks you can open, easier to read, to follow, and to compare.',
-    proseHint: 'The answer written out. It still cites its sources, but as text you cannot open. Costs less.',
-    settled: 'A conversation keeps the form it started in.',
+    blocksHint: 'The answer as blocks you can open and compare.',
+    proseHint: 'The answer as plain text. Sources are cited as text you cannot open. Costs less.',
+    settled: 'Cannot be changed after the conversation starts.',
+    menuTitle: 'Answer form',
+    current: 'Answer Form: {form}',
   },
 }
 

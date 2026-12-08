@@ -1,9 +1,10 @@
-import { Settings as SettingsIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ListRow } from '@/components/ListRow'
 import { UserPicker } from '@/components/UserPicker'
 import { isDesktop } from '@/lib/platform'
+import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
 import { AboutTab } from './settings/AboutTab'
 import { AgentTab } from './settings/AgentTab'
@@ -39,7 +40,10 @@ function visibleTabs(viewer: { canManageServers: boolean, isAdmin: boolean }): r
   ]
 }
 
-export function SettingsPage() {
+export function SettingsPage({ navButton }: {
+  /** The drawer button on a compact window, drawn in this page's own header since it has no workspace header. */
+  navButton?: ReactNode
+} = {}) {
   const { t } = useTranslation()
   // A page served by a server speaks only to that server, so the server list is a desktop affordance.
   // In a browser the same need is met by a new tab.
@@ -56,27 +60,52 @@ export function SettingsPage() {
     return <div className="flex h-full flex-col" />
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-4 text-sm">
-        <div className="flex items-center gap-1.5">
-          <SettingsIcon className="size-3.5 text-muted-foreground" />
-          <span className="font-medium text-foreground">{t('admin.title')}</span>
+      <header className={cn('flex h-13 shrink-0 items-center justify-between gap-3 border-b-[3px] border-rule bg-card', navButton ? 'px-2' : 'px-4')}>
+        <div className="flex min-w-0 items-center gap-1.5 text-sm">
+          {navButton}
+          {/* Set like the workspace header's breadcrumb, so the shell's top line reads the same on every page. */}
+          <h1 className="truncate px-2 font-normal text-foreground">{t('admin.title')}</h1>
         </div>
         <UserPicker />
       </header>
-      <div className="flex flex-1 overflow-hidden">
-        <ul className="flex w-60 shrink-0 flex-col border-r border-border">
-          {tabs.map(value => (
-            <SettingsNavRow
-              key={value}
-              label={t(TAB_LABEL_KEYS[value])}
-              value={value}
-              active={tab === value}
-              onClick={setChosen}
-            />
-          ))}
-        </ul>
-        <div className="flex-1 overflow-y-auto scrollbar-thin">
-          <div className="max-w-2xl px-6 py-6">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* A column of rows beside the panel from md up, and a strip of tabs above it below md,
+            where a 240px column would leave the form a sliver.
+            The column takes its full 240px only from xl, so at 768 and 1024 the Users table keeps its tags and actions. */}
+        <nav aria-label={t('admin.title')} className="shrink-0 border-b border-border md:w-44 md:border-b-0 md:border-r xl:w-60">
+          <ul className="hidden md:block">
+            {tabs.map(value => (
+              <SettingsNavRow
+                key={value}
+                label={t(TAB_LABEL_KEYS[value])}
+                value={value}
+                active={tab === value}
+                onClick={setChosen}
+              />
+            ))}
+          </ul>
+          <ul className="flex gap-1 overflow-x-auto px-3 py-2 scrollbar-thin md:hidden">
+            {tabs.map(value => (
+              <li key={value} className="shrink-0">
+                <button
+                  type="button"
+                  aria-current={tab === value || undefined}
+                  onClick={() => setChosen(value)}
+                  className={cn(
+                    'h-9 rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors',
+                    tab === value
+                      ? 'bg-card text-foreground shadow-[inset_0_0_0_1.5px_var(--rule)]'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                  )}
+                >
+                  {t(TAB_LABEL_KEYS[value])}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+          <div className="max-w-2xl px-4 py-5 md:px-8 md:py-8">
             {tab === 'servers' && <ServersTab />}
             {tab === 'users' && <UsersTab />}
             {tab === 'agent' && <AgentTab />}
@@ -97,7 +126,7 @@ function SettingsNavRow({ label, value, active, onClick }: {
 }) {
   return (
     <ListRow active={active} onClick={() => onClick(value)}>
-      <span className="text-sm">{label}</span>
+      <span className="text-xs font-medium">{label}</span>
     </ListRow>
   )
 }
