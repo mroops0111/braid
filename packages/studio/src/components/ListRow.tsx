@@ -124,12 +124,13 @@ export function ListRow({ active, onClick, variant = 'content', className, title
  * and the box still cuts the last line in half.
  * Every list here puts its rows in a flex container, so every one had it.
  *
+ * Body size, since the title is what a reader scans a queue by, and the muted line beneath carries the small type.
  * Two lines rather than each list choosing, because rows of wildly different heights stop three queues reading as one.
  */
 export function ListRowTitle({ className, children }: { className?: string, children: ReactNode }) {
   return (
     <div className="min-w-0 flex-1">
-      <p className={cn('line-clamp-2 break-words text-xs leading-relaxed text-foreground/90', className)}>
+      <p className={cn('line-clamp-2 break-words text-sm leading-normal text-foreground', className)}>
         {children}
       </p>
     </div>
