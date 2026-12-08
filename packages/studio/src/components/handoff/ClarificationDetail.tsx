@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
 
 /** One reading column for the whole ticket, wide enough for an option card and narrow enough to read. */
-const COLUMN = 'mx-auto w-full max-w-3xl'
+const COLUMN = 'w-full max-w-3xl'
 
 export interface OpsSummary {
   adds: number
@@ -276,8 +276,8 @@ export function ClarificationDetail({
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      {/* Question, options, evidence and the buttons that answer share one centred column,
-          so a wide pane balances its margins rather than leaving the right half bare. */}
+      {/* Question, options, evidence and the buttons that answer share one reading column,
+          left-aligned with the list and the header as every reading surface is, so they end at one edge. */}
       <header className="shrink-0 border-b border-rule px-4 py-3">
         <div className={cn(COLUMN, 'space-y-1.5')}>
           <div className="flex flex-wrap items-center gap-1.5">
