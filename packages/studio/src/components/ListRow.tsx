@@ -64,7 +64,6 @@ export function ListRow({ active, onClick, variant = 'content', className, title
         button: cn(
           'flex w-full border-b border-border px-4 py-3 text-left transition-colors duration-150 hover:bg-accent',
           active && 'bg-card shadow-[inset_0_0_0_1.5px_var(--rule)] hover:bg-card',
-          trailing && !foot && 'pr-10',
         ),
         trailing: 'right-4 top-3',
       }
@@ -87,7 +86,7 @@ export function ListRow({ active, onClick, variant = 'content', className, title
         ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <button type="button" data-slot="list-row" aria-current={active || undefined} aria-label={tooltip} onClick={onClick} className={cn(tokens.button, className)}>
+                <button type="button" data-slot="list-row" data-trailing={(trailing && !foot && variant === 'content') || undefined} aria-current={active || undefined} aria-label={tooltip} onClick={onClick} className={cn(tokens.button, className)}>
                   {children}
                 </button>
               </TooltipTrigger>
@@ -95,7 +94,7 @@ export function ListRow({ active, onClick, variant = 'content', className, title
             </Tooltip>
           )
         : (
-            <button type="button" data-slot="list-row" aria-current={active || undefined} onClick={onClick} title={title} className={cn(tokens.button, className)}>
+            <button type="button" data-slot="list-row" data-trailing={(trailing && !foot && variant === 'content') || undefined} aria-current={active || undefined} onClick={onClick} title={title} className={cn(tokens.button, className)}>
               {children}
             </button>
           )}
@@ -129,7 +128,8 @@ export function ListRow({ active, onClick, variant = 'content', className, title
  */
 export function ListRowTitle({ className, children }: { className?: string, children: ReactNode }) {
   return (
-    <div className="min-w-0 flex-1">
+    // Only the title steers clear of a row's trailing control, so the line beneath still reaches the right edge with every other row's.
+    <div className="min-w-0 flex-1 [[data-trailing]_&]:pr-7">
       <p className={cn('line-clamp-2 break-words text-sm leading-normal text-foreground', className)}>
         {children}
       </p>
