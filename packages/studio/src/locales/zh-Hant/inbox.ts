@@ -9,7 +9,7 @@ export const inbox = {
   kind: { running: '執行中' },
   view: { question: '問題', change: '改動', reasoning: '依據' },
   reasoning: '執行依據',
-  reasoningNoBlocks: '這次執行沒有留下依據區塊。以下是它最後的總結，完整過程在「執行紀錄」。',
+  reasoningNoBlocks: '這次執行沒有留下依據區塊，完整過程在「執行紀錄」。',
   reasoningLoading: '正在讀取執行紀錄…',
   group: {
     clarifications: '{count} 則釐清',

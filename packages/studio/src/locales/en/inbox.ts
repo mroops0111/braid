@@ -9,7 +9,7 @@ export const inbox = {
   kind: { running: 'Running' },
   view: { question: 'Question', change: 'Change', reasoning: 'Basis' },
   reasoning: 'Basis for This',
-  reasoningNoBlocks: 'This run left no evidence blocks. Its closing summary follows, and the full record is under Transcript.',
+  reasoningNoBlocks: 'This run left no evidence blocks. Its full record is under Transcript.',
   reasoningLoading: 'Loading the run record…',
   group: {
     clarifications: '{count, plural, one {# clarification} other {# clarifications}}',

@@ -6,7 +6,6 @@ import { EvidenceDetailContext, PendingOperationsContext, WorkspaceScopeContext 
 import { usePendingProposals } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useRun } from '@/lib/useRun'
-import { Markdown } from '../SkillTranscript/Markdown'
 import { renderBlock } from './renderBlock'
 import { RunActivity } from './RunActivity'
 
@@ -75,17 +74,9 @@ export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = fal
             {blocks.length === 0 && !running && events.length === 0 && (
               <p className="text-xs text-muted-foreground">{t('inbox.reasoningLoading')}</p>
             )}
-            {/* A step such as extraction leaves no blocks, only its narration.
-                Its closing message is its own account of what it did, so that stands in, rather than an empty section. */}
+            {/* A step such as extraction leaves no blocks. Basis shows blocks only, never the agent's prose, so it says where the record is instead. */}
             {blocks.length === 0 && !running && events.length > 0 && (
-              <>
-                <p className="text-xs text-muted-foreground">{t('inbox.reasoningNoBlocks')}</p>
-                {activity.narration && (
-                  <div className="text-sm">
-                    <Markdown text={activity.narration} />
-                  </div>
-                )}
-              </>
+              <p className="text-xs text-muted-foreground">{t('inbox.reasoningNoBlocks')}</p>
             )}
           </section>
         </EvidenceDetailContext>
