@@ -1,12 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* On the navy rail the logo's strands take the rail's own inks, so the mark reads as signage rather than a sticker. */
+/* On the navy rail the strands keep the brand's three hues, which the white tile carries in either theme,
+   since the braid's crossings read only while its strands differ. The i's dot sits on the rail itself, so it takes the rail's light ink. */
 [data-slot="sidebar"] {
-  --braid-strand-1: oklch(0.55 0.06 262);
-  --braid-strand-2: oklch(0.27 0.035 262);
-  --braid-strand-3: oklch(0.7 0.04 262);
-  /* The i's dot sits on the rail itself, not on the white tile, so it takes the rail's light ink. */
   --braid-tittle: oklch(0.86 0.018 255);
 }
 
