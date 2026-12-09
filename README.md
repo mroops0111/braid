@@ -90,7 +90,7 @@ _The question says message and reply. `Run Turn` and `Conversation Turn Lifecycl
 
 _One subject, two forms, both already out of date because the graph moved under them. [Play the clip](docs/assets/reference-and-tutorial.webp) to read down each of them._
 
-- **The Graph Surface**: the canvas and the table, search, and a node with its evidence and its neighbours. Point an embedding endpoint at a workspace and search ranks by meaning as well as by name, so a question finds a node that never uses its words.
+- **The Graph Surface**: the map and the table, search, and a node with its evidence and its neighbours. Point an embedding endpoint at a workspace and search ranks by meaning as well as by name, so a question finds a node that never uses its words.
 - **MCP**: a read-only endpoint at `<api>/braid/mcp` carrying seven operations, from node search to the whole snapshot. It exchanges each caller's own token, so a person's client reads the graph as them.
 - **Ask**: a question a run answers over the graph, composed as blocks.
 - **Views**: a generator declares what it may be written about and the forms it writes, projects the subject into material, and one skill per form writes the page.
