@@ -44,7 +44,7 @@ export function ProposalChangeList({ change, rationale }: {
   return (
     <div className="space-y-5">
       {rationale && (
-        <section className="max-w-[70ch]">
+        <section>
           <SectionTitle>{t('review.proposals.rationale')}</SectionTitle>
           <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-foreground">
             <ReferenceText text={rationale.trim()} />
@@ -133,7 +133,7 @@ function NodeChangeRow({ change }: { change: NodeChange }) {
           {!change.provisional && <p className="break-all font-mono text-2xs text-muted-foreground">{change.id}</p>}
           {kind === 'updated' && <FieldChanges fields={change.fields} />}
           {kind === 'added' && node.description && !open && (
-            <p className="line-clamp-2 max-w-[70ch] text-xs leading-relaxed text-muted-foreground">
+            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
               <ReferenceText text={plainExcerpt(node.description)} />
             </p>
           )}
@@ -146,7 +146,7 @@ function NodeChangeRow({ change }: { change: NodeChange }) {
           {kind === 'added' && node.description && (
             <div>
               <h4 className="text-xs font-medium text-muted-foreground">{t('common.description')}</h4>
-              <div className="mt-0.5 max-w-[70ch] text-xs leading-relaxed text-foreground">
+              <div className="mt-0.5 text-xs leading-relaxed text-foreground">
                 <Markdown text={node.description} />
               </div>
             </div>
