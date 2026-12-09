@@ -354,7 +354,8 @@ function DocumentReader({ workspaceId, view, siblings, forms, subject, locale, b
       <WorkspaceScopeContext value={workspaceId}>
         <EvidenceDetailContext value="full">
           <div className="flex min-h-0 flex-1">
-            <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+            {/* Keyed by the form, so switching from the reference to the tutorial opens it at its top, not where the other was read to. */}
+            <div key={view.path} className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
               {/* A reading column near seventy characters, centred in whatever width the window gives it. */}
               <article className="mx-auto flex w-full max-w-[44rem] flex-col gap-5 px-6 py-6">
                 <header className="flex flex-col items-start gap-1.5 border-b border-rule pb-4">

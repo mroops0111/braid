@@ -87,11 +87,13 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
 
   // Land on something rather than an empty pane, and re-land after answering clears the current one.
   // Working a queue should not cost a click per item.
+  // A deep link waiting to land wins, or the first item would take the selection in the same commit.
+  const focusPending = focusedProposalId != null && items.some(item => item.id === focusedProposalId)
   useEffect(() => {
-    if (selected || isLoading || shown.length === 0)
+    if (selected || isLoading || shown.length === 0 || focusPending)
       return
     setSelectedId(shown[0]!.id)
-  }, [selected, isLoading, shown])
+  }, [selected, isLoading, shown, focusPending])
 
   /**
    * Carry the run on, once nothing of its is still open.
