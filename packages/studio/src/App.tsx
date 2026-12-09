@@ -338,41 +338,45 @@ function AppInner() {
                             />
                             {activeId
                               ? (
-                                  <div key={activeSurface ?? 'landing'} className="relative flex-1 overflow-hidden duration-150 animate-in fade-in-0">
-                                    {activeSurface === 'graph' && (
-                                      <GraphHomeView
-                                        workspaceId={activeId}
-                                        state={graphSurfaceState}
-                                        {...(reaches('bootstrap') ? { onStartBootstrap: () => setActiveSurface('bootstrap') } : {})}
-                                        onReturn={surface => setActiveSurface(surface as Surface)}
-                                        onOpenSearch={() => setPaletteOpen(true)}
-                                      />
-                                    )}
-                                    {activeSurface === 'ask' && (
-                                      <AskPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'build' && (
-                                      <BuildPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'inbox' && (
-                                      <InboxPage
-                                        workspaceId={activeId}
-                                        focusedProposalId={focusedProposalId}
-                                        onFocusConsumed={() => setFocusedProposalId(null)}
-                                      />
-                                    )}
-                                    {activeSurface === 'documents' && (
-                                      <DocumentsPage workspaceId={activeId} onSelectNode={focusNode} />
-                                    )}
-                                    {activeSurface === 'activity' && (
-                                      <ActivityPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'history' && (
-                                      <HistoryPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'bootstrap' && (
-                                      <BatchPage workspaceId={activeId} />
-                                    )}
+                                  // The surface and the node peek share the row under the header, so a peek never covers the header.
+                                  <div className="relative flex min-h-0 flex-1">
+                                    <div key={activeSurface ?? 'landing'} className="relative min-w-0 flex-1 overflow-hidden duration-150 animate-in fade-in-0">
+                                      {activeSurface === 'graph' && (
+                                        <GraphHomeView
+                                          workspaceId={activeId}
+                                          state={graphSurfaceState}
+                                          {...(reaches('bootstrap') ? { onStartBootstrap: () => setActiveSurface('bootstrap') } : {})}
+                                          onReturn={surface => setActiveSurface(surface as Surface)}
+                                          onOpenSearch={() => setPaletteOpen(true)}
+                                        />
+                                      )}
+                                      {activeSurface === 'ask' && (
+                                        <AskPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'build' && (
+                                        <BuildPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'inbox' && (
+                                        <InboxPage
+                                          workspaceId={activeId}
+                                          focusedProposalId={focusedProposalId}
+                                          onFocusConsumed={() => setFocusedProposalId(null)}
+                                        />
+                                      )}
+                                      {activeSurface === 'documents' && (
+                                        <DocumentsPage workspaceId={activeId} onSelectNode={focusNode} />
+                                      )}
+                                      {activeSurface === 'activity' && (
+                                        <ActivityPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'history' && (
+                                        <HistoryPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'bootstrap' && (
+                                        <BatchPage workspaceId={activeId} />
+                                      )}
+                                    </div>
+                                    <ReferencePeekAside />
                                   </div>
                                 )
                               : (
@@ -381,7 +385,6 @@ function AppInner() {
                           </>
                         )}
                   </main>
-                  <ReferencePeekAside />
                   <CommandPalette
                     workspaces={items}
                     activeWorkspaceId={activeId}

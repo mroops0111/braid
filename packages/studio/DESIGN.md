@@ -70,7 +70,7 @@ Every surface sits in the same shell and reuses the same few panes, so a reader 
 - **List Toggle**: a list is put away and brought back with the panel glyph (`PanelLeftClose` / `PanelLeftOpen`) at every width, never a list or menu glyph, which belongs to the rail's drawer.
 - **Map Plates**: a node inside a region is the region card at its smallest tier, so opening a region keeps the same signage: a white plate in a thin ink rule, its type label in small caps, its title in semibold ink. Its type is the type mark, a short bar in the type's colour before the small-caps label, one bar per type for a stack. Colour never fills or rules the plate, and never runs the card's width, where a single type would read as an underline; only a region card's bar spans it, because there it shows the region's make-up. A stack takes a dashed ink rule. A region opens at no less than 0.8 zoom, and pans past that.
 - **The map** owns its whole surface. Its drawer overlays from the right at 384px with an ink left rule, so opening it never relayouts the map.
-- **Reference Peek**: a node mentioned anywhere opens in the peek beside the current surface, and the reader keeps their place. "Open in graph" is the explicit way to leave.
+- **Reference Peek**: a node mentioned anywhere opens in the peek beside the current surface, and the reader keeps their place. "Open in graph" is the explicit way to leave. The peek and the map's node drawer are one sheet in two places: both sit under the workspace header, 384px with an ink left rule, full width below `md`. From `xl` the peek docks beside a reading surface, while the drawer always lays over the map, so opening it never moves a node.
 
 ## Responsive
 

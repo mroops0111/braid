@@ -1,5 +1,5 @@
 import type { Reference, ReferenceKind } from '@braidhq/schema'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { ResolvedReference } from '@/lib/references/ReferenceResolver'
 import { X } from 'lucide-react'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
@@ -115,11 +115,12 @@ export function ReferencePeekAside() {
 
   return (
     <aside
+      // Under the workspace header, as the map's node drawer is, so the breadcrumb and the header's controls stay in reach.
       // Beside the surface when there is room, laid over it below `xl`, so the answer it came from is not squeezed unreadable.
-      // At `lg` the full rail and the list pane already take over half the window, and a docked peek left the answer a sliver.
-      // The ink edge is the map drawer's, since this is the same node read from somewhere else.
-      className="flex shrink-0 flex-col overflow-hidden border-l-[3px] border-rule bg-card duration-150 animate-in slide-in-from-right-4 max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:max-w-full max-xl:shadow-xl"
-      style={{ width: NODE_DETAIL_ASIDE_WIDTH }}
+      // Below `md` it takes the full width, as the drawer does, rather than leaving a sliver of the page beside it.
+      // The ink edge and shadow are the map drawer's, since this is the same node read from somewhere else.
+      className="flex w-full shrink-0 flex-col overflow-hidden border-l-[3px] border-rule bg-card duration-150 animate-in slide-in-from-right-4 md:w-(--peek-w) max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-30 max-xl:shadow-[-6px_0_20px_rgb(20_24_31/0.08)]"
+      style={{ '--peek-w': `${NODE_DETAIL_ASIDE_WIDTH}px` } as CSSProperties}
     >
       <div className="min-h-0 flex-1 overflow-hidden">
         {detail ?? <UnknownReferenceBody reference={reference} resolved={resolved} onClose={() => peek?.close()} />}
