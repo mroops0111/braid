@@ -166,7 +166,7 @@ function StackedLayout({ list, collapse, revealKey, compact, children }: {
           tabIndex={-1}
           className={cn(
             'absolute inset-y-0 left-0 z-30 flex flex-col bg-background outline-none',
-            compact ? 'right-0' : 'w-80 border-r-[3px] border-rule shadow-xl',
+            compact ? 'right-0' : 'w-80 border-r-[3px] border-rule shadow-sheet-left',
           )}
           // Bubble phase and a frame later, so the row's own click has selected the item before the list unmounts.
           onClick={(event) => {

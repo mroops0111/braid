@@ -2,6 +2,7 @@ import type { EdgeId, NodeId, ProposalId } from '@braidhq/schema'
 import type { ReactNode } from 'react'
 import type { Surface } from './components/CommandPalette'
 import { NODE_REFERENCE_KIND } from '@braidhq/schema'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Menu, Settings2, Sparkles, X } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,7 +28,7 @@ import { ApiError } from './lib/api'
 import { clearAuthToken } from './lib/authToken'
 import { asNodeId } from './lib/brands'
 import { useLandingSurface, useSurfaceReach } from './lib/landingSurface'
-import { useBatchStatus, useMe, useReactorCycles, useWorkspaces } from './lib/queries'
+import { queryKeys, useBatchStatus, useMe, useReactorCycles, useWorkspaces } from './lib/queries'
 import { getServerUrl } from './lib/serverUrl'
 import { useAuthGate } from './lib/useAuthGate'
 import { GraphNavigationContext } from './lib/useGraphNavigation'
@@ -76,10 +77,14 @@ function SessionGate() {
   const status = me.error instanceof ApiError ? me.error.status : undefined
   const rejected = status === 401 || status === 403
   // A token the server no longer accepts is dropped, so the gate goes back to sign-in rather than calling the server unreachable.
+  const queryClient = useQueryClient()
   useEffect(() => {
-    if (rejected)
-      clearAuthToken()
-  }, [rejected])
+    if (!rejected)
+      return
+    clearAuthToken()
+    // A server that needs no sign-in keeps the gate open with or without a token, so ask again without the one it rejected.
+    void queryClient.resetQueries({ queryKey: queryKeys.me() })
+  }, [rejected, queryClient])
   if (me.data)
     return <AppInner />
   if (rejected)

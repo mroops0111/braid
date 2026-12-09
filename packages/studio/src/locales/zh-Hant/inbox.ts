@@ -7,7 +7,7 @@ export const inbox = {
   emptyTitle: '沒有待處理的事',
   emptyDescription: '執行時需要你釐清的事，以及待審查的提案，會出現在這裡。',
   kind: { running: '執行中' },
-  view: { question: '問題', change: '改動', live: '即時', basis: '依據' },
+  view: { question: '問題', change: '改動', live: '即時' },
   basis: '執行依據',
   basisNoBlocks: '這次執行沒有留下依據區塊，完整過程在「執行紀錄」。',
   basisLoading: '正在讀取執行紀錄…',

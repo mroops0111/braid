@@ -42,7 +42,7 @@ export function ShowTraceBlock({ block }: { block: ShowTrace }) {
           ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
           : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />)}
         {/* Closed, the trail is one label, since the answer's header already states sources and conflicts. */}
-        <span className="text-xs font-medium text-muted-foreground">{t('blocks.trace.summary')}</span>
+        <span className="text-xs font-medium text-muted-foreground">{t('blocks.trace.title')}</span>
         {open && (
           <>
             <Count value={block.searched.length} label={t('blocks.trace.searches')} />

@@ -15,10 +15,10 @@ import { EdgeDetailPanel } from '@/components/graph/EdgeDetailPanel'
 import { narrowToChangesWithRemoved, useProposalGraphDataSource, withRemoved } from '@/components/graph/GraphDataSource'
 import { FocusToggle } from '@/components/graph/GraphToolbar'
 import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
-import { useRegionIndex } from '@/components/graph/map/useRegionIndex'
+import { useRegions } from '@/components/graph/map/useRegions'
 import { computeNeighborhood } from '@/components/graph/neighborhood'
 import { NodeDetailPanel } from '@/components/graph/NodeDetailPanel'
-import { NODE_DETAIL_ASIDE_WIDTH, OVERLAY_ASIDE_CLASS, SHEET_CLASS } from '@/components/graph/styleTokens'
+import { NODE_DETAIL_ASIDE_WIDTH, OVERLAY_ASIDE_CLASS } from '@/components/graph/styleTokens'
 import { useFocusedSelection } from '@/components/graph/useFocusedSelection'
 import { useNodeNeighbors } from '@/components/graph/useNodeNeighbors'
 import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
@@ -71,7 +71,7 @@ export function ProposalDetail({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const palette = usePalette(workspaceId)
-  const regionIndex = useRegionIndex(workspaceId)
+  const regionIndex = useRegions(workspaceId)
 
   // Apply and Reject are only meaningful while the proposal is pending.
   // Applied and rejected entries are read-only history.
@@ -637,7 +637,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
     </PaletteProvider>
   )
   const drawer = drawerOpen && (
-    <aside className={cn(OVERLAY_ASIDE_CLASS, SHEET_CLASS, 'shadow-sheet')}>
+    <aside className={OVERLAY_ASIDE_CLASS}>
       {detail}
     </aside>
   )

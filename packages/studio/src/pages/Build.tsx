@@ -13,7 +13,7 @@ import { DetailFact, DetailPanel, SectionTitle } from '@/components/DetailPanel'
 import { EmptyState } from '@/components/EmptyState'
 import { unacknowledgedDrifts } from '@/components/graph/drift'
 import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
-import { type RegionView, useRegionIndex } from '@/components/graph/map/useRegionIndex'
+import { type Regions, useRegions } from '@/components/graph/map/useRegions'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
 import { SHEET_CLASS } from '@/components/graph/styleTokens'
 import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
@@ -28,6 +28,7 @@ import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { summariseActivity } from '@/lib/blocks/runActivity'
 import { useLocaleFormat } from '@/lib/i18n/datetime'
+import { isOverlayOpen } from '@/lib/keyboard'
 import { firstSentence } from '@/lib/prose'
 import { useBatchStatus, useCoverage, useSkills } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
@@ -41,12 +42,11 @@ import { homeRegion, PIPELINE_GROUPS, pipelineState, regionsOf, runAllScope } fr
 /** Where running the per-unit step is the answer, so the group offers it. */
 const ACTIONABLE: ReadonlySet<PipelineState> = new Set<PipelineState>(['uncovered', 'sourceChanged', 'failed'])
 
-/** The model as regions, read the way the map reads it, so a region named here is the one the map opens. */
-/** What the board reads of the workspace's regions: their index, and the nodes by id. */
-type Regions = Pick<RegionView, 'index' | 'byId'>
+/** What the board reads of the workspace's regions, the way the map reads them, so a region named here is the one the map opens. */
+type RegionLookup = Pick<Regions, 'index' | 'byId'>
 
 /** Before the graph and ontology arrive, no regions, so the board still lists by state. */
-const NO_REGIONS: Regions = { index: indexRegions([], [], readHierarchy([])), byId: new Map<NodeId, GraphNode>() }
+const NO_REGIONS: RegionLookup = { index: indexRegions([], [], readHierarchy([])), byId: new Map<NodeId, GraphNode>() }
 
 type Grouping = 'state' | 'region'
 
@@ -86,7 +86,7 @@ export function BuildPage({ workspaceId }: { workspaceId: string }) {
   const navigation = useTabNavigation()
   const graph = useGraphNavigation()
   const palette = usePalette(workspaceId)
-  const regions = useRegionIndex(workspaceId) ?? NO_REGIONS
+  const regions = useRegions(workspaceId) ?? NO_REGIONS
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [grouping, setGrouping] = useState<Grouping>('state')
 
@@ -259,7 +259,7 @@ export function BuildPage({ workspaceId }: { workspaceId: string }) {
  * A region group's heading, named as the map names the region.
  * No type mark, since every region is the ontology's one container type and the mark would repeat on each heading.
  */
-function RegionHeading({ region, regions }: { region: NodeId | null, regions: Regions }) {
+function RegionHeading({ region, regions }: { region: NodeId | null, regions: RegionLookup }) {
   const { t } = useTranslation()
   const node = region ? regions.byId.get(region) : undefined
   return (
@@ -789,7 +789,7 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
   card: CoverageCard
   stage: CoverageStage | undefined
   stages: readonly CoverageStage[]
-  regions: Regions
+  regions: RegionLookup
   canRun: boolean
   onClose: () => void
 }) {
@@ -814,7 +814,7 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented)
         return
-      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]'))
+      if (isOverlayOpen())
         return
       onClose()
     }
@@ -852,9 +852,9 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
           <Tabs value={view} onValueChange={next => setView(next as typeof view)}>
             <TabsList variant="line">
               <TabsTrigger value="overview">{t('build.view.overview')}</TabsTrigger>
-              <TabsTrigger value="basis">{t('build.view.basis')}</TabsTrigger>
+              <TabsTrigger value="basis">{t('common.recordView.basis')}</TabsTrigger>
               <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
-                {t('ask.view.transcript')}
+                {t('common.recordView.transcript')}
                 {events.length > 0 && <span className="text-muted-foreground">{events.length}</span>}
               </TabsTrigger>
             </TabsList>

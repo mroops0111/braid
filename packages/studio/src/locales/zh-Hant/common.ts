@@ -1,6 +1,7 @@
 import type { common as en } from '../en/common'
 
 const common: typeof en = {
+  recordView: { basis: '依據', transcript: '執行紀錄' },
   add: '新增',
   save: '儲存',
   cancel: '取消',

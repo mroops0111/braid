@@ -6,9 +6,8 @@ export interface TrustSummary {
   readonly traced: boolean
   /** Distinct sources the run opened, across every trace in the answer. */
   readonly sources: number
-  /** Distinct sources the run opened and then left out. */
-  /** Findings of any verdict, so a summary can tell "none in conflict" from "nothing checked". */
-  readonly checked: number
+  /** Findings that concluded the sources agree. One left unverifiable is neither consistent nor in conflict. */
+  readonly consistent: number
   readonly conflicts: number
   /** The block a reader is taken to when they ask where the conflicts are. */
   readonly firstConflictId: string | null
@@ -23,7 +22,7 @@ export interface TrustSummary {
 export function trustSummary(blocks: readonly EmittedBlock[]): TrustSummary {
   const read = new Set<string>()
   let traced = false
-  let checked = 0
+  let consistent = 0
   let conflicts = 0
   let firstConflictId: string | null = null
   for (const entry of blocks) {
@@ -34,12 +33,13 @@ export function trustSummary(blocks: readonly EmittedBlock[]): TrustSummary {
         read.add(JSON.stringify(ref.reference))
     }
     else if (block.call === 'showFinding') {
-      checked++
+      if (block.verdict === 'consistent')
+        consistent++
       if (block.verdict === 'conflict') {
         conflicts++
         firstConflictId ??= entry.id
       }
     }
   }
-  return { traced, sources: read.size, checked, conflicts, firstConflictId }
+  return { traced, sources: read.size, consistent, conflicts, firstConflictId }
 }

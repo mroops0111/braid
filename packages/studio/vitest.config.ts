@@ -21,6 +21,7 @@ export default defineConfig({
         'src/lib/currentUser.ts',
         'src/lib/errors.ts',
         'src/lib/optional.ts',
+        'src/lib/prose.ts',
         'src/lib/references/mentionQuery.ts',
         'src/lib/references/menuNavigation.ts',
         'src/lib/references/nodeReferenceResolver.ts',

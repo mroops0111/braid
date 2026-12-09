@@ -46,7 +46,7 @@ export const blocks = {
     title: '圖譜切片',
   },
   trace: {
-    summary: '檢索紀錄',
+    title: '檢索紀錄',
     searches: '次搜尋',
     hits: '筆命中',
     read: '份來源',

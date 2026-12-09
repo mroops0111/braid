@@ -22,7 +22,7 @@ import { unacknowledgedDrifts } from '../drift'
 import { EdgeDetailPanel } from '../EdgeDetailPanel'
 import { useLiveGraphDataSource } from '../GraphDataSource'
 import { formatLocation, NodeDetailPanel } from '../NodeDetailPanel'
-import { detailAsideWidth, OVERLAY_ASIDE_CLASS, SHEET_CLASS } from '../styleTokens'
+import { detailAsideWidth, OVERLAY_ASIDE_CLASS } from '../styleTokens'
 import { useNodeNeighbors } from '../useNodeNeighbors'
 import { PaletteProvider, usePalette } from '../usePalette'
 import { exportMapImage, imageStamp } from './exportImage'
@@ -34,7 +34,8 @@ import { useMapZoom } from './useMapZoom'
 
 /** Most nodes and stacks a region draws before its fold climbs a level. */
 const BUDGET = 32
-const MAP_ZOOM_EXTENT = [0.15, 2.5] as const
+/** How far the reader may zoom out and in. The overview of a large model needs further out than a slice does. */
+const ZOOM_EXTENT: readonly [number, number] = [0.15, 2.5]
 /** The font an edge's label is set in, as `.map-edge-label` sets it. */
 const EDGE_LABEL_FONT = `600 11px ${SANS}`
 /** Fitting never shrinks text below this, a region wider than the pane scrolls instead. */
@@ -374,7 +375,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
   const isEmpty = !source.isLoading && nodes.length === 0
   const hasNoRegions = !source.isLoading && Boolean(ontology) && index.regions.length === 0
   const drawsMap = !isEmpty && !hasNoRegions
-  const { svgRef, viewportRef, zoomRef, zoomBy } = useMapZoom({ enabled: drawsMap, scaleExtent: MAP_ZOOM_EXTENT })
+  const { svgRef, viewportRef, zoomRef, zoomBy } = useMapZoom({ enabled: drawsMap, scaleExtent: ZOOM_EXTENT })
 
   /**
    * Frames the open region in the room the drawer leaves, at one zoom for the whole region so text never drops below MIN_FIT_ZOOM.
@@ -933,7 +934,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
         )}
 
         {drawerOpen && (
-          <aside ref={drawerRef} className={cn(OVERLAY_ASIDE_CLASS, SHEET_CLASS, 'shadow-sheet')}>
+          <aside ref={drawerRef} className={OVERLAY_ASIDE_CLASS}>
             {selectedNode
               ? (
                   <NodeDetailPanel

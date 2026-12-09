@@ -30,7 +30,7 @@ export function SourceStatus({ workspaceId, onOpenDetails }: SourceStatusProps) 
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={t('review.banners.sourceStatus', { count })}
+          aria-label={`${t('review.sourceStatus.title')}: ${t('review.sourceStatus.count', { count })}`}
           className="relative flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent pointer-coarse:size-9"
         >
           <Bell className="size-4" />
@@ -41,7 +41,8 @@ export function SourceStatus({ workspaceId, onOpenDetails }: SourceStatusProps) 
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 space-y-2 p-3 text-xs">
-        <p className="font-medium text-foreground">{t('review.banners.sourceStatus', { count })}</p>
+        <p className="font-medium text-foreground">{t('review.sourceStatus.title')}</p>
+        <p className="text-muted-foreground">{t('review.sourceStatus.count', { count })}</p>
         {notices.map((notice, index) => (
           <Fragment key={index}>
             <p className="leading-relaxed text-foreground">{notice}</p>
@@ -53,7 +54,7 @@ export function SourceStatus({ workspaceId, onOpenDetails }: SourceStatusProps) 
           className="flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline"
         >
           <ArrowRight className="size-3.5" />
-          {t('review.banners.sourceAuthAction')}
+          {t('review.sourceStatus.openSettings')}
         </button>
       </PopoverContent>
     </Popover>

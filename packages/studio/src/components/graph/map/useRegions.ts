@@ -5,7 +5,7 @@ import { useModelSnapshot, useOntology } from '@/lib/queries'
 import { indexRegions, readHierarchy } from './regions'
 
 /** The graph as it stands, indexed into the regions the ontology's container type draws, as the map draws them. */
-export interface RegionView {
+export interface Regions {
   readonly snapshot: ModelSnapshot
   readonly hierarchy: Hierarchy
   readonly index: RegionIndex
@@ -16,7 +16,7 @@ export interface RegionView {
  * The workspace's regions, shared by every surface that groups or places things by region.
  * Null until both the graph and the ontology have arrived, so nothing is placed against a half-read graph.
  */
-export function useRegionIndex(workspaceId: string): RegionView | null {
+export function useRegions(workspaceId: string): Regions | null {
   const snapshot = useModelSnapshot(workspaceId)
   const ontology = useOntology(workspaceId)
   return useMemo(() => {

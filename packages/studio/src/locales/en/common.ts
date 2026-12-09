@@ -1,5 +1,6 @@
 export const common = {
-  // What sits between two sentences run together. English needs a space; Chinese ends a sentence with its own full stop.
+  // The tabs every record with a run behind it offers, in Ask, Inbox and Build alike.
+  recordView: { basis: 'Basis', transcript: 'Transcript' },
   // Actions. Verbs that appear on buttons across the whole app.
   add: 'Add',
   save: 'Save',

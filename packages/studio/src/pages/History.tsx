@@ -27,6 +27,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { asEdgeId, asNodeId } from '@/lib/brands'
 import { useLocaleFormat } from '@/lib/i18n'
+import { isOverlayOpen } from '@/lib/keyboard'
 import { queryKeys, useCommitModelDiff, useHistory, useHistoryCommit, useHistoryTags, useModelSnapshot } from '@/lib/queries'
 import { COMPACT_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
@@ -170,7 +171,7 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented)
         return
-      if (!pickingCompare && document.querySelector('[role="dialog"], [role="menu"]'))
+      if (!pickingCompare && isOverlayOpen())
         return
       event.stopPropagation()
       if (pickingCompare) {

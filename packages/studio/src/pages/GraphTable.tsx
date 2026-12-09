@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIncrementalRows } from '@/lib/incrementalRows'
-import { isTypingTarget } from '@/lib/keyboard'
+import { isOverlayOpen, isTypingTarget } from '@/lib/keyboard'
 import { optional } from '@/lib/optional'
 import { useControllableState } from '@/lib/useControllableState'
 import { cn } from '@/lib/utils'
@@ -125,7 +125,7 @@ function GraphTableInner({
         return
       if (isTypingTarget(event.target))
         return
-      if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"]'))
+      if (isOverlayOpen())
         return
       setSelectedId(null)
       setSelectedEdgeId(null)

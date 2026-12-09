@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { RunBlocks } from '@/components/blocks/RunBlocks'
 import { EmptyState } from '@/components/EmptyState'
 import { cardTitle } from '@/components/graph/map/layout'
-import { useRegionIndex } from '@/components/graph/map/useRegionIndex'
+import { useRegions } from '@/components/graph/map/useRegions'
 import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
 import { ClarificationDetail, questionExcerpt } from '@/components/handoff/ClarificationDetail'
 import { NO_PLACEMENT, placeClarification, placeProposal } from '@/components/handoff/placement'
@@ -27,7 +27,7 @@ import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { useLocaleFormat } from '@/lib/i18n'
 import { buildItems } from '@/lib/inboxItems'
-import { isTypingTarget } from '@/lib/keyboard'
+import { isInsideOverlay, isTypingTarget } from '@/lib/keyboard'
 import { firstSentence } from '@/lib/prose'
 import { useClarificationByStatus, useCoverage, useMe, useProposalsByStatus, useRuns, useWorkspaceMembers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
@@ -130,7 +130,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   }, [workspaceId])
 
   const palette = usePalette(workspaceId)
-  const regionIndex = useRegionIndex(workspaceId)
+  const regionIndex = useRegions(workspaceId)
   const runs = useRuns(workspaceId)
   const runsById = useMemo(() => new Map((runs.data?.items ?? []).map(run => [run.runId as string, run])), [runs.data])
   // Placed against the graph once per item, since a queue row and the detail both lead with where the change lands.
@@ -162,7 +162,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   // so Enter presses it, which is what opens it from a list laid over the surface on a narrow window.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || keyIsTaken(event.target))
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isKeyTaken(event.target))
         return
       if (event.key !== 'j' && event.key !== 'k')
         return
@@ -270,7 +270,8 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
             )
           : (
               <ItemDetail
-                key={selected.id}
+                // Keyed by kind as well, since a run that stops to ask keeps its id, and its views change with it.
+                key={`${selected.kind}:${selected.id}`}
                 workspaceId={workspaceId}
                 item={selected}
                 onComplete={() => setSelectedId(null)}
@@ -286,8 +287,8 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
 }
 
 /** Whether a key press belongs to someone typing, or to a dialog or menu that owns the keyboard, which a list shortcut must never take. */
-function keyIsTaken(target: EventTarget | null): boolean {
-  return isTypingTarget(target) || (target instanceof HTMLElement && target.closest('[role="dialog"], [role="menu"]') !== null)
+function isKeyTaken(target: EventTarget | null): boolean {
+  return isTypingTarget(target) || isInsideOverlay(target)
 }
 
 function matchesFilter(item: Item, filter: Exclude<KindFilter, 'all'>): boolean {
@@ -296,14 +297,15 @@ function matchesFilter(item: Item, filter: Exclude<KindFilter, 'all'>): boolean 
     : item.kind === 'proposal'
 }
 
+type DetailView = 'question' | 'change' | 'live' | 'basis' | typeof TRANSCRIPT_VIEW
+
 /**
- * One waiting item, the thing to decide, with the run that raised it folded underneath.
+ * One waiting item, the thing to decide, with the run that raised it a tab away.
  *
- * Keyed by the item, so which question is open belongs to the item, rather than to the pane.
- * The decision is the first view, with the run's basis and its transcript a tab away, as Ask lays out an answer.
+ * Keyed by the item's kind and id, so which question is open belongs to the item, rather than to the pane.
+ * The decision is the first view, with the run's basis and its transcript beside it, as Ask lays out an answer.
  * A running item has no decision yet, so it offers the run live and its transcript.
  */
-type DetailView = 'record' | 'live' | 'basis' | typeof TRANSCRIPT_VIEW
 
 function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, proposalView, onProposalViewChange }: {
   workspaceId: string
@@ -319,7 +321,7 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
   // The run is one item, so moving between its questions, must not move the reader off it.
   const [questionId, setQuestionId] = useState<string | null>(null)
   // A running item has nothing to decide yet, so it opens on what the run is doing.
-  const [view, setView] = useState<DetailView>(item.kind === 'running' ? 'live' : 'record')
+  const [view, setView] = useState<DetailView>(item.kind === 'running' ? 'live' : item.kind === 'proposal' ? 'change' : 'question')
   // A running item and a parked one are keyed by the run itself.
   // Everything else names the run that produced it.
   const runId = item.kind === 'running' || item.kind === 'parked' ? item.id : item.record.skillRunId
@@ -344,14 +346,14 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
           ? <TabsTrigger value="live">{t('inbox.view.live')}</TabsTrigger>
           : (
               <>
-                <TabsTrigger value="record">
-                  {t(item.kind === 'proposal' ? 'inbox.view.change' : 'inbox.view.question')}
-                </TabsTrigger>
-                <TabsTrigger value="basis">{t('inbox.view.basis')}</TabsTrigger>
+                {item.kind === 'proposal'
+                  ? <TabsTrigger value="change">{t('inbox.view.change')}</TabsTrigger>
+                  : <TabsTrigger value="question">{t('inbox.view.question')}</TabsTrigger>}
+                <TabsTrigger value="basis">{t('common.recordView.basis')}</TabsTrigger>
               </>
             )}
         <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
-          {t('ask.view.transcript')}
+          {t('common.recordView.transcript')}
           {events > 0 && <span className="text-muted-foreground tabular-nums">{events}</span>}
         </TabsTrigger>
       </TabsList>
@@ -361,7 +363,7 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {runId && <SurfaceBand className="px-4">{viewToggle}</SurfaceBand>}
-      {item.kind === 'parked' && item.questions.length > 1 && view === 'record' && (
+      {item.kind === 'parked' && item.questions.length > 1 && view === 'question' && (
         // One run, several doubts.
         // They are answered together, so they share an item,
         // and this is how a reader moves between them, without losing their place in the queue.

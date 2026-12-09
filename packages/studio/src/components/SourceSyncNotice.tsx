@@ -45,10 +45,10 @@ export function useSourceSyncNotice(workspaceId: string | null): ReactNode {
         <>
           <span className="font-mono">{only.sourceId}</span>
           {' '}
-          {t('review.banners.sourceSyncFailingOne')}
+          {t('review.sourceStatus.failingOne')}
         </>
       )
-    : t('review.banners.sourceSyncFailingMany', { count: failing.length })
+    : t('review.sourceStatus.failingMany', { count: failing.length })
 
   return detail
 }

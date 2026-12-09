@@ -20,13 +20,13 @@ export const NODE_DETAIL_ASIDE_WIDTH = 384
  * Below `md` the drawer takes the whole width, since a 384px panel would leave a sliver of map
  * too narrow to read beside it.
  */
-export const OVERLAY_ASIDE_CLASS = 'absolute inset-y-0 right-0 z-10 w-full md:w-96'
-
 /**
  * The detail sheet itself, the same wherever a node or record is read beside a surface:
  * a card ground behind a 3px ink edge. Where it lies over the surface it adds `shadow-sheet`.
  */
 export const SHEET_CLASS = 'flex flex-col border-l-[3px] border-rule bg-card'
+
+export const OVERLAY_ASIDE_CLASS = `${SHEET_CLASS} absolute inset-y-0 right-0 z-10 w-full shadow-sheet md:w-96`
 
 /**
  * Classes for a detail aside that sits beside its surface from `xl` up and overlays it below,

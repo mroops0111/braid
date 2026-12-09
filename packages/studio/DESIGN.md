@@ -19,9 +19,9 @@ All colour comes from tokens in `src/styles.css`. Components never name a Tailwi
 | Attention | `--attention*` | Waiting on a person: a decision, a clarification, a source to reconnect |
 | Danger | `--danger*`, `--destructive` | Failed, rejected, errors, destructive actions |
 | Content | ontology `color` | Node and edge types only, supplied by the ontology at run time |
-| Identity | a fixed hue set, hashed from an id | Which server or workspace something belongs to. The set never includes yellow |
+| Identity | `--remote-1` to `--remote-6`, hashed from an id | Which server a workspace belongs to, as a stripe on the rail. The set never includes yellow. A workspace itself is told apart by its letters on a white plate, not by hue |
 
-Each status family has a mark (`--x`), a quiet ground (`-muted`), a rule (`-border`) and an ink safe for text on that ground (`-ink`). `StatusBadge` maps every status to one family, so a status looks the same on every surface.
+Each status family has a mark (`--x`), a quiet ground (`-muted`), a rule (`-border`) and an ink safe for text on that ground (`-ink`). Signal and danger also have `-foreground`, the ink set on the mark itself, such as a count on a badge. `StatusBadge` maps every status to one family, so a status looks the same on every surface.
 
 Focus rings use `--ring`, a neutral ink, never signal yellow. Selected text uses the info ground.
 
@@ -69,8 +69,9 @@ Every surface sits in the same shell and reuses the same few panes, so a reader 
 - **Detail panes** share one header: status badges, a `text-base` semibold title, the id in mono `text-2xs` beneath, then an ink rule (`border-rule`) above the sections. Actions on the record sit in the header (History) or in a footer bar when they settle it (Inbox). Section titles inside are `text-xs font-medium text-muted-foreground`.
 - **List Toggle**: a list is put away and brought back with the panel glyph (`PanelLeftClose` / `PanelLeftOpen`) at every width, never a list or menu glyph, which belongs to the rail's drawer.
 - **Map Plates**: a node inside a region is the region card at its smallest tier, so opening a region keeps the same signage: a white plate in a thin ink rule, its type label in small caps, its title in semibold ink. Its type is the type mark, a short bar in the type's colour before the small-caps label, one bar per type for a stack. Colour never fills or rules the plate, and never runs the card's width, where a single type would read as an underline; only a region card's bar spans it, because there it shows the region's make-up. A stack takes a dashed ink rule. A region opens at no less than 0.8 zoom, and pans past that.
-- **The map** owns its whole surface. Its drawer overlays from the right at 384px with an ink left rule, so opening it never relayouts the map.
-- **Reference Peek**: a node mentioned anywhere opens in the peek beside the current surface, and the reader keeps their place. "Open in graph" is the explicit way to leave. The peek and the map's node drawer are one sheet in two places: both sit under the workspace header, 384px with an ink left rule, full width below `md`. From `xl` the peek docks beside a reading surface, while the drawer always lays over the map, so opening it never moves a node.
+- **Detail Sheets**: every pane that shows one node or record beside a surface is the same sheet (`SHEET_CLASS`), a card ground behind a 3px ink left rule, 384px wide and full width below `md`. Laid over a surface it casts `shadow-sheet`; a list sheet opening from the left casts `shadow-sheet-left`.
+- **The map** owns its whole surface. Its drawer always lays over it, so opening it never relayouts the map.
+- **Reference Peek**: a node mentioned anywhere opens in the peek beside the current surface, and the reader keeps their place. "Open in graph" is the explicit way to leave. The peek is the same sheet as the map's drawer and sits under the workspace header like it. From `xl` it docks beside a reading surface instead of laying over it.
 
 ## Responsive
 
@@ -91,7 +92,7 @@ The redesign changes how Studio looks, not what its controls do.
 
 - **Keep Flows**: a button that existed before keeps what it does and where it leads. Layout may move it, but a redesign does not change the click path unless the old path was wrong.
 - **Esc** closes the innermost thing first. A menu goes before a selection, a selection before a drawer, and a drawer before a region.
-- **Keyboard**: every action is reachable by Tab with a visible ring. A label whose meaning needs a sentence uses `HintText`, never a bare `title`.
+- **Keyboard**: every action is reachable by Tab with a visible ring. An icon-only button carries an `aria-label`. A label whose meaning needs a sentence uses `HintText`, never a bare `title`.
 - **Motion** is short and functional, and respects `prefers-reduced-motion`.
 
 ## Copy
@@ -102,6 +103,7 @@ Copy follows the same split as the product, with framework words fixed and conte
 - **Short**: one sentence where one will do. A hint answers one question.
 - **Locales**: English and Traditional Chinese, both complete.
 - **One Vocabulary**: an English UI word matches the code identifier it names. Renaming one renames the other.
+- **Typographic Marks**: one ellipsis character `…` for a truncation or a busy label, never three periods. `→` is reserved for a directed relationship, such as an edge's two ends or a pointer at a target.
 - **Skeleton words** come from the framework (Inbox, Proposal, Clarification, Apply, Source, Run, Node, Edge, History, Drift). **Content words** (node types, edge types, roles, audiences) come from the ontology and are shown as the ontology labels them.
 - **Drift and Conflict**: drift is the disagreement recorded on a node (落差). Conflict is a verdict an answer reaches about two sources (矛盾).
 - **No Raw Ids in Prose**: a status, severity, or field name is shown by its translated label, never its code, except where the id itself is the subject (mono, under a title).

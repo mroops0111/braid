@@ -49,10 +49,10 @@ export function useSourceAuthNotice(workspaceId: string | null): ReactNode {
           {' '}
           <span className="text-muted-foreground">{`(${SOURCE_TYPE_LABEL[only.kind] ?? only.kind})`}</span>
           {' '}
-          {only.needsAuth ? t('review.banners.sourceAuthOne') : t('review.banners.sourceNotConnectedOne')}
+          {only.needsAuth ? t('review.sourceStatus.expiredOne') : t('review.sourceStatus.notConnectedOne')}
         </>
       )
-    : t('review.banners.sourceAttentionMany', { count: unusable.length })
+    : t('review.sourceStatus.notConnectedMany', { count: unusable.length })
 
   return detail
 }

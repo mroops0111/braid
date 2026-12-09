@@ -49,9 +49,6 @@ export const ask = {
   noSkillDescription: '這個工作區沒有 ask 類別的 skill。',
   // Only the transcript is named here.
   // Audience labels come from the ontology that declared them, so a downstream product names its own.
-  view: {
-    transcript: '執行紀錄',
-  },
   // The form a run is asked to produce, chosen before it starts.
   form: {
     blocks: '互動',

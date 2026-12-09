@@ -7,7 +7,7 @@ export const inbox = {
   emptyTitle: 'Nothing Waiting',
   emptyDescription: 'Clarifications a run could not settle on its own, and proposals waiting for review, show up here.',
   kind: { running: 'Running' },
-  view: { question: 'Question', change: 'Change', live: 'Live', basis: 'Basis' },
+  view: { question: 'Question', change: 'Change', live: 'Live' },
   basis: 'Basis for This',
   basisNoBlocks: 'This run left no evidence blocks. Its full record is under Transcript.',
   basisLoading: 'Loading the run record…',

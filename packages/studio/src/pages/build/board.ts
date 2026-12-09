@@ -25,15 +25,7 @@ export const PIPELINE_GROUPS: readonly PipelineState[] = [
   'covered',
 ]
 
-/**
- * Where a document stands in the pipeline, with drift set aside.
- *
- * The schema's precedence puts drift above uncovered and covered,
- * so a card the server calls drifted has already been judged not running, not waiting,
- * not failed and not changed at source.
- * What is left is whether the model took anything in from it,
- * which the card carries as the version applied and the nodes that cite it.
- */
+/** Every pipeline state this Studio knows, which is every coverage state but drift. */
 const KNOWN_PIPELINE_STATES: ReadonlySet<string> = new Set(CoverageState.options.filter(state => state !== 'drifted'))
 
 /**
@@ -45,6 +37,15 @@ export function isDrifted(card: CoverageCard): boolean {
   return card.state === 'drifted' || !KNOWN_PIPELINE_STATES.has(card.state)
 }
 
+/**
+ * Where a document stands in the pipeline, with drift set aside.
+ *
+ * The schema's precedence puts drift above uncovered and covered,
+ * so a card the server calls drifted has already been judged not running, not waiting,
+ * not failed and not changed at source.
+ * What is left is whether the model took anything in from it,
+ * which the card carries as the version applied and the nodes that cite it.
+ */
 export function pipelineState(card: CoverageCard): PipelineState {
   if (!isDrifted(card))
     return card.state as PipelineState

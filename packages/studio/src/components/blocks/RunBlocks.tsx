@@ -10,7 +10,7 @@ import { renderBlock } from './renderBlock'
 import { RunActivity } from './RunActivity'
 
 /**
- * The reasoning behind a record, read from the run that produced it.
+ * The basis for a record, read from the run that produced it.
  *
  * A proposal is a list of operations and a clarification is a question, and neither says why.
  * The run that made them showed its working in blocks, so this replays that working beside the thing it produced,

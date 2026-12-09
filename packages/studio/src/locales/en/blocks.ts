@@ -47,7 +47,7 @@ export const blocks = {
     title: 'Graph Slice',
   },
   trace: {
-    summary: 'Search Trail',
+    title: 'Trace',
     searches: 'searches',
     hits: 'hits',
     read: 'read',

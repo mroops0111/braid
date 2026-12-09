@@ -2,7 +2,7 @@ import type { CoverageCard, DriftIssueId, GraphEdge, GraphNode, NodeId, NodeType
 import { makeCoverageCard, makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
-import { homeRegion, pipelineState, regionsOf, runAllScope } from '@/pages/build/board'
+import { homeRegion, isDrifted, pipelineState, regionsOf, runAllScope } from '@/pages/build/board'
 
 function card(overrides: Partial<CoverageCard>): CoverageCard {
   return makeCoverageCard({ state: 'covered', ...overrides })
@@ -83,6 +83,7 @@ describe('runAllScope', () => {
 describe('pipelineState from an older server', () => {
   it('reads a state this Studio does not know, such as conflicted, as drift', () => {
     const legacy = card({ path: 'legacy.md', state: 'conflicted' as never, nodeIds: [] })
+    expect(isDrifted(legacy)).toBe(true)
     expect(pipelineState(legacy)).toBe('uncovered')
     expect(runAllScope([legacy])).toEqual([])
   })

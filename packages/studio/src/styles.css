@@ -176,6 +176,8 @@
 @theme inline {
   /* The one shadow a detail sheet casts when it lies over a surface. */
   --shadow-sheet: -6px 0 20px rgb(20 24 31 / 0.08);
+  /* The same shadow cast to the right, by a list sheet that opens from the left. */
+  --shadow-sheet-left: 6px 0 20px rgb(20 24 31 / 0.08);
   --color-remote-1: var(--remote-1);
   --color-remote-2: var(--remote-2);
   --color-remote-3: var(--remote-3);

@@ -792,7 +792,7 @@ function TrustLine({ trust, canJump }: { trust: TrustSummary, canJump: boolean }
   const parts: ReactNode[] = []
   if (trust.traced)
     parts.push(<span key="sources">{t('ask.trust.sources', { count: trust.sources })}</span>)
-  if (trust.checked > 0) {
+  if (trust.conflicts > 0 || trust.consistent > 0) {
     const label = t('ask.trust.conflicts', { count: trust.conflicts })
     const firstConflict = trust.firstConflictId
     parts.push(trust.conflicts > 0
@@ -813,11 +813,11 @@ function TrustLine({ trust, canJump }: { trust: TrustSummary, canJump: boolean }
               : <span className="font-medium text-foreground">{label}</span>}
           </span>
         )
-      // Checked and none in conflict reads as agreement, which "0 conflicts" would bury as an absence.
+      // Findings that agree, with none in conflict, read as agreement, which "0 conflicts" would bury as an absence.
       : (
-          <span key="conflicts" className="inline-flex items-center gap-1 text-success-ink">
+          <span key="consistent" className="inline-flex items-center gap-1 text-success-ink">
             <Check aria-hidden className="size-3.5 shrink-0" />
-            {t('ask.trust.consistent', { count: trust.checked })}
+            {t('ask.trust.consistent', { count: trust.consistent })}
           </span>
         ))
   }
@@ -984,7 +984,7 @@ function ViewToggle({ value, onChange, audiences, toolCalls }: {
           )
         })}
         <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
-          {t('ask.view.transcript')}
+          {t('common.recordView.transcript')}
           {toolCalls > 0 && <span className="text-muted-foreground">{toolCalls}</span>}
         </TabsTrigger>
       </TabsList>

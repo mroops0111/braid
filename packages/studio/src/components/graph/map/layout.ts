@@ -207,7 +207,8 @@ export interface RouteRequest {
  */
 export function layoutRegion(boxes: readonly Box[], edges: readonly RouteRequest[]): LaidOutRegion {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
-  graph.setGraph({ rankdir: 'LR', ranksep: 64, nodesep: 14, edgesep: 8, marginx: 20, marginy: 20 })
+  // Edges between one pair are routed far enough apart that each can be hovered and picked on its own.
+  graph.setGraph({ rankdir: 'LR', ranksep: 64, nodesep: 14, edgesep: 20, marginx: 20, marginy: 20 })
   graph.setDefaultEdgeLabel(() => ({}))
   for (const box of boxes)
     graph.setNode(box.id, { width: box.w, height: box.h })
