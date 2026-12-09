@@ -7,7 +7,7 @@ import type { ProposalChange } from './proposalChange'
 import type { HandoffReceipt } from './receipt'
 import type { TranslationKey } from '@/lib/i18n'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, GitCompare, Loader2, X } from 'lucide-react'
+import { Check, GitCompare, Loader2, Maximize2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HintText } from '@/components/blocks/HintText'
@@ -26,6 +26,7 @@ import { NodeReferenceTag } from '@/components/references/ReferenceTag'
 import { ReferenceText } from '@/components/references/ReferenceText'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
@@ -526,6 +527,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
   // It holds on the node it was turned on for, so closing that node's detail leaves the focused slice in view.
   // Held apart from the selection: where the detail covers the map, closing it is how the reader gets to see the focused slice.
   const [focusTarget, setFocusTarget] = useState<NodeId | null>(null)
+  const [expanded, setExpanded] = useState(false)
   const focusOn = focusTarget !== null && shown.nodes.some(node => node.id === focusTarget)
   const changeFocus = (next: boolean): void => setFocusTarget(next ? selectedNodeId : null)
   const source = useMemo(() => {
@@ -571,8 +573,9 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
   )
   const toggle = changedCount > 0 && (
     <div className="flex items-center gap-2">
-      {/* A focus whose node the other toggle has taken out of view reads as off, rather than as an empty map. */}
-      <FocusToggle active={focusOn} disabled={!selectedNodeId && !focusOn} onChange={changeFocus} />
+      {/* An action on the selection, so it appears with one rather than sitting greyed out.
+          A focus whose node the other toggle has taken out of view reads as off, rather than as an empty map. */}
+      {(selectedNodeId || focusOn) && <FocusToggle active={focusOn} disabled={!selectedNodeId && !focusOn} onChange={changeFocus} />}
       <Tooltip>
         <TooltipTrigger asChild>
           <button
@@ -592,24 +595,32 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
         </TooltipTrigger>
         <TooltipContent>{onlyChanges ? t('review.proposals.onlyChangesOnTooltip') : t('review.proposals.onlyChangesOffTooltip')}</TooltipContent>
       </Tooltip>
+      {!expanded && (
+        // A change too large to read in a column opens nearly full screen, as a diagram does in a document.
+        <Button variant="outline" size="icon-sm" aria-label={t('review.proposals.expandMap')} title={t('review.proposals.expandMap')} onClick={() => setExpanded(true)} className="pointer-coarse:size-9">
+          <Maximize2 />
+        </Button>
+      )}
     </div>
   )
   // The drawer covers the map's right edge from md, and all of it below, so the fit leaves that much out.
+  // Side by side, it covers the whole map column, and expanded the box is wide enough to keep the map beside it.
   const covered = drawerOpen && !wide ? (roomBeside ? NODE_DETAIL_ASIDE_WIDTH : Number.POSITIVE_INFINITY) : 0
-  const map = (
+  const mapIn = (coveredRight: number) => (
     <SubgraphMap
       workspaceId={workspaceId}
       source={source}
       emphasizeAdded
       changes={changes}
       framed
-      coveredRight={covered}
+      coveredRight={coveredRight}
       selectedNodeId={selectedNodeId}
       selectedEdgeId={selectedEdgeId}
       onSelectNode={setSelectedNodeId}
       onSelectEdge={setSelectedEdgeId}
     />
   )
+  const map = mapIn(covered)
   const detail = drawerOpen && (
     <PaletteProvider value={palette}>
       <>
@@ -642,11 +653,27 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
     </aside>
   )
 
+  const expandedView = (
+    <Dialog open={expanded} onOpenChange={setExpanded}>
+      <DialogContent className="flex h-[calc(100dvh-3rem)] w-[calc(100vw-3rem)] max-w-none flex-col gap-0 p-0 sm:max-w-none">
+        <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-rule px-4 py-2 pr-12">
+          <DialogTitle className="text-sm font-semibold">{t('review.proposals.viewGraph')}</DialogTitle>
+          {toggle}
+        </div>
+        <div className="relative min-h-0 flex-1 p-4">
+          {mapIn(drawerOpen ? NODE_DETAIL_ASIDE_WIDTH : 0)}
+          {drawer}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+
   if (wide) {
     return (
       <section className="grid min-h-0 flex-1 grid-cols-2">
-        {/* Side by side, a picked node's detail takes the list's column, so the map beside it stays whole. */}
-        <div className="flex min-h-0 flex-col">{drawerOpen ? <div className="flex min-h-0 flex-1 flex-col border-r-[3px] border-rule bg-card">{detail}</div> : list}</div>
+        {/* The rationale and the change list stay in view, since they are what the reader is deciding on.
+            A picked node's detail lies over the map column instead, and Expand shows the map and the detail side by side. */}
+        <div className="flex min-h-0 flex-col">{list}</div>
         <div className="relative flex min-h-0 flex-col border-l border-border">
           <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 px-4 pt-3 pb-2">
             <h3 className="text-xs font-medium text-muted-foreground">{t('review.proposals.viewGraph')}</h3>
@@ -655,8 +682,10 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
           {/* The drawer lays over the map only, so the header's Focus and Only Changes stay in reach while it is open. */}
           <div className="relative min-h-0 flex-1 px-4 pb-4">
             {map}
+            {drawerOpen && <aside className={cn(OVERLAY_ASIDE_CLASS, 'md:w-full')}>{detail}</aside>}
           </div>
         </div>
+        {expandedView}
       </section>
     )
   }
@@ -680,6 +709,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
               {drawer}
             </div>
           )}
+      {expandedView}
     </section>
   )
 }

@@ -14,7 +14,7 @@ export const common = {
   retry: 'Retry',
   // One control on every surface offering a column of things to pick from,
   // so it says the same thing wherever a reader finds it.
-  showList: 'Show List',
+  showList: 'Show list',
   hideList: 'Hide list',
   confirm: 'Confirm',
   submit: 'Submit',
@@ -30,8 +30,8 @@ export const common = {
   open: 'Open',
   dismiss: 'Dismiss',
   search: 'Search',
-  signIn: 'Sign In',
-  signOut: 'Sign Out',
+  signIn: 'Sign in',
+  signOut: 'Sign out',
   // Busy labels shown while an action is in flight.
   adding: 'Adding…',
   saving: 'Saving…',

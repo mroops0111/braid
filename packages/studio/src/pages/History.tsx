@@ -298,7 +298,7 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
                     />
                   )
                 // Nothing while the list is still on its way,
-                // since "No Commits Yet" would be a claim it cannot make yet.
+                // since "No commits yet" would be a claim it cannot make yet.
                 // Pending covers a retry waiting on a hidden tab too, when the list is no more known than while loading.
                 : isPending
                   ? null

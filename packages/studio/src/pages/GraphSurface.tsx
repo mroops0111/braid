@@ -209,7 +209,8 @@ export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChan
   return (
     <div className="flex items-center gap-1.5 md:gap-2">
       {onOpenSearch && <SearchNodesButton onOpen={onOpenSearch} />}
-      <FocusToggle active={focusMode} disabled={!hasSelection} onChange={onFocusChange} />
+      {/* An action on the selection, so it appears with one, as an editor's contextual tools do, rather than sitting greyed out. */}
+      {(hasSelection || focusMode) && <FocusToggle active={focusMode} disabled={!hasSelection} onChange={onFocusChange} />}
       <ViewToggle view={view} onChange={onViewChange} />
     </div>
   )

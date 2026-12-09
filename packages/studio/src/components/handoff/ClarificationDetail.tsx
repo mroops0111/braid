@@ -906,7 +906,7 @@ function AppliedProposalChip({ proposalId }: { proposalId: ProposalId }) {
       type="button"
       onClick={() => nav.focusProposal(proposalId)}
       className="inline-flex items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5 font-mono text-2xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      title={t('review.clarify.openInProposalsButton')}
+      title={t('review.clarify.openInInboxButton')}
     >
       →
       {' '}

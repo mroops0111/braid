@@ -28,12 +28,11 @@ import { cn } from '@/lib/utils'
 const SELECTED_ROW_CLASS = 'bg-card outline outline-[1.5px] -outline-offset-[1.5px] outline-rule hover:bg-card'
 
 /**
- * A row outside the selection's one-hop neighbourhood, quieted so the connected rows stand out.
- * Its text drops to the muted ink, which still reads at 4.5:1, the type bar fades, and the status badge loses its hue,
- * since colour is what the eye catches first.
- * Important, because the name cell sets its own ink.
+ * A row outside the selection's one-hop neighbourhood, faded as the map fades what a selection does not touch,
+ * so the connected rows stand out by contrast rather than by a change of ink alone.
+ * A pointer over it brings it back to full strength, so it can still be read before it is picked.
  */
-const MUTED_ROW_CLASS = '[&_td]:!text-muted-foreground [&_td_*]:!text-muted-foreground [&_td_i]:opacity-25 [&_td:last-child>*]:grayscale'
+const MUTED_ROW_CLASS = 'opacity-35 hover:opacity-100'
 
 interface GraphTablePageProps {
   workspaceId: string

@@ -8,7 +8,7 @@ import { Button } from './ui/button'
 
 interface ReactorBannerProps {
   workspaceId: string | null
-  /** Clicking the "Open Activity" link drops the user on the Activity page. */
+  /** Clicking the "Open activity" link drops the user on the Activity page. */
   onOpenActivity: () => void
 }
 

@@ -24,7 +24,7 @@ export const transcript = {
   toolCall: {
     arguments: 'Args',
     result: 'Result',
-    errorOutput: 'Error Output',
+    errorOutput: 'Error output',
     errorBadge: 'error',
     emptyOutput: '(empty)',
   },

@@ -2,13 +2,13 @@ export const ask = {
   // Left panel listing past answers, titled by the question that produced them.
   loading: 'Loading…',
   answersHeading: 'Answers',
-  showOnMap: 'Show {count} Cited Nodes on the Map',
+  showOnMap: 'Show {count} cited nodes on the map',
   mapOrigin: 'This answer',
   newQuestion: 'New',
-  noAnswersTitle: 'No Answers Yet',
+  noAnswersTitle: 'No answers yet',
   noAnswers: 'Ask a question below.',
-  showAnswers: 'Show Answers',
-  hideAnswers: 'Hide Answers',
+  showAnswers: 'Show answers',
+  hideAnswers: 'Hide answers',
   placeholderHeading: 'Ask a question about this workspace.',
   // Before anything is asked, the largest regions of the domain as places to start.
   startingPoints: 'Start from a region',
@@ -30,7 +30,7 @@ export const ask = {
   send: 'Ask',
   asking: 'Asking…',
   // Letting another member of the workspace read one conversation.
-  answerActions: 'More Actions',
+  answerActions: 'More actions',
   rename: 'Rename',
   deleting: 'Deleting…',
   deleteDialogTitle: 'Delete this conversation?',
@@ -39,7 +39,7 @@ export const ask = {
   sharedBy: 'Shared by {name}',
   sharedWith: 'Shared with {name}',
   sharedWithCount: 'Shared with {count} people',
-  shareDialogTitle: 'Share Conversation',
+  shareDialogTitle: 'Share conversation',
   shareDialogDescription: 'They read the full transcript, tool calls and thinking included. They cannot reply, rename, or delete.',
   shareFilterPlaceholder: 'Find a member…',
   shareNoMembers: 'No one else is in this workspace.',
@@ -51,17 +51,17 @@ export const ask = {
   sharedReadOnlyNotice: 'Shared with you, read-only. Start a new conversation to continue.',
   sharedPlaceholder: 'Shared with you to read.',
   // Shown when the workspace has no skill in the ask category.
-  noSkillTitle: 'No Ask Skill',
+  noSkillTitle: 'No ask skill',
   noSkillDescription: 'This workspace has no skill in the ask category.',
   // The form a run is asked to produce, chosen before it starts.
   form: {
     blocks: 'Interactive',
-    prose: 'Plain Text',
+    prose: 'Plain text',
     blocksHint: 'The answer as blocks you can open and compare.',
     proseHint: 'The answer as plain text. Sources are cited as text you cannot open. Costs less.',
     settled: 'Cannot be changed after the conversation starts.',
     menuTitle: 'Answer form',
-    current: 'Answer Form: {form}',
+    current: 'Answer form: {form}',
   },
 }
 

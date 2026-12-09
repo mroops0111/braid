@@ -37,7 +37,7 @@ Type is plain and functional. Hierarchy comes from size and weight, never from l
   - `text-xs` is the interface default, for labels, controls, table rows, and pane prose.
   - `text-sm` for reading prose, page titles, and a list row's title, which is what a reader scans a queue by. A table's rows, such as Build's board, keep `text-xs`.
   - `text-base` for a detail pane's title.
-- **Section titles** are `text-xs font-medium text-muted-foreground`, in sentence case. Interface text is never uppercased or letter-spaced, because both break Chinese into spaced-out characters.
+- **Section titles** are `text-xs font-medium text-muted-foreground`, in sentence case like all English copy (see Style under Copy). Interface text is never uppercased or letter-spaced, because both break Chinese into spaced-out characters.
 - **The one exception** is the type label on a map plate and on `NodeTypeBadge`. It is an ontology label set as signage, in small caps.
 - **Contrast**: body text 4.5:1 or better, marks and large text 3:1. No opacity modifiers on `text-muted-foreground` for content a person needs to read.
 
@@ -107,7 +107,7 @@ Copy follows the same split as the product, with framework words fixed and conte
 - **Skeleton words** come from the framework (Inbox, Proposal, Clarification, Apply, Source, Run, Node, Edge, History, Drift). **Content words** (node types, edge types, roles, audiences) come from the ontology and are shown as the ontology labels them.
 - **Drift and Conflict**: drift is the disagreement recorded on a node (落差). Conflict is a verdict an answer reaches about two sources (矛盾).
 - **No Raw Ids in Prose**: a status, severity, or field name is shown by its translated label, never its code, except where the id itself is the subject (mono, under a title).
-- **Style**: English buttons and headings in Title Case. No em dashes in UI strings.
+- **Style**: all English UI copy is in sentence case: buttons, tabs, headings, section titles, menu items, badges, status labels, placeholders, and tooltips capitalize only the first word, such as "Search nodes" and "Expand map". Proper nouns and product names keep their capitals: Braid, Studio, the surface names on the rail (Ask, Graph, Build, Inbox, Documents, History, Activity, Settings, as in "Go to Settings"), the Reactor, MCP, OIDC, AI, GitHub, Google Drive, Slack, LINE, Discord, Notion, Tauri, Neo4j, Mermaid, Markdown, Git, macOS, PNG, SVG, JSON, ID, URL, API, SQL, Domain-Driven Design (DDD), the workspace roles Owner, Maintainer, and Guest, and ontology type names, which are shown as the ontology labels them. No em dashes in UI strings.
 
 ## Verification
 

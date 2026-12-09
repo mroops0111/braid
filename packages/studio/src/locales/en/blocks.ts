@@ -1,14 +1,14 @@
 export const blocks = {
   // Section heading above a run's rendered output.
-  title: 'Answer Blocks',
-  findingsHeading: '{count, plural, one {# Finding} other {# Findings}}',
+  title: 'Answer blocks',
+  findingsHeading: '{count, plural, one {# finding} other {# findings}}',
   check: {
     level: {
       recall: 'Recall',
       apply: 'Apply',
       judge: 'Judgement',
     },
-    reveal: 'Show Answer',
+    reveal: 'Show answer',
     right: 'Right',
     wrong: 'Not quite',
   },
@@ -22,15 +22,15 @@ export const blocks = {
     rendered: '{count, plural, one {block} other {blocks}}',
   },
   canvas: {
-    emptyTitle: 'No Answer Yet',
+    emptyTitle: 'No answer yet',
     emptyDescription: 'Ask a question below and the answer appears here.',
     workingTitle: 'Working',
     workingDescription: 'Each part of the answer appears here when it is done.',
     followUp: 'Follow-up',
-    unwrittenTitle: 'No {audience} Version of This Answer',
+    unwrittenTitle: 'No {audience} version of this answer',
     unwrittenDescription: 'This answer was written for a different audience. Switch to that audience, or open the transcript.',
     readAs: 'Read as {audience}',
-    readTranscript: 'Open Transcript',
+    readTranscript: 'Open transcript',
   },
   matrix: {
     cellHint: 'Select a cell to see the evidence behind it.',
@@ -44,7 +44,7 @@ export const blocks = {
   },
   subgraph: {
     notInGraph: '{count, plural, one {# node is} other {# nodes are}} not in the graph or any pending proposal, so not shown.',
-    title: 'Graph Slice',
+    title: 'Graph slice',
   },
   trace: {
     title: 'Trace',
@@ -54,9 +54,9 @@ export const blocks = {
     cited: 'cited',
     skipped: '{count} read but not cited',
     searchedHeading: 'Searches',
-    citedHeading: 'Nodes Cited',
-    readHeading: 'Sources Read',
-    skippedHeading: 'Read but Not Cited',
+    citedHeading: 'Nodes cited',
+    readHeading: 'Sources read',
+    skippedHeading: 'Read but not cited',
     hitCount: '{count, plural, one {# hit} other {# hits}}',
   },
   outline: {
