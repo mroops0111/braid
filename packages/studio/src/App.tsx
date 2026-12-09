@@ -31,6 +31,7 @@ import { useLandingSurface, useSurfaceReach } from './lib/landingSurface'
 import { queryKeys, useBatchStatus, useMe, useReactorCycles, useWorkspaces } from './lib/queries'
 import { getServerUrl } from './lib/serverUrl'
 import { useAuthGate } from './lib/useAuthGate'
+import { useAuthToken } from './lib/useAuthToken'
 import { GraphNavigationContext } from './lib/useGraphNavigation'
 import { COMPACT_QUERY, NARROW_QUERY, useMediaQuery } from './lib/useMediaQuery'
 import { useResetOnRemoteChange } from './lib/useRemoteWorkspaces'
@@ -75,24 +76,29 @@ export function App() {
 function SessionGate() {
   const me = useMe()
   const status = me.error instanceof ApiError ? me.error.status : undefined
-  const rejected = status === 401 || status === 403
-  // A token the server no longer accepts is dropped, so the gate goes back to sign-in rather than calling the server unreachable.
+  const token = useAuthToken()
+  // Only a token the server turned away is worth dropping. Without one, a rejection is the server's answer and stands.
+  const tokenRejected = (status === 401 || status === 403) && token !== null
+  // The rejected token is dropped, so a server that needs sign-in sends the gate back to it.
+  // A server that needs none keeps the gate open either way, so it is asked once more without the token.
   const queryClient = useQueryClient()
   useEffect(() => {
-    if (!rejected)
+    if (!tokenRejected)
       return
     clearAuthToken()
-    // A server that needs no sign-in keeps the gate open with or without a token, so ask again without the one it rejected.
     void queryClient.resetQueries({ queryKey: queryKeys.me() })
-  }, [rejected, queryClient])
-  if (me.data)
+  }, [tokenRejected, queryClient])
+  // Once the server has answered, the shell stays up. The shell's own reads of `me` refetch it on mount,
+  // and a refetch of a query with no data clears its error for a moment, which would otherwise unmount the shell,
+  // remount it, and refetch again without end.
+  const answered = me.data !== undefined || (status !== undefined && status < 500 && !tokenRejected)
+  const [shellUp, setShellUp] = useState(false)
+  if (answered && !shellUp)
+    setShellUp(true)
+  if (shellUp && !tokenRejected)
     return <AppInner />
-  if (rejected)
+  if (tokenRejected)
     return <BootScreen />
-  // The server answered, it just has no record for this identity, as a local-trust server can say.
-  // The shell runs without one, as it always has.
-  if (status !== undefined && status < 500)
-    return <AppInner />
   // React Query holds its retries while the window is hidden or unfocused, so a failed first answer can sit unretried.
   // Waiting there would look like a boot that never ends, so a failure that is paused counts as one.
   if (me.isError || (me.failureCount > 0 && me.fetchStatus === 'paused'))
