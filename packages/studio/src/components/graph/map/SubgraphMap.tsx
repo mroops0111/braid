@@ -19,6 +19,8 @@ import { useMapZoom } from './useMapZoom'
 
 /** The smallest a slice is drawn before it scrolls instead, which keeps the 9.5px type label above 8.5px. */
 const MIN_SCALE = 0.9
+/** The most a fit enlarges a slice, as the old canvas capped its fit, so three nodes do not swell to fill a screen. */
+const MAX_FIT_SCALE = 1.25
 /** How far the reader may zoom out and in on a slice. */
 const ZOOM_EXTENT: readonly [number, number] = [0.2, 2.5]
 /** The room a fit leaves round the slice, and clear of the zoom controls at the bottom left. */
@@ -108,7 +110,7 @@ function SubgraphMapInner({ source, emphasizeAdded, changes, palette, framed = f
   }, [])
   const { svgRef, viewportRef, zoomRef, zoomBy } = useMapZoom({ enabled: framed && visible, scaleExtent: ZOOM_EXTENT, onReaderMove: markMoved })
 
-  /** Fits the whole slice into what of the box is not under a panel, never past its natural size. */
+  /** Fits the whole slice into what of the box is not under a panel, up to a quarter past its natural size, so a small change fills its box. */
   const fit = useCallback(() => {
     const svg = svgRef.current
     const behaviour = zoomRef.current
@@ -119,7 +121,7 @@ function SubgraphMapInner({ source, emphasizeAdded, changes, palette, framed = f
       return
     // A panel as wide as the box leaves nothing to fit into, so the slice is fitted to the box behind it.
     const room = width - coveredRight > 160 ? width - coveredRight : width
-    const scaleFor = (left: number): number => Math.max(ZOOM_EXTENT[0], Math.min(1, (room - left - FIT_PAD) / laid.width, (height - FIT_PAD * 2) / laid.height))
+    const scaleFor = (left: number): number => Math.max(ZOOM_EXTENT[0], Math.min(MAX_FIT_SCALE, (room - left - FIT_PAD) / laid.width, (height - FIT_PAD * 2) / laid.height))
     // The zoom controls stand at the bottom left, so the slice keeps clear of them only when it reaches down that far.
     const reachesControls = (k: number): boolean => (height + laid.height * k) / 2 > height - CONTROLS_HEIGHT
     const left = reachesControls(scaleFor(FIT_PAD)) ? CONTROLS_CLEARANCE : FIT_PAD
