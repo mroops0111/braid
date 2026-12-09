@@ -122,11 +122,11 @@ export function MultiSelectDropdown({
                     >
                       <span
                         className={cn(
-                          'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded border',
+                          'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border',
                           checked ? 'border-primary bg-primary text-primary-foreground' : 'border-border',
                         )}
                       >
-                        {checked && <Check className="size-2.5" />}
+                        {checked && <Check className="size-3.5" />}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
@@ -207,7 +207,7 @@ function SelectedChips({
                 aria-label={t('shell.multiSelect.removeLabel', { label: option?.label ?? value })}
                 className="text-muted-foreground hover:text-foreground"
               >
-                <X className="size-3" />
+                <X className="size-3.5" />
               </button>
             </span>
           </li>

@@ -95,6 +95,7 @@ const graph: typeof en = {
     region: '「{region}」區域',
     png: 'PNG 圖片',
     svg: 'SVG 圖片',
+    failed: '圖片匯出失敗。',
   },
 }
 

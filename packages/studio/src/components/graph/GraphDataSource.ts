@@ -199,3 +199,23 @@ function narrowDiff(diff: ProposalDiff, nodeIds: ReadonlySet<string>, edges: rea
     edges: new Map([...diff.edges].filter(([id]) => drawnEdges.has(id))),
   }
 }
+
+/** What a change took out of the graph, drawn back in so a diff can show it struck through. */
+export interface RemovedInChange {
+  readonly removed: { readonly nodes: readonly GraphNode[], readonly edges: readonly GraphEdge[] }
+}
+
+/**
+ * What a diff slice draws: the source's nodes and edges, with what was removed put back in from before the change.
+ * A removed edge is drawn only when both its ends are, so it never points at nothing.
+ */
+export function withRemoved(source: Pick<GraphDataSource, 'nodes' | 'edges'>, changes: RemovedInChange | undefined): { nodes: readonly GraphNode[], edges: readonly GraphEdge[] } {
+  if (!changes)
+    return source
+  const nodeIds = new Set<string>(source.nodes.map(node => node.id))
+  const nodes = [...source.nodes, ...changes.removed.nodes.filter(node => !nodeIds.has(node.id))]
+  const drawn = new Set<string>(nodes.map(node => node.id))
+  const edgeIds = new Set<string>(source.edges.map(edge => edge.id))
+  const edges = [...source.edges, ...changes.removed.edges.filter(edge => !edgeIds.has(edge.id) && drawn.has(edge.fromNodeId) && drawn.has(edge.toNodeId))]
+  return { nodes, edges }
+}

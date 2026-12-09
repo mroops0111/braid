@@ -1,13 +1,12 @@
 import type { EdgeId, GraphEdge, GraphNode, NodeId, NodeTypeId } from '@braidhq/schema'
-import type { ZoomBehavior } from 'd3-zoom'
 import type { ReactNode } from 'react'
 import type { OntologyPalette } from '../ontologyPalette'
 import type { ImageFormat } from './exportImage'
-import type { Placed, WeightedLink } from './layout'
+import type { Bounds, Placed, WeightedLink } from './layout'
 import type { RegionIndex, Stack } from './regions'
 import { localize } from '@braidhq/schema'
 import { select } from 'd3-selection'
-import { zoom, zoomIdentity, zoomTransform } from 'd3-zoom'
+import { zoomIdentity, zoomTransform } from 'd3-zoom'
 import { Download, GitBranch, Maximize, Minus, Plus, Search, Shapes, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,23 +15,28 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useLocale } from '@/lib/i18n'
+import { isTypingTarget } from '@/lib/keyboard'
 import { useOntology } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { unacknowledgedDrifts } from '../drift'
 import { EdgeDetailPanel } from '../EdgeDetailPanel'
 import { useLiveGraphDataSource } from '../GraphDataSource'
 import { formatLocation, NodeDetailPanel } from '../NodeDetailPanel'
-import { detailAsideWidth, OVERLAY_ASIDE_CLASS } from '../styleTokens'
+import { detailAsideWidth, OVERLAY_ASIDE_CLASS, SHEET_CLASS } from '../styleTokens'
 import { useNodeNeighbors } from '../useNodeNeighbors'
 import { PaletteProvider, usePalette } from '../usePalette'
 import { exportMapImage, imageStamp } from './exportImage'
-import { backboneLinks, cardTitle, layoutOverview, layoutRegion, weightTiers, wrapText } from './layout'
-import { alongRoute, BADGE_GAP, badgeSize, curve, DriftBadge, driftBadgeWidth, MapNode, NODE_H, NODE_W } from './MapNode'
+import { backboneLinks, boundsOf, cardTitle, layoutOverview, layoutRegion, placeEdgeLabels, weightTiers, wrapText } from './layout'
+import { BADGE_GAP, badgeSize, curve, DriftBadge, driftBadgeWidth, MapNode, NODE_H, NODE_W } from './MapNode'
 import { measureText, SANS, useFontsReady } from './measure'
 import { ancestorsOf, foldRegion, indexRegions, readHierarchy, regionLinks } from './regions'
+import { useMapZoom } from './useMapZoom'
 
 /** Most nodes and stacks a region draws before its fold climbs a level. */
 const BUDGET = 32
+const MAP_ZOOM_EXTENT = [0.15, 2.5] as const
+/** The font an edge's label is set in, as `.map-edge-label` sets it. */
+const EDGE_LABEL_FONT = `600 11px ${SANS}`
 /** Fitting never shrinks text below this, a region wider than the pane scrolls instead. */
 const MIN_FIT_ZOOM = 0.85
 /**
@@ -325,12 +329,18 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
       const to = endpoint(edge.toNodeId)
       if (!from || !to || from === to)
         continue
+      const direct = from === edge.fromNodeId && to === edge.toNodeId
+      // Every real edge is drawn, so two relationships between one pair stay two lines the reader can pick.
+      // Only the lines folding stands in for are merged, one per pair.
+      if (direct) {
+        routed.push({ id: edge.id, edge, from, to, label: palette.edgeLabel(edge.type) })
+        continue
+      }
       const key = `${from}\u0000${to}`
       if (seen.has(key))
         continue
       seen.add(key)
-      const direct = from === edge.fromNodeId && to === edge.toNodeId
-      routed.push(direct ? { id: edge.id, edge, from, to, label: palette.edgeLabel(edge.type) } : { id: `folded:${key}`, from, to, label: '' })
+      routed.push({ id: `folded:${key}`, from, to, label: '' })
     }
     for (const stack of folded.stacks) {
       const key = `${stack.parent}\u0000${stack.id}`
@@ -364,27 +374,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
   const isEmpty = !source.isLoading && nodes.length === 0
   const hasNoRegions = !source.isLoading && Boolean(ontology) && index.regions.length === 0
   const drawsMap = !isEmpty && !hasNoRegions
-  const svgRef = useRef<SVGSVGElement>(null)
-  const viewportRef = useRef<SVGGElement>(null)
-  const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null)
-
-  // A layout effect, so the behaviour exists before the first fit below runs in the same commit.
-  // Otherwise a map that mounts with its data already cached is never fitted.
-  useLayoutEffect(() => {
-    const svg = svgRef.current
-    if (!svg)
-      return
-    const behaviour = zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.15, 2.5])
-      .on('zoom', (event: { transform: { toString: () => string } }) => {
-        viewportRef.current?.setAttribute('transform', event.transform.toString())
-      })
-    zoomRef.current = behaviour
-    select(svg).call(behaviour).on('dblclick.zoom', null)
-    return () => {
-      select(svg).on('.zoom', null)
-    }
-  }, [drawsMap])
+  const { svgRef, viewportRef, zoomRef, zoomBy } = useMapZoom({ enabled: drawsMap, scaleExtent: MAP_ZOOM_EXTENT })
 
   /**
    * Frames the open region in the room the drawer leaves, at one zoom for the whole region so text never drops below MIN_FIT_ZOOM.
@@ -611,7 +601,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // An open popover closes on its own Esc first, so the map keeps its drawers until the next press.
-      if (event.key !== 'Escape' || event.defaultPrevented || legendOpen || exportOpen || isTyping(event.target))
+      if (event.key !== 'Escape' || event.defaultPrevented || legendOpen || exportOpen || isTypingTarget(event.target))
         return
       if (selectedNodeId)
         onSelectNode(null)
@@ -627,6 +617,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
   }, [selectedNodeId, selectedEdgeId, driftOpen, legendOpen, exportOpen, region, onSelectNode, onSelectEdge, openOverview])
 
   const [exporting, setExporting] = useState(false)
+  const [exportFailed, setExportFailed] = useState(false)
   const exportImage = useCallback(async (format: ImageFormat) => {
     const svg = svgRef.current
     const viewport = viewportRef.current
@@ -634,8 +625,14 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
       return
     setExportOpen(false)
     setExporting(true)
+    setExportFailed(false)
     try {
       await exportMapImage({ svg, viewport, format, fileName: `${workspaceId}-${imageStamp()}.${format}` })
+    }
+    // A failed export says so beside the button that started it, rather than leaving the reader waiting on a file.
+    catch (error) {
+      console.error('Map export failed', error)
+      setExportFailed(true)
     }
     finally {
       setExporting(false)
@@ -883,8 +880,8 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
             </Tooltip>
           )}
           {[
-            { label: t('graph.map.zoomIn'), icon: Plus, run: () => svgRef.current && zoomRef.current && select(svgRef.current).call(zoomRef.current.scaleBy, 1.25) },
-            { label: t('graph.map.zoomOut'), icon: Minus, run: () => svgRef.current && zoomRef.current && select(svgRef.current).call(zoomRef.current.scaleBy, 0.8) },
+            { label: t('graph.map.zoomIn'), icon: Plus, run: () => zoomBy(1.25) },
+            { label: t('graph.map.zoomOut'), icon: Minus, run: () => zoomBy(0.8) },
             { label: t('graph.map.fit'), icon: Maximize, run: fit },
           ].map(control => (
             <button key={control.label} type="button" title={control.label} aria-label={control.label} onClick={() => control.run()} className="grid size-9 place-items-center border-b border-border text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -926,9 +923,17 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
             </PopoverContent>
           </Popover>
         </div>
+        {exportFailed && (
+          <p role="alert" className="absolute bottom-3.5 left-16 flex max-w-64 items-center gap-2 rounded-md border border-danger-border bg-danger-muted px-2.5 py-1.5 text-xs text-danger-ink">
+            {t('graph.export.failed')}
+            <button type="button" onClick={() => setExportFailed(false)} aria-label={t('common.close')} className="rounded-sm p-0.5 hover:bg-danger/10">
+              <X className="size-3.5" />
+            </button>
+          </p>
+        )}
 
         {drawerOpen && (
-          <aside ref={drawerRef} className={cn(OVERLAY_ASIDE_CLASS, 'flex flex-col border-l-[3px] border-rule bg-card shadow-[-6px_0_20px_rgb(20_24_31/0.08)]')}>
+          <aside ref={drawerRef} className={cn(OVERLAY_ASIDE_CLASS, SHEET_CLASS, 'shadow-sheet')}>
             {selectedNode
               ? (
                   <NodeDetailPanel
@@ -1235,46 +1240,12 @@ function RegionLayer({ view, byId, selectedNodeId, selectedEdgeId, spotlight, pa
       </g>
       {/* Labels sit above the nodes, so a label near its target is never drawn under the card. */}
       <g>
-        {focused && placeEdgeLabels(view.edges.filter(edge => edge === pickedEdge || edge.from === selectedNodeId || edge.to === selectedNodeId), laid).map(label => (
+        {focused && placeEdgeLabels(view.edges.filter(edge => edge === pickedEdge || edge.from === selectedNodeId || edge.to === selectedNodeId), laid, { w: NODE_W, h: NODE_H }, label => measureText(label, EDGE_LABEL_FONT)).map(label => (
           <text key={label.id} className="map-edge-label" x={label.x} y={label.y} textAnchor="middle" dominantBaseline="central">{label.text}</text>
         ))}
       </g>
     </>
   )
-}
-
-const EDGE_LABEL_FONT = `600 11px ${SANS}`
-const EDGE_LABEL_H = 14
-/** Where along its route a label may sit, nearest the middle first. */
-const LABEL_FRACTIONS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]
-
-/**
- * Each edge's label at a point on its own route, clear of every node plate and every label already placed.
- * Edges that fan out of one node share their first stretch, so their midpoints crowd together;
- * a label tries points further along its route, and is left off when none is clear,
- * since the drawer lists every relation by name anyway.
- */
-function placeEdgeLabels(edges: readonly RegionEdge[], laid: ReturnType<typeof layoutRegion>): Array<{ id: string, text: string, x: number, y: number }> {
-  interface Box { l: number, r: number, t: number, b: number }
-  const overlaps = (a: Box, b: Box): boolean => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
-  const taken: Box[] = [...laid.positions.values()].map(at => ({ l: at.x - NODE_W / 2, r: at.x + NODE_W / 2, t: at.y - NODE_H / 2, b: at.y + NODE_H / 2 }))
-  const placed: Array<{ id: string, text: string, x: number, y: number }> = []
-  for (const edge of edges) {
-    const points = laid.routes.get(edge.id)
-    if (!points || !edge.label)
-      continue
-    const half = measureText(edge.label, EDGE_LABEL_FONT) / 2 + 3
-    for (const fraction of LABEL_FRACTIONS) {
-      const at = alongRoute(points, fraction)
-      const box = { l: at.x - half, r: at.x + half, t: at.y - EDGE_LABEL_H / 2, b: at.y + EDGE_LABEL_H / 2 }
-      if (taken.some(other => overlaps(box, other)))
-        continue
-      taken.push(box)
-      placed.push({ id: edge.id, text: edge.label, x: at.x, y: at.y })
-      break
-    }
-  }
-  return placed
 }
 
 function DriftList({ index, region, byId, regionName, onOpenRegion, onSelect, onClose }: {
@@ -1340,29 +1311,6 @@ function DriftList({ index, region, byId, regionName, onOpenRegion, onSelect, on
   )
 }
 
-interface Bounds {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
-function boundsOf(boxes: ReadonlyArray<{ x: number, y: number, w: number, h: number }>, pad: number): Bounds {
-  if (boxes.length === 0)
-    return { x: 0, y: 0, w: 1, h: 1 }
-  const x = Math.min(...boxes.map(box => box.x - box.w / 2)) - pad
-  const y = Math.min(...boxes.map(box => box.y - box.h / 2)) - pad
-  const right = Math.max(...boxes.map(box => box.x + box.w / 2)) + pad
-  const bottom = Math.max(...boxes.map(box => box.y + box.h / 2)) + pad
-  return { x, y, w: right - x, h: bottom - y }
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
-}
-
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement))
-    return false
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }

@@ -160,8 +160,8 @@ export function useGraphSurfaceState(initialView: GraphView = 'map') {
 }
 
 /**
- * The canonical view switch.
- * Focus went with the Canvas: selecting a node on the map already quiets everything outside its neighbourhood.
+ * The canonical view switch, with Focus beside it in both views:
+ * a node focused on the map opens the table narrowed to its neighbourhood.
  */
 export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChange, hasSelection }: {
   view: GraphView

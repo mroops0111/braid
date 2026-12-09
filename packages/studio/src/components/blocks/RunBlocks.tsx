@@ -63,7 +63,7 @@ export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = fal
           <section className="flex flex-col gap-3 border-b border-border px-4 py-4">
             {!hideHeading && (
               <h2 className="text-xs font-medium text-muted-foreground">
-                {heading ?? t('inbox.reasoning')}
+                {heading ?? t('inbox.basis')}
               </h2>
             )}
             {note && <p className="text-xs text-muted-foreground">{note}</p>}
@@ -72,11 +72,11 @@ export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = fal
               <div key={id}>{renderBlock(block)}</div>
             ))}
             {blocks.length === 0 && !running && events.length === 0 && (
-              <p className="text-xs text-muted-foreground">{t('inbox.reasoningLoading')}</p>
+              <p className="text-xs text-muted-foreground">{t('inbox.basisLoading')}</p>
             )}
             {/* A step such as extraction leaves no blocks. Basis shows blocks only, never the agent's prose, so it says where the record is instead. */}
             {blocks.length === 0 && !running && events.length > 0 && (
-              <p className="text-xs text-muted-foreground">{t('inbox.reasoningNoBlocks')}</p>
+              <p className="text-xs text-muted-foreground">{t('inbox.basisNoBlocks')}</p>
             )}
           </section>
         </EvidenceDetailContext>

@@ -94,6 +94,7 @@ export const graph = {
     region: 'The {region} area',
     png: 'PNG Image',
     svg: 'SVG Image',
+    failed: 'The image could not be exported.',
   },
 }
 

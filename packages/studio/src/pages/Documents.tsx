@@ -359,7 +359,7 @@ function DocumentReader({ workspaceId, view, siblings, forms, subject, locale, b
               <article className="mx-auto flex w-full max-w-[44rem] flex-col gap-5 px-6 py-6">
                 <header className="flex flex-col items-start gap-1.5 border-b border-rule pb-4">
                   {subject.type !== undefined && <NodeTypeBadge type={subject.type} />}
-                  <h1 className="text-lg font-semibold leading-snug text-foreground">{subject.name}</h1>
+                  <h1 className="text-base font-semibold leading-snug text-foreground">{subject.name}</h1>
                   <button
                     type="button"
                     className="font-mono text-2xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"

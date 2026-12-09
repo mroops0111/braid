@@ -18,17 +18,15 @@ import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 import { WorkspaceSwatch, WorkspaceSwatchWithPending } from './WorkspaceSwatch'
 
-// Server-stripe palette mirrors the workspace swatch palette, but with a stronger left-edge bar tone,
-// so it reads as identity even at 2-3px.
+// A named remote's stripe takes one of the `--remote-*` identity hues, strong enough to read at 2-3px.
 // Local always uses the muted token, so the embedded sidecar never competes with named remotes for attention.
-// Identity hues skip yellow, which the signal colour owns.
 const REMOTE_STRIPE_PALETTE = [
-  'bg-sky-500',
-  'bg-emerald-500',
-  'bg-teal-500',
-  'bg-rose-500',
-  'bg-violet-500',
-  'bg-fuchsia-500',
+  'bg-remote-1',
+  'bg-remote-2',
+  'bg-remote-3',
+  'bg-remote-4',
+  'bg-remote-5',
+  'bg-remote-6',
 ] as const
 
 function remoteStripeClass(remote: RemoteSummary): string {
@@ -771,7 +769,7 @@ function HereRow({ collapsed, icon: Icon, label, active, count = 0, running = fa
                 <Icon className="size-4" />
               </div>
               {running
-                ? <Loader2 className="absolute -right-1 -top-1 size-2.5 animate-spin text-info" />
+                ? <Loader2 className="absolute -right-1.5 -top-1.5 size-3.5 animate-spin text-info" />
                 : count > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-sidebar-accent-foreground ring-2 ring-sidebar" />
                 )}

@@ -12,12 +12,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HintText } from '@/components/blocks/HintText'
 import { EdgeDetailPanel } from '@/components/graph/EdgeDetailPanel'
-import { narrowToChangesWithRemoved, useProposalGraphDataSource } from '@/components/graph/GraphDataSource'
+import { narrowToChangesWithRemoved, useProposalGraphDataSource, withRemoved } from '@/components/graph/GraphDataSource'
 import { FocusToggle } from '@/components/graph/GraphToolbar'
-import { SubgraphMap, withRemoved } from '@/components/graph/map/SubgraphMap'
+import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
+import { useRegionIndex } from '@/components/graph/map/useRegionIndex'
 import { computeNeighborhood } from '@/components/graph/neighborhood'
 import { NodeDetailPanel } from '@/components/graph/NodeDetailPanel'
-import { NODE_DETAIL_ASIDE_WIDTH, OVERLAY_ASIDE_CLASS } from '@/components/graph/styleTokens'
+import { NODE_DETAIL_ASIDE_WIDTH, OVERLAY_ASIDE_CLASS, SHEET_CLASS } from '@/components/graph/styleTokens'
 import { useFocusedSelection } from '@/components/graph/useFocusedSelection'
 import { useNodeNeighbors } from '@/components/graph/useNodeNeighbors'
 import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
@@ -28,12 +29,13 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
+import { firstSentence } from '@/lib/prose'
 import { queryKeys, useModelSnapshot, useProposalValidation } from '@/lib/queries'
 import { useControllableState } from '@/lib/useControllableState'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
-import { NO_PLACEMENT, placeProposal, useRegionIndex } from './placement'
+import { NO_PLACEMENT, placeProposal } from './placement'
 import { describeProposalChange } from './proposalChange'
 import { isDriftIssue, IssueList, IssueMarks, ProposalChangeList } from './ProposalChangeList'
 
@@ -173,14 +175,6 @@ export function ProposalDetail({
       </div>
     </PaletteProvider>
   )
-}
-
-export function firstSentence(text: string): string {
-  // Cut at the first sentence end.
-  // Keeps the header compact when an LLM writes a multi-sentence rationale.
-  // A full-width stop ends a Chinese sentence with no space after it.
-  const match = text.trim().match(/^.+?(?:[.!?](?:\s|$)|[。！？])/s)
-  return (match ? match[0] : text.trim()).trim()
 }
 
 type Translate = TFunction
@@ -643,7 +637,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
     </PaletteProvider>
   )
   const drawer = drawerOpen && (
-    <aside className={cn(OVERLAY_ASIDE_CLASS, 'flex flex-col border-l-[3px] border-rule bg-card shadow-[-6px_0_20px_rgb(20_24_31/0.08)]')}>
+    <aside className={cn(OVERLAY_ASIDE_CLASS, SHEET_CLASS, 'shadow-sheet')}>
       {detail}
     </aside>
   )

@@ -79,6 +79,8 @@ export function useRememberedScroll(key: string | null): (element: HTMLElement |
     element.addEventListener('wheel', onReaderInput, { passive: true })
     element.addEventListener('touchstart', onReaderInput, { passive: true })
     element.addEventListener('keydown', onReaderInput)
+    // Dragging the scrollbar sends neither wheel nor touch, only a pointer press on the column.
+    element.addEventListener('pointerdown', onReaderInput, { passive: true })
     tryRestore()
 
     return () => {
@@ -88,6 +90,7 @@ export function useRememberedScroll(key: string | null): (element: HTMLElement |
       element.removeEventListener('wheel', onReaderInput)
       element.removeEventListener('touchstart', onReaderInput)
       element.removeEventListener('keydown', onReaderInput)
+      element.removeEventListener('pointerdown', onReaderInput)
     }
   }, [key])
 }

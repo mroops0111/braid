@@ -44,7 +44,7 @@ interface ListRowProps {
  * In the sidebar the active row is a reversed plate, like a station sign.
  * In content lists it is a plate boxed in ink, the "you are here" of a list, with no stripe down one side.
  * Used by every selectable list in Studio,
- * so the visual language stays consistent, across hover transition, active bg, and bar position.
+ * so the visual language stays consistent, across hover transition and the active plate.
  */
 export function ListRow({ active, onClick, variant = 'content', className, title, tooltip, stripeClassName, stripeDim, trailing, trailingPlacement = 'end', children }: ListRowProps) {
   const foot = trailingPlacement === 'foot'

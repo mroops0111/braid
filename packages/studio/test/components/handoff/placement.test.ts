@@ -1,24 +1,29 @@
-import type { Clarification, EdgeId, GraphEdge, GraphNode, GraphOperation, ModelSnapshot, NodeId, NodeTypeDescriptor } from '@braidhq/schema'
+import type { Clarification, EdgeTypeId, GraphEdge, GraphNode, GraphOperation, ModelSnapshot, NodeId, NodeTypeDescriptor, NodeTypeId, WorkspaceId } from '@braidhq/schema'
+import { makeClarification, makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { indexRegions, readHierarchy } from '../../../src/components/graph/map/regions'
 import { placeClarification, placeProposal } from '../../../src/components/handoff/placement'
 
 function node(id: string, type: string, name = id): GraphNode {
-  return { id: id as NodeId, type, name, status: 'draft', metadata: { sourceReferences: [] } } as unknown as GraphNode
+  return makeNode(id, { type: type as NodeTypeId, name })
 }
 
 function edge(id: string, type: string, from: string, to: string): GraphEdge {
-  return { id: id as EdgeId, type, fromNodeId: from as NodeId, toNodeId: to as NodeId, metadata: { sourceReferences: [] } } as unknown as GraphEdge
+  return makeEdge(id, from, to, { type: type as EdgeTypeId })
+}
+
+function nodeType(id: string, renderHint: NodeTypeDescriptor['renderHint']): NodeTypeDescriptor {
+  return { id: id as NodeTypeId, label: { en: id }, renderHint }
 }
 
 // A region holds an aggregate, which holds a command.
 // A rule hangs under a command, but is often drawn off an aggregate.
 const hierarchy = readHierarchy([
-  { id: 'context', renderHint: { container: true } },
-  { id: 'aggregate', renderHint: { expandedUnder: 'context' } },
-  { id: 'command', renderHint: { expandedUnder: 'aggregate' } },
-  { id: 'rule', renderHint: { expandedUnder: 'command' } },
-] as unknown as NodeTypeDescriptor[])
+  nodeType('context', { container: true }),
+  nodeType('aggregate', { expandedUnder: 'context' as NodeTypeId }),
+  nodeType('command', { expandedUnder: 'aggregate' as NodeTypeId }),
+  nodeType('rule', { expandedUnder: 'command' as NodeTypeId }),
+])
 
 const current: ModelSnapshot = {
   nodes: [node('ctx', 'context', 'Identity'), node('agg', 'aggregate', 'Mobile ID'), node('ctx2', 'context', 'Billing'), node('agg2', 'aggregate', 'Invoice')],
@@ -60,7 +65,7 @@ describe('placeProposal', () => {
 
 describe('placeClarification', () => {
   it('reads the region from the node the question was filed against', () => {
-    const ticket = { relatedNode: 'agg2', candidates: [] } as unknown as Clarification
+    const ticket: Clarification = { ...makeClarification('w-1' as WorkspaceId).toData(), relatedNode: 'agg2' as NodeId }
     const placement = placeClarification(current, index, ticket)
     expect(placement.regions.map(region => region.name)).toEqual(['Billing'])
     expect(placement.leadType).toBe('aggregate')

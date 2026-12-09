@@ -1,7 +1,6 @@
 import type { CoverageBoard, CoverageCard, CoverageStage, GraphNode, Locale, NodeId, ProposalId } from '@braidhq/schema'
 import type { ReactNode } from 'react'
 import type { PipelineState } from './build/board'
-import type { RegionIndex } from '@/components/graph/map/regions'
 import { localize } from '@braidhq/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, ChevronRight, ClipboardCheck, ExternalLink, FileText, Layers, MessageCircleQuestion, Network, Play } from 'lucide-react'
@@ -14,7 +13,9 @@ import { DetailFact, DetailPanel, SectionTitle } from '@/components/DetailPanel'
 import { EmptyState } from '@/components/EmptyState'
 import { unacknowledgedDrifts } from '@/components/graph/drift'
 import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
+import { type RegionView, useRegionIndex } from '@/components/graph/map/useRegionIndex'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
+import { SHEET_CLASS } from '@/components/graph/styleTokens'
 import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
 import { ListRow } from '@/components/ListRow'
 import { RunTranscript } from '@/components/RunTranscript'
@@ -27,33 +28,25 @@ import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { summariseActivity } from '@/lib/blocks/runActivity'
 import { useLocaleFormat } from '@/lib/i18n/datetime'
-import { useBatchStatus, useCoverage, useModelSnapshot, useOntology, useSkills } from '@/lib/queries'
+import { firstSentence } from '@/lib/prose'
+import { useBatchStatus, useCoverage, useSkills } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useGraphNavigation } from '@/lib/useGraphNavigation'
 import { useRun } from '@/lib/useRun'
 import { useTabNavigation } from '@/lib/useTabNavigation'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
-import { firstSentence, homeRegion, PIPELINE_GROUPS, pipelineState, regionsOf, runAllScope } from './build/board'
+import { homeRegion, PIPELINE_GROUPS, pipelineState, regionsOf, runAllScope } from './build/board'
 
 /** Where running the per-unit step is the answer, so the group offers it. */
 const ACTIONABLE: ReadonlySet<PipelineState> = new Set<PipelineState>(['uncovered', 'sourceChanged', 'failed'])
 
 /** The model as regions, read the way the map reads it, so a region named here is the one the map opens. */
-interface Regions {
-  readonly index: RegionIndex
-  readonly byId: ReadonlyMap<NodeId, GraphNode>
-}
+/** What the board reads of the workspace's regions: their index, and the nodes by id. */
+type Regions = Pick<RegionView, 'index' | 'byId'>
 
-function useRegions(workspaceId: string): Regions {
-  const { data: snapshot } = useModelSnapshot(workspaceId)
-  const { data: ontology } = useOntology(workspaceId)
-  return useMemo(() => {
-    const nodes = snapshot?.nodes ?? []
-    const index = indexRegions(nodes, snapshot?.edges ?? [], readHierarchy(ontology?.nodeTypes ?? []))
-    return { index, byId: new Map(nodes.map(node => [node.id, node])) }
-  }, [snapshot, ontology])
-}
+/** Before the graph and ontology arrive, no regions, so the board still lists by state. */
+const NO_REGIONS: Regions = { index: indexRegions([], [], readHierarchy([])), byId: new Map<NodeId, GraphNode>() }
 
 type Grouping = 'state' | 'region'
 
@@ -93,7 +86,7 @@ export function BuildPage({ workspaceId }: { workspaceId: string }) {
   const navigation = useTabNavigation()
   const graph = useGraphNavigation()
   const palette = usePalette(workspaceId)
-  const regions = useRegions(workspaceId)
+  const regions = useRegionIndex(workspaceId) ?? NO_REGIONS
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [grouping, setGrouping] = useState<Grouping>('state')
 
@@ -805,7 +798,7 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
   const { formatRelativeTime } = useLocaleFormat()
   const navigation = useTabNavigation()
   const graph = useGraphNavigation()
-  const [view, setView] = useState<'facts' | 'reasoning' | typeof TRANSCRIPT_VIEW>('facts')
+  const [view, setView] = useState<'overview' | 'basis' | typeof TRANSCRIPT_VIEW>('overview')
   const run = useRun(workspaceId, card.lastRun?.runId ?? null)
   const events = run?.events ?? []
   // Worth a line only where the ontology has more than one per-document step.
@@ -833,7 +826,7 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
     // Beside the board from lg.
     // Between md and lg it lays over the board from the right, so opening it never squeezes the rows,
     // and below md it takes the full width, with its close control as the way back.
-    <aside className="z-20 flex w-96 shrink-0 flex-col border-l-[3px] border-rule bg-card max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:shadow-xl max-md:w-full max-md:border-l-0">
+    <aside className={cn(SHEET_CLASS, 'z-20 w-96 shrink-0 max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:shadow-sheet max-md:w-full')}>
       <DetailPanel
         title={card.name}
         onClose={onClose}
@@ -858,8 +851,8 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
         views={(
           <Tabs value={view} onValueChange={next => setView(next as typeof view)}>
             <TabsList variant="line">
-              <TabsTrigger value="facts">{t('build.view.facts')}</TabsTrigger>
-              <TabsTrigger value="reasoning">{t('build.view.reasoning')}</TabsTrigger>
+              <TabsTrigger value="overview">{t('build.view.overview')}</TabsTrigger>
+              <TabsTrigger value="basis">{t('build.view.basis')}</TabsTrigger>
               <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
                 {t('ask.view.transcript')}
                 {events.length > 0 && <span className="text-muted-foreground">{events.length}</span>}
@@ -872,7 +865,7 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
           ? (
               <RunTranscript workspaceId={workspaceId} runId={card.lastRun?.runId} />
             )
-          : view === 'reasoning'
+          : view === 'basis'
             ? (
                 <RunBlocks
                   workspaceId={workspaceId}

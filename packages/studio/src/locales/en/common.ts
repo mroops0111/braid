@@ -1,6 +1,5 @@
 export const common = {
   // What sits between two sentences run together. English needs a space; Chinese ends a sentence with its own full stop.
-  sentenceSeparator: ' ',
   // Actions. Verbs that appear on buttons across the whole app.
   add: 'Add',
   save: 'Save',
@@ -56,7 +55,6 @@ export const common = {
   type: 'Type',
   actions: 'Actions',
   none: 'None',
-  all: 'All',
   unknown: 'Unknown',
 }
 

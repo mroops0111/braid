@@ -447,24 +447,6 @@ importers:
       '@ag-ui/core':
         specifier: 1.0.3
         version: 1.0.3(zod@4.6.7)
-      '@fontsource-variable/overpass':
-        specifier: ^5.3.1
-        version: 5.3.1
-      '@fontsource-variable/overpass-mono':
-        specifier: ^5.3.1
-        version: 5.3.1
-      d3-force:
-        specifier: ^3.0.0
-        version: 3.0.0
-      d3-quadtree:
-        specifier: ^3.0.1
-        version: 3.0.1
-      d3-selection:
-        specifier: ^3.0.0
-        version: 3.0.0
-      d3-zoom:
-        specifier: ^3.0.0
-        version: 3.0.0
     devDependencies:
       '@braidhq/schema':
         specifier: workspace:*
@@ -476,6 +458,12 @@ importers:
         specifier: ^3.1.1
         version: 3.1.1
       '@fontsource-variable/noto-sans-tc':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/overpass':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/overpass-mono':
         specifier: ^5.3.1
         version: 5.3.1
       '@radix-ui/react-dialog':
@@ -532,6 +520,18 @@ importers:
       cmdk:
         specifier: ^1.1.1
         version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      d3-force:
+        specifier: ^3.0.0
+        version: 3.0.0
+      d3-quadtree:
+        specifier: ^3.0.1
+        version: 3.0.1
+      d3-selection:
+        specifier: ^3.0.0
+        version: 3.0.0
+      d3-zoom:
+        specifier: ^3.0.0
+        version: 3.0.0
       i18next:
         specifier: ^26.5.6
         version: 26.5.6(typescript@6.0.3)

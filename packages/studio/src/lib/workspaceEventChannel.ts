@@ -6,7 +6,8 @@ export type WorkspaceEventListener = (event: MessageEvent) => void
 export type WorkspaceEventHandlers = Readonly<Record<string, WorkspaceEventListener>>
 
 interface Channel {
-  readonly source: EventSource
+  /** Replaced when the browser has closed it for good, as it does after a response other than 200. */
+  source: EventSource
   readonly listeners: Map<string, Set<WorkspaceEventListener>>
 }
 
@@ -29,6 +30,12 @@ const channels = new Map<string, Channel>()
 export function subscribeWorkspaceEvents(workspaceId: string, handlers: WorkspaceEventHandlers): () => void {
   const url = workspaceEventsUrl(workspaceId)
   const channel = channels.get(url) ?? openChannel(url)
+  // A stream the browser gave up on never reconnects, so a later subscriber reopens it rather than joining a dead one.
+  if (channel.source.readyState === EventSource.CLOSED) {
+    channel.source = new EventSource(url)
+    for (const type of channel.listeners.keys())
+      dispatch(channel, type)
+  }
   const added: Array<[string, WorkspaceEventListener]> = []
 
   for (const [type, listener] of Object.entries(handlers)) {
@@ -36,12 +43,7 @@ export function subscribeWorkspaceEvents(workspaceId: string, handlers: Workspac
     if (!set) {
       set = new Set()
       channel.listeners.set(type, set)
-      const listeners = set
-      channel.source.addEventListener(type, (event) => {
-        // Copy first, so a handler that unsubscribes does not change the set mid-loop.
-        for (const each of [...listeners])
-          each(event as MessageEvent)
-      })
+      dispatch(channel, type)
     }
     set.add(listener)
     added.push([type, listener])
@@ -56,6 +58,21 @@ export function subscribeWorkspaceEvents(workspaceId: string, handlers: Workspac
       channels.delete(url)
     }
   }
+}
+
+/** Hands each event of one type to every listener on the channel, one failing listener not stopping the rest. */
+function dispatch(channel: Channel, type: string): void {
+  channel.source.addEventListener(type, (event) => {
+    // Copy first, so a handler that unsubscribes does not change the set mid-loop.
+    for (const each of [...(channel.listeners.get(type) ?? [])]) {
+      try {
+        each(event as MessageEvent)
+      }
+      catch (error) {
+        console.error(`A ${type} listener failed`, error)
+      }
+    }
+  })
 }
 
 function openChannel(url: string): Channel {

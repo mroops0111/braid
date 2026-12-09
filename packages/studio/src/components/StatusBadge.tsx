@@ -68,19 +68,18 @@ export function statusDot(status: string): string {
   return (STATUS_STYLES[status] ?? NEUTRAL).dot
 }
 
-export function StatusBadge({ status, label, className }: { status: string, label?: string, className?: string }) {
+/** `label` is the status in the reader's language. A raw status id is never shown, as DESIGN.md's copy rules say. */
+export function StatusBadge({ status, label, className }: { status: string, label: string, className?: string }) {
   const style = statusTone(status)
   return (
     <span
       className={cn(
         'inline-flex items-center rounded-md border px-1.5 py-0.5 text-2xs font-medium',
-        // A raw status id is set in caps as a code, a translated label is left as written.
-        !label && 'uppercase tracking-wide',
         style,
         className,
       )}
     >
-      {label ?? status}
+      {label}
     </span>
   )
 }

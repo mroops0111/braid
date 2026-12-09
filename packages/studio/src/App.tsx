@@ -23,6 +23,8 @@ import { Sheet, SheetContent, SheetTitle } from './components/ui/sheet'
 import { TooltipProvider } from './components/ui/tooltip'
 import { UserPicker } from './components/UserPicker'
 import { WorkspaceDetailsSheet } from './components/WorkspaceDetailsSheet'
+import { ApiError } from './lib/api'
+import { clearAuthToken } from './lib/authToken'
 import { asNodeId } from './lib/brands'
 import { useLandingSurface, useSurfaceReach } from './lib/landingSurface'
 import { useBatchStatus, useMe, useReactorCycles, useWorkspaces } from './lib/queries'
@@ -71,7 +73,20 @@ export function App() {
  */
 function SessionGate() {
   const me = useMe()
+  const status = me.error instanceof ApiError ? me.error.status : undefined
+  const rejected = status === 401 || status === 403
+  // A token the server no longer accepts is dropped, so the gate goes back to sign-in rather than calling the server unreachable.
+  useEffect(() => {
+    if (rejected)
+      clearAuthToken()
+  }, [rejected])
   if (me.data)
+    return <AppInner />
+  if (rejected)
+    return <BootScreen />
+  // The server answered, it just has no record for this identity, as a local-trust server can say.
+  // The shell runs without one, as it always has.
+  if (status !== undefined && status < 500)
     return <AppInner />
   // React Query holds its retries while the window is hidden or unfocused, so a failed first answer can sit unretried.
   // Waiting there would look like a boot that never ends, so a failure that is paused counts as one.

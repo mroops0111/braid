@@ -35,7 +35,7 @@ export function SourceStatus({ workspaceId, onOpenDetails }: SourceStatusProps) 
         >
           <Bell className="size-4" />
           {/* A count on the bell, the way any notification reads, until every source is back in order. */}
-          <span aria-hidden className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-card">
+          <span aria-hidden className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-2xs font-semibold leading-none text-danger-foreground ring-2 ring-card">
             {count}
           </span>
         </button>

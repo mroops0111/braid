@@ -230,3 +230,84 @@ export function layoutRegion(boxes: readonly Box[], edges: readonly RouteRequest
   const size = graph.graph() as { width?: number, height?: number }
   return { width: size.width ?? 0, height: size.height ?? 0, positions, routes }
 }
+
+/** The point a fraction of the way along a route, measured by length. Halfway lands a label in the gap between two ranks. */
+export function alongRoute(points: readonly Placed[], fraction: number): Placed {
+  const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i]!.x, point.y - points[i]!.y))
+  let remaining = lengths.reduce((sum, length) => sum + length, 0) * fraction
+  for (let i = 0; i < lengths.length; i++) {
+    const length = lengths[i]!
+    if (remaining <= length && length > 0) {
+      const a = points[i]!
+      const b = points[i + 1]!
+      const f = remaining / length
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }
+    }
+    remaining -= length
+  }
+  return points[points.length - 1] ?? { x: 0, y: 0 }
+}
+
+/** How tall an edge label's box is, for keeping labels clear of each other. */
+const EDGE_LABEL_H = 14
+/** Where along its route a label may sit, nearest the middle first. */
+const LABEL_FRACTIONS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]
+
+export interface PlacedLabel {
+  readonly id: string
+  readonly text: string
+  readonly x: number
+  readonly y: number
+}
+
+/**
+ * Each edge's label at a point on its own route, clear of every node plate and every label already placed.
+ * Edges that fan out of one node share their first stretch, so their midpoints crowd together;
+ * a label tries points further along its route, and is left off when none is clear,
+ * since the drawer lists every relation by name anyway.
+ */
+export function placeEdgeLabels(
+  edges: ReadonlyArray<{ readonly id: string, readonly label: string }>,
+  laid: Pick<LaidOutRegion, 'positions' | 'routes'>,
+  plate: { readonly w: number, readonly h: number },
+  measureLabel: (text: string) => number,
+): PlacedLabel[] {
+  interface Rect { l: number, r: number, t: number, b: number }
+  const overlaps = (a: Rect, b: Rect): boolean => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+  const taken: Rect[] = [...laid.positions.values()].map(at => ({ l: at.x - plate.w / 2, r: at.x + plate.w / 2, t: at.y - plate.h / 2, b: at.y + plate.h / 2 }))
+  const placed: PlacedLabel[] = []
+  for (const edge of edges) {
+    const points = laid.routes.get(edge.id)
+    if (!points || !edge.label)
+      continue
+    const half = measureLabel(edge.label) / 2 + 3
+    for (const fraction of LABEL_FRACTIONS) {
+      const at = alongRoute(points, fraction)
+      const box = { l: at.x - half, r: at.x + half, t: at.y - EDGE_LABEL_H / 2, b: at.y + EDGE_LABEL_H / 2 }
+      if (taken.some(other => overlaps(box, other)))
+        continue
+      taken.push(box)
+      placed.push({ id: edge.id, text: edge.label, x: at.x, y: at.y })
+      break
+    }
+  }
+  return placed
+}
+
+export interface Bounds {
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+}
+
+/** The box around boxes given by their centres, grown by `pad`, or a unit box when there are none. */
+export function boundsOf(boxes: ReadonlyArray<{ x: number, y: number, w: number, h: number }>, pad: number): Bounds {
+  if (boxes.length === 0)
+    return { x: 0, y: 0, w: 1, h: 1 }
+  const x = Math.min(...boxes.map(box => box.x - box.w / 2)) - pad
+  const y = Math.min(...boxes.map(box => box.y - box.h / 2)) - pad
+  const right = Math.max(...boxes.map(box => box.x + box.w / 2)) + pad
+  const bottom = Math.max(...boxes.map(box => box.y + box.h / 2)) + pad
+  return { x, y, w: right - x, h: bottom - y }
+}

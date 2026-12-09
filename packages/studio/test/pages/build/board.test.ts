@@ -1,24 +1,19 @@
-import type { CoverageCard, GraphEdge, GraphNode, NodeId } from '@braidhq/schema'
+import type { CoverageCard, DriftIssueId, GraphEdge, GraphNode, NodeId, NodeTypeDescriptor, NodeTypeId, SourceUnitSha } from '@braidhq/schema'
+import { makeCoverageCard, makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
-import { firstSentence, homeRegion, pipelineState, regionsOf, runAllScope } from '@/pages/build/board'
+import { homeRegion, pipelineState, regionsOf, runAllScope } from '@/pages/build/board'
 
 function card(overrides: Partial<CoverageCard>): CoverageCard {
-  return {
-    sourceId: 'docs',
-    path: 'a.md',
-    name: 'A',
-    state: 'covered',
-    proposalIds: [],
-    clarificationIds: [],
-    driftIssueIds: [],
-    nodeIds: [],
-    ...overrides,
-  } as CoverageCard
+  return makeCoverageCard({ state: 'covered', ...overrides })
 }
 
-const node = (id: string, type: string, name = id): GraphNode => ({ id, type, name, metadata: {} }) as unknown as GraphNode
-const edge = (from: string, to: string): GraphEdge => ({ id: `${from}-${to}`, fromNodeId: from, toNodeId: to, type: 'contains' }) as unknown as GraphEdge
+const node = (id: string, type: string, name = id): GraphNode => makeNode(id, { type: type as NodeTypeId, name })
+const edge = (from: string, to: string): GraphEdge => makeEdge(`${from}-${to}`, from, to)
+
+function nodeType(id: string, renderHint?: NodeTypeDescriptor['renderHint']): NodeTypeDescriptor {
+  return { id: id as NodeTypeId, label: { en: id }, ...(renderHint ? { renderHint } : {}) }
+}
 
 const nodes = [
   node('ctx-a', 'context'),
@@ -30,22 +25,22 @@ const nodes = [
 ]
 const edges = [edge('ctx-a', 'agg-1'), edge('ctx-a', 'agg-2'), edge('ctx-b', 'agg-3')]
 const hierarchy = readHierarchy([
-  { id: 'context', renderHint: { container: true } },
-  { id: 'aggregate', renderHint: { expandedUnder: 'context' } },
-  { id: 'actor' },
-] as never)
+  nodeType('context', { container: true }),
+  nodeType('aggregate', { expandedUnder: 'context' as NodeTypeId }),
+  nodeType('actor'),
+])
 const index = indexRegions(nodes, edges, hierarchy)
 const byId = new Map(nodes.map(each => [each.id, each]))
 const ids = (...list: string[]) => list as NodeId[]
 
 describe('pipelineState', () => {
   it('keeps every pipeline state as the server judged it', () => {
-    expect(pipelineState(card({ state: 'failed', driftIssueIds: ['d1'] as never }))).toBe('failed')
+    expect(pipelineState(card({ state: 'failed', driftIssueIds: ['d1' as DriftIssueId] }))).toBe('failed')
   })
 
   it('files a drifted document that the model took in under covered', () => {
     expect(pipelineState(card({ state: 'drifted', nodeIds: ids('agg-1') }))).toBe('covered')
-    expect(pipelineState(card({ state: 'drifted', incorporatedSha: 'abc' as never }))).toBe('covered')
+    expect(pipelineState(card({ state: 'drifted', incorporatedSha: 'abc' as SourceUnitSha }))).toBe('covered')
   })
 
   it('files a drifted document with nothing in the model under uncovered', () => {
@@ -76,22 +71,19 @@ describe('homeRegion', () => {
   })
 })
 
-describe('firstSentence', () => {
-  it('cuts at the first sentence end, in either script', () => {
-    expect(firstSentence('Timed out. Retried twice.')).toBe('Timed out.')
-    expect(firstSentence('逾時。重試兩次。')).toBe('逾時。')
-  })
-
-  it('keeps a line with no sentence end whole, up to its first break', () => {
-    expect(firstSentence('exit 1\nstack trace')).toBe('exit 1')
-  })
-})
-
 describe('runAllScope', () => {
   it('keeps a drifted card out of a run-all even where its pipeline state groups it as unread', () => {
     const drifted = card({ path: 'drifted.md', state: 'drifted' })
     const unread = card({ path: 'unread.md', state: 'uncovered' })
     expect(pipelineState(drifted)).toBe('uncovered')
     expect(runAllScope([drifted, unread]).map(one => one.path)).toEqual(['unread.md'])
+  })
+})
+
+describe('pipelineState from an older server', () => {
+  it('reads a state this Studio does not know, such as conflicted, as drift', () => {
+    const legacy = card({ path: 'legacy.md', state: 'conflicted' as never, nodeIds: [] })
+    expect(pipelineState(legacy)).toBe('uncovered')
+    expect(runAllScope([legacy])).toEqual([])
   })
 })

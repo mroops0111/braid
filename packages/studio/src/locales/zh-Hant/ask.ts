@@ -20,7 +20,6 @@ export const ask = {
     consistent: '{count} 項核對一致',
     sources: '{count} 份來源',
     conflicts: '{count} 處矛盾',
-    skipped: '讀取後未引用 {count} 份',
   },
   inputPlaceholder: '提出問題，或用 @ 指向某個節點…',
   followUpPlaceholder: '接著提問…',

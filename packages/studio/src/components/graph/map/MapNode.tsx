@@ -106,23 +106,6 @@ export function DriftBadge({ right, centerY, count, size }: { right: number, cen
   )
 }
 
-/** The point a fraction of the way along a route, measured by length. Halfway lands a label in the gap between two ranks. */
-export function alongRoute(points: readonly Placed[], fraction: number): Placed {
-  const lengths = points.slice(1).map((point, i) => Math.hypot(point.x - points[i]!.x, point.y - points[i]!.y))
-  let remaining = lengths.reduce((sum, length) => sum + length, 0) * fraction
-  for (let i = 0; i < lengths.length; i++) {
-    const length = lengths[i]!
-    if (remaining <= length && length > 0) {
-      const a = points[i]!
-      const b = points[i + 1]!
-      const f = remaining / length
-      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }
-    }
-    remaining -= length
-  }
-  return points[points.length - 1] ?? { x: 0, y: 0 }
-}
-
 /** A smooth path through dagre's route points, so edges bend rather than kink. */
 export function curve(points: readonly Placed[]): string {
   if (points.length < 3)

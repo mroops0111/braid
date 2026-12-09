@@ -9,10 +9,11 @@ import { useTranslation } from 'react-i18next'
 import { RunBlocks } from '@/components/blocks/RunBlocks'
 import { EmptyState } from '@/components/EmptyState'
 import { cardTitle } from '@/components/graph/map/layout'
+import { useRegionIndex } from '@/components/graph/map/useRegionIndex'
 import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
 import { ClarificationDetail, questionExcerpt } from '@/components/handoff/ClarificationDetail'
-import { NO_PLACEMENT, placeClarification, placeProposal, useRegionIndex } from '@/components/handoff/placement'
-import { firstSentence, type PreviewView, ProposalDetail } from '@/components/handoff/ProposalDetail'
+import { NO_PLACEMENT, placeClarification, placeProposal } from '@/components/handoff/placement'
+import { type PreviewView, ProposalDetail } from '@/components/handoff/ProposalDetail'
 import { ReceiptStrip } from '@/components/handoff/ReceiptStrip'
 import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
 import { ReferenceLabel } from '@/components/references/ReferenceLabel'
@@ -26,6 +27,8 @@ import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { useLocaleFormat } from '@/lib/i18n'
 import { buildItems } from '@/lib/inboxItems'
+import { isTypingTarget } from '@/lib/keyboard'
+import { firstSentence } from '@/lib/prose'
 import { useClarificationByStatus, useCoverage, useMe, useProposalsByStatus, useRuns, useWorkspaceMembers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useRun } from '@/lib/useRun'
@@ -159,7 +162,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   // so Enter presses it, which is what opens it from a list laid over the surface on a narrow window.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target))
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || keyIsTaken(event.target))
         return
       if (event.key !== 'j' && event.key !== 'k')
         return
@@ -282,11 +285,9 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   )
 }
 
-/** Whether a key press is someone typing, which a list shortcut must never take. */
-function isTyping(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement))
-    return false
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.closest('[role="dialog"], [role="menu"]') !== null
+/** Whether a key press belongs to someone typing, or to a dialog or menu that owns the keyboard, which a list shortcut must never take. */
+function keyIsTaken(target: EventTarget | null): boolean {
+  return isTypingTarget(target) || (target instanceof HTMLElement && target.closest('[role="dialog"], [role="menu"]') !== null)
 }
 
 function matchesFilter(item: Item, filter: Exclude<KindFilter, 'all'>): boolean {
@@ -299,9 +300,10 @@ function matchesFilter(item: Item, filter: Exclude<KindFilter, 'all'>): boolean 
  * One waiting item, the thing to decide, with the run that raised it folded underneath.
  *
  * Keyed by the item, so which question is open belongs to the item, rather than to the pane.
- * The decision is the first view, with the run's basis and its full log a tab away, as Ask lays out an answer.
+ * The decision is the first view, with the run's basis and its transcript a tab away, as Ask lays out an answer.
+ * A running item has no decision yet, so it offers the run live and its transcript.
  */
-type DetailView = 'record' | 'reasoning' | typeof TRANSCRIPT_VIEW
+type DetailView = 'record' | 'live' | 'basis' | typeof TRANSCRIPT_VIEW
 
 function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, proposalView, onProposalViewChange }: {
   workspaceId: string
@@ -316,7 +318,8 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
   // Which of a parked run's questions is open.
   // The run is one item, so moving between its questions, must not move the reader off it.
   const [questionId, setQuestionId] = useState<string | null>(null)
-  const [view, setView] = useState<DetailView>('record')
+  // A running item has nothing to decide yet, so it opens on what the run is doing.
+  const [view, setView] = useState<DetailView>(item.kind === 'running' ? 'live' : 'record')
   // A running item and a parked one are keyed by the run itself.
   // Everything else names the run that produced it.
   const runId = item.kind === 'running' || item.kind === 'parked' ? item.id : item.record.skillRunId
@@ -332,24 +335,21 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
     ? item.questions.find(question => question.id === questionId) ?? item.questions[0]!
     : item.kind === 'question' ? item.record : null
 
-  if (item.kind === 'running') {
-    // Nothing to decide yet, so what the run is doing is the view, and its record folds under it.
-    return (
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-        <RunBlocks workspaceId={workspaceId} runId={runId} />
-      </div>
-    )
-  }
-
-  // The same control the Ask surface uses, in the same place: the record, why it was raised, and the run's full log.
+  // The same control the Ask surface uses, in the same place: the record, its basis, and the run's transcript.
   // Tabs rather than folds under the record, because Ask reads its answer the same way, and a fold at the foot of a long record goes unseen.
   const viewToggle = (
     <Tabs value={view} onValueChange={value => setView(value as DetailView)}>
       <TabsList variant="line">
-        <TabsTrigger value="record">
-          {t(item.kind === 'proposal' ? 'inbox.view.change' : 'inbox.view.question')}
-        </TabsTrigger>
-        <TabsTrigger value="reasoning">{t('inbox.view.reasoning')}</TabsTrigger>
+        {item.kind === 'running'
+          ? <TabsTrigger value="live">{t('inbox.view.live')}</TabsTrigger>
+          : (
+              <>
+                <TabsTrigger value="record">
+                  {t(item.kind === 'proposal' ? 'inbox.view.change' : 'inbox.view.question')}
+                </TabsTrigger>
+                <TabsTrigger value="basis">{t('inbox.view.basis')}</TabsTrigger>
+              </>
+            )}
         <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
           {t('ask.view.transcript')}
           {events > 0 && <span className="text-muted-foreground tabular-nums">{events}</span>}
@@ -383,35 +383,35 @@ function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, propo
       <div className="flex min-h-0 flex-1 flex-col">
         {view === TRANSCRIPT_VIEW && runId
           ? <RunTranscript workspaceId={workspaceId} runId={runId} />
-          : view === 'reasoning' && runId
-            ? (
-                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-                  <RunBlocks workspaceId={workspaceId} runId={runId} hideHeading />
-                </div>
-              )
-            : openQuestion
+          : (view === 'basis' || view === 'live') && runId
               ? (
-                  <ClarificationDetail
-                    key={openQuestion.id}
-                    workspaceId={workspaceId}
-                    ticket={openQuestion}
-                    onComplete={item.kind === 'parked' && item.questions.length > 1 ? () => {} : onComplete}
-                    onSettled={onSettled}
-                    onReceipt={onReceipt}
-                  />
+                  <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+                    <RunBlocks workspaceId={workspaceId} runId={runId} hideHeading />
+                  </div>
                 )
-              : item.kind === 'proposal'
+              : openQuestion
                 ? (
-                    <ProposalDetail
+                    <ClarificationDetail
+                      key={openQuestion.id}
                       workspaceId={workspaceId}
-                      proposal={item.record}
-                      onComplete={onComplete}
+                      ticket={openQuestion}
+                      onComplete={item.kind === 'parked' && item.questions.length > 1 ? () => {} : onComplete}
+                      onSettled={onSettled}
                       onReceipt={onReceipt}
-                      previewView={proposalView}
-                      onPreviewViewChange={onProposalViewChange}
                     />
                   )
-                : null}
+                : item.kind === 'proposal'
+                  ? (
+                      <ProposalDetail
+                        workspaceId={workspaceId}
+                        proposal={item.record}
+                        onComplete={onComplete}
+                        onReceipt={onReceipt}
+                        previewView={proposalView}
+                        onPreviewViewChange={onProposalViewChange}
+                      />
+                    )
+                  : null}
       </div>
     </div>
   )

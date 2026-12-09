@@ -1,20 +1,17 @@
-import type { EdgeId, GraphEdge, GraphNode, GraphOperation, ModelSnapshot, NodeId, ValidationIssue } from '@braidhq/schema'
+import type { EdgeTypeId, GraphEdge, GraphNode, GraphOperation, ModelSnapshot, NodeId, SourceId, ValidationIssue } from '@braidhq/schema'
+import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { describeProposalChange } from '../../../src/components/handoff/proposalChange'
 
 function node(id: string, extra: Partial<GraphNode> = {}): GraphNode {
-  return {
-    id: id as NodeId,
-    type: 'aggregate',
-    name: id,
-    status: 'draft',
-    metadata: { sourceReferences: [{ sourceId: 'spec', location: { uri: 'a.md', startLine: 1, endLine: 2 } }] },
+  return makeNode(id, {
+    metadata: { sourceReferences: [{ sourceId: 'spec' as SourceId, location: { uri: 'a.md', startLine: 1, endLine: 2 } }] },
     ...extra,
-  } as GraphNode
+  })
 }
 
 function edge(id: string, from: string, to: string): GraphEdge {
-  return { id: id as EdgeId, type: 'dependsOn', fromNodeId: from as NodeId, toNodeId: to as NodeId, metadata: { sourceReferences: [] } } as unknown as GraphEdge
+  return makeEdge(id, from, to, { type: 'dependsOn' as EdgeTypeId })
 }
 
 const current: ModelSnapshot = {

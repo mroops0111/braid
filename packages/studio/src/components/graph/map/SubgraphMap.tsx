@@ -1,9 +1,8 @@
 import type { ChangeKind, EdgeId, GraphEdge, GraphNode, NodeId } from '@braidhq/schema'
-import type { ZoomBehavior } from 'd3-zoom'
-import type { GraphDataSource } from '../GraphDataSource'
+import type { GraphDataSource, RemovedInChange } from '../GraphDataSource'
 import { NODE_REFERENCE_KIND } from '@braidhq/schema'
 import { select } from 'd3-selection'
-import { zoom, zoomIdentity } from 'd3-zoom'
+import { zoomIdentity } from 'd3-zoom'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,10 +10,12 @@ import { useReferencePeek } from '@/components/references/ReferencePeek'
 import { useGraphNavigation } from '@/lib/useGraphNavigation'
 import { cn } from '@/lib/utils'
 import { unacknowledgedDrifts } from '../drift'
+import { withRemoved } from '../GraphDataSource'
 import { PaletteProvider, usePalette } from '../usePalette'
 import { cardTitle, layoutRegion } from './layout'
 import { curve, MapNode, NODE_H, NODE_W } from './MapNode'
 import { useFontsReady } from './measure'
+import { useMapZoom } from './useMapZoom'
 
 /** The smallest a slice is drawn before it scrolls instead, which keeps the 9.5px type label above 8.5px. */
 const MIN_SCALE = 0.9
@@ -36,7 +37,7 @@ interface SubgraphMapProps {
    * `removed` holds what the change took away, read from the snapshot before it,
    * since the source, being the snapshot after, no longer has it.
    */
-  changes?: { readonly removed: { readonly nodes: readonly GraphNode[], readonly edges: readonly GraphEdge[] } }
+  changes?: RemovedInChange
   /**
    * Fill the parent's box, fitted to it, with pan, zoom and fit controls as the graph map has.
    * Without it the slice is drawn at its natural size in the reading column, as an answer draws it.
@@ -49,21 +50,6 @@ interface SubgraphMapProps {
   selectedEdgeId?: EdgeId | null
   onSelectNode?: (id: NodeId | null) => void
   onSelectEdge?: (id: EdgeId | null) => void
-}
-
-/**
- * What a diff slice draws: the source's nodes and edges, with what was removed put back in from before the change.
- * A removed edge is drawn only when both its ends are, so it never points at nothing.
- */
-export function withRemoved(source: Pick<GraphDataSource, 'nodes' | 'edges'>, changes: SubgraphMapProps['changes']): { nodes: readonly GraphNode[], edges: readonly GraphEdge[] } {
-  if (!changes)
-    return source
-  const nodeIds = new Set<string>(source.nodes.map(node => node.id))
-  const nodes = [...source.nodes, ...changes.removed.nodes.filter(node => !nodeIds.has(node.id))]
-  const drawn = new Set<string>(nodes.map(node => node.id))
-  const edgeIds = new Set<string>(source.edges.map(edge => edge.id))
-  const edges = [...source.edges, ...changes.removed.edges.filter(edge => !edgeIds.has(edge.id) && drawn.has(edge.fromNodeId) && drawn.has(edge.toNodeId))]
-  return { nodes, edges }
 }
 
 /**
@@ -115,29 +101,12 @@ function SubgraphMapInner({ source, emphasizeAdded, changes, palette, framed = f
 
   // ---------- pan and zoom, when framed ----------
   const visible = fontsReady && drawn.nodes.length > 0
-  const svgRef = useRef<SVGSVGElement>(null)
-  const viewportRef = useRef<SVGGElement>(null)
-  const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null)
   // Set once the reader pans or zooms, so a resize no longer takes their place away from them.
   const moved = useRef(false)
-
-  useLayoutEffect(() => {
-    const svg = svgRef.current
-    if (!framed || !visible || !svg)
-      return
-    const behaviour = zoom<SVGSVGElement, unknown>()
-      .scaleExtent(ZOOM_EXTENT)
-      .on('zoom', (event: { transform: { toString: () => string }, sourceEvent: unknown }) => {
-        viewportRef.current?.setAttribute('transform', event.transform.toString())
-        if (event.sourceEvent)
-          moved.current = true
-      })
-    zoomRef.current = behaviour
-    select(svg).call(behaviour).on('dblclick.zoom', null)
-    return () => {
-      select(svg).on('.zoom', null)
-    }
-  }, [framed, visible])
+  const markMoved = useCallback((): void => {
+    moved.current = true
+  }, [])
+  const { svgRef, viewportRef, zoomRef, zoomBy } = useMapZoom({ enabled: framed && visible, scaleExtent: ZOOM_EXTENT, onReaderMove: markMoved })
 
   /** Fits the whole slice into what of the box is not under a panel, never past its natural size. */
   const fit = useCallback(() => {
@@ -323,10 +292,6 @@ function SubgraphMapInner({ source, emphasizeAdded, changes, palette, framed = f
     )
   }
 
-  const zoomBy = (factor: number): void => {
-    if (svgRef.current && zoomRef.current)
-      select(svgRef.current).call(zoomRef.current.scaleBy, factor)
-  }
   return (
     <div className="graph-map flex h-full min-h-0 flex-col">
       {key}

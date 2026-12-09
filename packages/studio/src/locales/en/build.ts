@@ -33,7 +33,7 @@ export const build = {
   liveCounts: '{reads} read · {blocks} rendered',
   lastReading: 'Last Reading',
   lastReadingNote: 'A run read this document, but nothing from it is in the model. Its proposal was rejected or later reverted.',
-  view: { facts: 'Overview', reasoning: 'Basis' },
+  view: { overview: 'Overview', basis: 'Basis' },
   inModel: 'In the Model',
   lastRead: 'Last Read',
   reviewChange: 'Review the change',

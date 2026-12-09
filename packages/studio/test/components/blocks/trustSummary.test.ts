@@ -16,7 +16,7 @@ describe('trustSummary', () => {
       emitted('t1', { call: 'showTrace', searched: [], read: [ref('a.md'), ref('b.md')], cited: [], skipped: [{ ref: ref('b.md'), why: 'off topic' }] }),
       emitted('t2', { call: 'showTrace', searched: [], read: [ref('a.md'), ref('c.md')], cited: [], skipped: [] }),
     ]
-    expect(trustSummary(blocks)).toMatchObject({ traced: true, sources: 3, skipped: 1, checked: 0, conflicts: 0, firstConflictId: null })
+    expect(trustSummary(blocks)).toMatchObject({ traced: true, sources: 3, checked: 0, conflicts: 0, firstConflictId: null })
   })
 
   it('counts findings and points at the first conflict', () => {

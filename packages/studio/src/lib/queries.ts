@@ -1,6 +1,6 @@
 import type { ReactorCycleId } from '@braidhq/schema'
 import { useQuery } from '@tanstack/react-query'
-import { api } from './api'
+import { api, ApiError } from './api'
 
 export const queryKeys = {
   users: () => ['users'] as const,
@@ -46,7 +46,12 @@ export function useUsers() {
 }
 
 export function useMe() {
-  return useQuery({ queryKey: queryKeys.me(), queryFn: () => api.getMe() })
+  return useQuery({
+    queryKey: queryKeys.me(),
+    queryFn: () => api.getMe(),
+    // A server that answered is not asked again: a rejected token or an unknown identity will not change on retry.
+    retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 3,
+  })
 }
 
 export function useAdminInvites(enabled: boolean) {

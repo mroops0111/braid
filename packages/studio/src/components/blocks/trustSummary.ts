@@ -7,7 +7,6 @@ export interface TrustSummary {
   /** Distinct sources the run opened, across every trace in the answer. */
   readonly sources: number
   /** Distinct sources the run opened and then left out. */
-  readonly skipped: number
   /** Findings of any verdict, so a summary can tell "none in conflict" from "nothing checked". */
   readonly checked: number
   readonly conflicts: number
@@ -23,7 +22,6 @@ export interface TrustSummary {
  */
 export function trustSummary(blocks: readonly EmittedBlock[]): TrustSummary {
   const read = new Set<string>()
-  const skipped = new Set<string>()
   let traced = false
   let checked = 0
   let conflicts = 0
@@ -34,8 +32,6 @@ export function trustSummary(blocks: readonly EmittedBlock[]): TrustSummary {
       traced = true
       for (const ref of block.read)
         read.add(JSON.stringify(ref.reference))
-      for (const skip of block.skipped)
-        skipped.add(JSON.stringify(skip.ref.reference))
     }
     else if (block.call === 'showFinding') {
       checked++
@@ -45,5 +41,5 @@ export function trustSummary(blocks: readonly EmittedBlock[]): TrustSummary {
       }
     }
   }
-  return { traced, sources: read.size, skipped: skipped.size, checked, conflicts, firstConflictId }
+  return { traced, sources: read.size, checked, conflicts, firstConflictId }
 }

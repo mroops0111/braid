@@ -34,8 +34,8 @@ Type is plain and functional. Hierarchy comes from size and weight, never from l
 - **Weights**: three only. Regular (400) for body text, medium (500) for labels, buttons, and section titles, semibold (600) for page and pane titles.
 - **Sizes**: four steps cover the app.
   - `text-2xs` for meta only, such as a time, a count, or an id under a title.
-  - `text-xs` is the interface default, for rows, labels, and pane prose.
-  - `text-sm` for reading prose and page titles.
+  - `text-xs` is the interface default, for labels, controls, table rows, and pane prose.
+  - `text-sm` for reading prose, page titles, and a list row's title, which is what a reader scans a queue by.
   - `text-base` for a detail pane's title.
 - **Section titles** are `text-xs font-medium text-muted-foreground`, in sentence case. Interface text is never uppercased or letter-spaced, because both break Chinese into spaced-out characters.
 - **The one exception** is the type label on a map plate and on `NodeTypeBadge`. It is an ontology label set as signage, in small caps.
@@ -51,7 +51,7 @@ Shapes stay plain so the ink rules and the signal colour carry the meaning.
 
 - **Plates**: content groups are `rounded-md border` plates. A plate written for one reader carries an ink rule across its top (`shadow-[inset_0_3px_0_var(--rule)]`). A drift or conflict plate takes the signal ground.
 - **No Side Stripes**: no coloured `border-l` accents on cards, rows, or callouts. A selected list row is a plate boxed in a thin ink rule (`ListRow`), a selected map node gains a heavier ink border and a halo, and the sidebar's current surface is a reversed plate.
-- **Type Marks**: a node type is a short bar in its colour followed by its label in ink (`NodeTypeBadge`), the same as the map legend. A mark on a thing, a badge or a map plate, sets the label in small caps. A control that lists types, the legend or a filter, sets it as the ontology wrote it. An edge type is a mark too, in small caps in a table cell or a drawer's relation row, but a label drawn along an edge on the canvas or map is inline and stays as written.
+- **Type Marks**: a node type is a short bar in its colour followed by its label in ink (`NodeTypeBadge`), the same as the map legend. A mark on a thing, a badge or a map plate, sets the label in small caps. A control that lists types, the legend or a filter, sets it as the ontology wrote it. An edge type is a mark too, in small caps in a table cell or a drawer's relation row, but a label drawn along an edge on the map is inline and stays as written.
 - **Inline Node Tags**: a node named in prose (`ReferenceTag`) is ink text on a 14% tint of its type's colour, the ground its card takes on the map. No strip and no box, so a paragraph dense with names still reads as a paragraph.
 - **Status, Type, and Count**: a state a record is in (pending, applied, failed) is a `StatusBadge`. What kind of thing it is, a node type, is the type bar. A number is plain text. A row never shows the same fact twice.
 - **Drift Mark**: a signal-yellow dot, or a rounded pill with a dot and a count on map plates. Never a warning triangle.

@@ -1,7 +1,6 @@
 import type { common as en } from '../en/common'
 
 const common: typeof en = {
-  sentenceSeparator: '',
   add: '新增',
   save: '儲存',
   cancel: '取消',
@@ -52,7 +51,6 @@ const common: typeof en = {
   type: '類型',
   actions: '操作',
   none: '無',
-  all: '全部',
   unknown: '未知',
 }
 

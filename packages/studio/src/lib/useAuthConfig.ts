@@ -12,6 +12,19 @@ import { api } from './api'
 const AUTH_CONFIG_TIMEOUT_MS = 8_000
 
 /**
+ * Retries before the gate calls the server unreachable, backing off 1, 2, 4 and 8 seconds.
+ * A desktop server is spawned at launch and listens a moment later, so a cold start refuses the first requests.
+ */
+const AUTH_CONFIG_RETRIES = 4
+
+/** A signal that aborts after `ms`, built by hand since `AbortSignal.timeout` needs Safari 16, which an older macOS WebView lacks. */
+function timeoutSignal(ms: number): AbortSignal {
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(), ms)
+  return controller.signal
+}
+
+/**
  * The active server's auth mode.
  *
  * Shared by the gate and the identity picker, on one query key,
@@ -26,8 +39,9 @@ export function useAuthConfig(): AuthConfig | undefined {
 export function useAuthConfigQuery(): UseQueryResult<AuthConfig> {
   return useQuery({
     queryKey: ['auth', 'config'],
-    queryFn: () => api.authConfig(AbortSignal.timeout(AUTH_CONFIG_TIMEOUT_MS)),
+    queryFn: () => api.authConfig(timeoutSignal(AUTH_CONFIG_TIMEOUT_MS)),
     staleTime: 5 * 60 * 1000,
-    retry: 1,
+    retry: AUTH_CONFIG_RETRIES,
+    retryDelay: attempt => 1000 * 2 ** attempt,
   })
 }

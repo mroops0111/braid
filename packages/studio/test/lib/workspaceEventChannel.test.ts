@@ -8,9 +8,11 @@ vi.mock('../../src/lib/api', () => ({
 }))
 
 class FakeEventSource {
+  static readonly CLOSED = 2
   static opened: FakeEventSource[] = []
   readonly listeners = new Map<string, Array<(event: MessageEvent) => void>>()
   closed = false
+  readyState = 1
 
   constructor(readonly url: string) {
     FakeEventSource.opened.push(this)
@@ -22,6 +24,12 @@ class FakeEventSource {
 
   close(): void {
     this.closed = true
+    this.readyState = FakeEventSource.CLOSED
+  }
+
+  /** What the browser does after a response other than 200: closes the stream and never reconnects. */
+  giveUp(): void {
+    this.close()
   }
 
   emit(type: string, data: unknown = {}): void {
@@ -130,5 +138,39 @@ describe('subscribeWorkspaceEvents', () => {
     expect(second).toHaveBeenCalledOnce()
 
     offSecond()
+  })
+
+  it('reopens a stream the browser gave up on, and keeps delivering to its earlier subscribers', () => {
+    const early = vi.fn()
+    const late = vi.fn()
+    const offEarly = subscribeWorkspaceEvents('ws', { 'run.started': early })
+    FakeEventSource.opened[0]!.giveUp()
+
+    const offLate = subscribeWorkspaceEvents('ws', { 'run.started': late })
+    expect(FakeEventSource.opened).toHaveLength(2)
+    FakeEventSource.opened[1]!.emit('run.started')
+    expect(early).toHaveBeenCalledOnce()
+    expect(late).toHaveBeenCalledOnce()
+
+    offEarly()
+    offLate()
+  })
+
+  it('still delivers to the other listeners when one of them throws', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const after = vi.fn()
+    const failing = (): void => {
+      throw new Error('bad payload')
+    }
+    const offFailing = subscribeWorkspaceEvents('ws', { 'embedding.progress': failing })
+    const offAfter = subscribeWorkspaceEvents('ws', { 'embedding.progress': after })
+
+    FakeEventSource.opened[0]!.emit('embedding.progress')
+    expect(after).toHaveBeenCalledOnce()
+    expect(error).toHaveBeenCalledOnce()
+
+    offFailing()
+    offAfter()
+    error.mockRestore()
   })
 })

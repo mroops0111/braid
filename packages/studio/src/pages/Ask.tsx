@@ -44,7 +44,7 @@ import { useConversation, useTurns } from '@/lib/useRun'
 import { useSessionShareState } from '@/lib/useSessionShareState'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
-import { collapseDuplicateTitles, filterAnswers, largestRegions } from './askDerive'
+import { collapseDuplicateTitles, filterAnswers, largestRegions, nodesNamedIn, withoutNode } from './askDerive'
 
 const ASK_CATEGORY = 'ask'
 const PROMPT_ID = 'ask-prompt'
@@ -599,8 +599,8 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
   function startFrom(nodeId: string): void {
     const reference = formatReference({ kind: NODE_REFERENCE_KIND, id: nodeId })
     // A region already in the question is taken back out, so the chip works as a toggle.
-    if (question.includes(reference)) {
-      setQuestion(question.split(reference).join('').replace(/\s{2,}/g, ' ').trimStart())
+    if (nodesNamedIn(question).has(nodeId)) {
+      setQuestion(withoutNode(question, nodeId))
       document.getElementById(PROMPT_ID)?.focus()
       return
     }
@@ -852,6 +852,7 @@ function StartingPoints({ workspaceId, onPick, question }: { workspaceId: string
     () => largestRegions(snapshot?.nodes ?? [], snapshot?.edges ?? [], ontology?.nodeTypes ?? [], STARTING_POINT_LIMIT),
     [snapshot, ontology],
   )
+  const named = useMemo(() => nodesNamedIn(question), [question])
   if (regions.length === 0)
     return <div className="flex-1" />
   return (
@@ -860,7 +861,7 @@ function StartingPoints({ workspaceId, onPick, question }: { workspaceId: string
       <ul className="mt-2.5 flex max-w-2xl flex-wrap gap-2">
         {regions.map((region) => {
           // Already in the question, so it shows as taken, and pressing it again takes the region back out.
-          const picked = question.includes(formatReference({ kind: NODE_REFERENCE_KIND, id: region.id }))
+          const picked = named.has(region.id)
           return (
             <li key={region.id} className="min-w-0">
               <button

@@ -1,9 +1,7 @@
 import type { Clarification, GraphNode, GraphOperation, ModelSnapshot, NodeId, NodeTypeId } from '@braidhq/schema'
 import type { Hierarchy, RegionIndex } from '@/components/graph/map/regions'
 import { previewProposal } from '@braidhq/schema'
-import { useMemo } from 'react'
-import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
-import { useModelSnapshot, useOntology } from '@/lib/queries'
+import { indexRegions } from '@/components/graph/map/regions'
 
 /** A node a change lands in, named from whichever graph holds it. */
 export interface PlacedNode {
@@ -28,22 +26,6 @@ export interface Placement {
 }
 
 export const NO_PLACEMENT: Placement = { regions: [], anchor: null, leadType: null }
-
-/**
- * The graph as it stands, indexed into the regions the ontology's container type draws.
- * Null until both the graph and the ontology have arrived, so nothing is placed against a half-read graph.
- */
-export function useRegionIndex(workspaceId: string): { snapshot: ModelSnapshot, hierarchy: Hierarchy, index: RegionIndex } | null {
-  const snapshot = useModelSnapshot(workspaceId)
-  const ontology = useOntology(workspaceId)
-  return useMemo(() => {
-    if (!snapshot.data || !ontology.data)
-      return null
-    const hierarchy = readHierarchy(ontology.data.nodeTypes)
-    const current = snapshot.data
-    return { snapshot: current, hierarchy, index: indexRegions(current.nodes, current.edges, hierarchy) }
-  }, [snapshot.data, ontology.data])
-}
 
 /**
  * Where a proposal lands, read against the graph as it stands and as it would stand.

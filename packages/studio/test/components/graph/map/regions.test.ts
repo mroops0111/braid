@@ -1,4 +1,5 @@
-import type { GraphEdge, GraphNode, NodeId, NodeTypeDescriptor, NodeTypeId } from '@braidhq/schema'
+import type { EdgeTypeId, GraphEdge, GraphNode, NodeId, NodeTypeDescriptor, NodeTypeId } from '@braidhq/schema'
+import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { ancestorsOf, foldRegion, indexRegions, readHierarchy, regionLinks } from '../../../../src/components/graph/map/regions'
 
@@ -16,13 +17,13 @@ const DDD_TYPES = [
 ]
 
 function node(id: string, nodeType: string): GraphNode {
-  return { id: id as NodeId, name: id, type: nodeType as NodeTypeId, status: 'draft', metadata: { sourceReferences: [] } }
+  return makeNode(id, { type: nodeType as NodeTypeId })
 }
 
 let edgeCount = 0
 function edge(from: string, edgeType: string, to: string): GraphEdge {
   edgeCount++
-  return { id: `e${edgeCount}` as GraphEdge['id'], fromNodeId: from as NodeId, toNodeId: to as NodeId, type: edgeType as GraphEdge['type'], metadata: { sourceReferences: [] } }
+  return makeEdge(`e${edgeCount}`, from, to, { type: edgeType as EdgeTypeId })
 }
 
 /**

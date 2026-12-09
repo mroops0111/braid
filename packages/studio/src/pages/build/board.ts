@@ -1,5 +1,6 @@
-import type { CoverageCard, CoverageState, GraphNode, NodeId, NodeTypeId } from '@braidhq/schema'
+import type { CoverageCard, GraphNode, NodeId, NodeTypeId } from '@braidhq/schema'
 import type { RegionIndex } from '@/components/graph/map/regions'
+import { CoverageState } from '@braidhq/schema'
 
 /**
  * The states a document is grouped under, which are the pipeline's alone.
@@ -33,9 +34,20 @@ export const PIPELINE_GROUPS: readonly PipelineState[] = [
  * What is left is whether the model took anything in from it,
  * which the card carries as the version applied and the nodes that cite it.
  */
+const KNOWN_PIPELINE_STATES: ReadonlySet<string> = new Set(CoverageState.options.filter(state => state !== 'drifted'))
+
+/**
+ * Whether the server holds drift against this card.
+ * A state this Studio does not know, such as `conflicted` from a server older than the Drift rename, counts as drift,
+ * so the card stays on the board and out of every run-all rather than falling through both.
+ */
+export function isDrifted(card: CoverageCard): boolean {
+  return card.state === 'drifted' || !KNOWN_PIPELINE_STATES.has(card.state)
+}
+
 export function pipelineState(card: CoverageCard): PipelineState {
-  if (card.state !== 'drifted')
-    return card.state
+  if (!isDrifted(card))
+    return card.state as PipelineState
   return card.incorporatedSha !== undefined || card.nodeIds.length > 0 ? 'covered' : 'uncovered'
 }
 
@@ -43,11 +55,11 @@ export function pipelineState(card: CoverageCard): PipelineState {
  * The cards a group's run-all reads again.
  *
  * A card the server calls drifted is shown in the group its pipeline state puts it in,
- * but a run-all never sweeps it in, as conflicted documents were never in a runnable group before.
+ * but a run-all never sweeps it in, as documents with drift were never in a runnable group before.
  * Reading it again can overwrite what someone still has to settle, so it is run one at a time from its own detail.
  */
 export function runAllScope(cards: readonly CoverageCard[]): CoverageCard[] {
-  return cards.filter(card => card.state !== 'drifted')
+  return cards.filter(card => !isDrifted(card))
 }
 
 /** One region a document's nodes land in, or the nodes that land in none. */
@@ -118,15 +130,4 @@ export function homeRegion(
     .filter(entry => entry.nodeIds.length === top)
     .sort((a, b) => (order.get(a.region!) ?? 0) - (order.get(b.region!) ?? 0))[0]!
     .region
-}
-
-/**
- * The first sentence of a run's failure, which is enough to tell one failure from another on a row.
- * A Latin stop ends a sentence only before a space, so a path or version number is not cut. A CJK stop needs no space.
- */
-export function firstSentence(text: string): string {
-  const trimmed = text.trim()
-  const line = trimmed.split('\n', 1)[0] ?? ''
-  const match = /^.*?(?:[.!?](?=\s|$)|[。！？])/u.exec(line)
-  return (match ? match[0] : line).trim()
 }

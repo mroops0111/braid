@@ -33,7 +33,7 @@ export const build = {
   liveCounts: '已讀 {reads} 次 · 產出 {blocks} 段',
   lastReading: '上次讀取的紀錄',
   lastReadingNote: '曾有執行讀過這份文件，但模型中沒有它的內容。那次的提案已被拒絕，或之後被還原。',
-  view: { facts: '概況', reasoning: '依據' },
+  view: { overview: '概況', basis: '依據' },
   inModel: '在模型裡',
   lastRead: '上次讀取',
   reviewChange: '前往審查這筆提案',

@@ -12,6 +12,7 @@ import {
   CommandList,
   CommandShortcut,
 } from '@/components/ui/command'
+import { isTypingTarget } from '@/lib/keyboard'
 import { useSurfaceReach } from '@/lib/landingSurface'
 import { useNodeSearch } from '@/lib/queries'
 import { useDebounced } from '@/lib/useDebounced'
@@ -96,15 +97,6 @@ const SURFACE_ITEMS = [
   { id: 'activity', labelKey: 'shell.surfaces.activity', Icon: Activity },
   { id: 'bootstrap', labelKey: 'shell.surfaces.bootstrap', Icon: Boxes },
 ] as const satisfies readonly { id: Surface | null, labelKey: string, Icon: typeof Sparkles, shortcut?: string }[]
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement))
-    return false
-  if (target.isContentEditable)
-    return true
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-}
 
 const CHORD_TIMEOUT_MS = 1000
 

@@ -28,7 +28,7 @@ export const history = {
     restoring: 'Restoring…',
     exitCompare: 'Exit Compare',
   },
-  // Display labels for each commit kind, shown as an uppercase badge.
+  // Display labels for each commit kind, shown in a status badge.
   // The same kinds as a sentence naming who decided. `who` is the commit's author.
   decision: {
     propose: '{who} submitted a proposal',

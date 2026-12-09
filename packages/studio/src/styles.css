@@ -55,6 +55,13 @@
    screen, and signal yellow kept for drift and "you are here", never for chrome.
    Content colour comes only from the ontology's declared type colours. */
 :root {
+  /* Identity hues for a named remote's stripe on the rail, the same in either theme. Yellow is left to the signal colour. */
+  --remote-1: oklch(0.685 0.169 237.3);
+  --remote-2: oklch(0.696 0.17 162.5);
+  --remote-3: oklch(0.704 0.14 182.5);
+  --remote-4: oklch(0.645 0.246 16.4);
+  --remote-5: oklch(0.606 0.25 292.7);
+  --remote-6: oklch(0.667 0.295 322.2);
   /* Native controls such as checkboxes follow the theme, rather than staying white blocks in dark. */
   color-scheme: light;
   --radius: 0.25rem;
@@ -105,6 +112,8 @@
   --attention-border: oklch(0.82 0.06 305);
   --attention-ink: oklch(0.45 0.15 305);
   --danger: oklch(0.55 0.17 28);
+  /* Ink set on the danger mark itself, such as a notification count. */
+  --danger-foreground: oklch(0.985 0 0);
   --danger-muted: oklch(0.965 0.022 28);
   --danger-border: oklch(0.82 0.07 28);
   --danger-ink: oklch(0.47 0.16 28);
@@ -158,12 +167,21 @@
   --attention-border: oklch(0.47 0.09 305);
   --attention-ink: oklch(0.85 0.09 305);
   --danger: oklch(0.66 0.16 28);
+  --danger-foreground: oklch(0.985 0 0);
   --danger-muted: oklch(0.27 0.045 28);
   --danger-border: oklch(0.48 0.1 28);
   --danger-ink: oklch(0.85 0.09 28);
 }
 
 @theme inline {
+  /* The one shadow a detail sheet casts when it lies over a surface. */
+  --shadow-sheet: -6px 0 20px rgb(20 24 31 / 0.08);
+  --color-remote-1: var(--remote-1);
+  --color-remote-2: var(--remote-2);
+  --color-remote-3: var(--remote-3);
+  --color-remote-4: var(--remote-4);
+  --color-remote-5: var(--remote-5);
+  --color-remote-6: var(--remote-6);
   --font-sans:
     "Braid Middle Dot", "Braid Sans", "Overpass Variable", "Overpass", "Noto Sans TC Variable", "Noto Sans TC",
     -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
@@ -228,6 +246,7 @@
   --color-attention-border: var(--attention-border);
   --color-attention-ink: var(--attention-ink);
   --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
   --color-danger-muted: var(--danger-muted);
   --color-danger-border: var(--danger-border);
   --color-danger-ink: var(--danger-ink);

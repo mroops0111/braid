@@ -1,6 +1,6 @@
 import type { WeightedLink } from '../../../../src/components/graph/map/layout'
 import { describe, expect, it } from 'vitest'
-import { backboneLinks, cardTitle, layoutOverview, layoutRegion, weightTiers, wrapText } from '../../../../src/components/graph/map/layout'
+import { alongRoute, backboneLinks, boundsOf, cardTitle, layoutOverview, layoutRegion, placeEdgeLabels, weightTiers, wrapText } from '../../../../src/components/graph/map/layout'
 
 // One unit per character keeps the arithmetic readable.
 const measure = (text: string): number => text.length
@@ -87,5 +87,47 @@ describe('layoutRegion', () => {
     expect(laid.positions.get('a')!.x).toBeLessThan(laid.positions.get('b')!.x)
     expect(laid.routes.has('e1')).toBe(true)
     expect(laid.routes.has('loop')).toBe(false)
+  })
+})
+
+describe('alongRoute', () => {
+  it('finds the point a fraction of the route length along, across bends', () => {
+    const route = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]
+    expect(alongRoute(route, 0.5)).toEqual({ x: 10, y: 0 })
+    expect(alongRoute(route, 0.75)).toEqual({ x: 10, y: 5 })
+  })
+})
+
+describe('boundsOf', () => {
+  it('wraps boxes given by their centres, grown by the padding', () => {
+    expect(boundsOf([{ x: 0, y: 0, w: 10, h: 4 }, { x: 20, y: 10, w: 10, h: 4 }], 1)).toEqual({ x: -6, y: -3, w: 32, h: 16 })
+  })
+
+  it('gives a unit box when there is nothing to wrap', () => {
+    expect(boundsOf([], 10)).toEqual({ x: 0, y: 0, w: 1, h: 1 })
+  })
+})
+
+describe('placeEdgeLabels', () => {
+  const plate = { w: 20, h: 10 }
+  const measure = (text: string): number => text.length * 6
+
+  it('sets a label at the middle of its route when that spot is clear', () => {
+    const laid = {
+      positions: new Map([['a', { x: 0, y: 0 }], ['b', { x: 200, y: 0 }]]),
+      routes: new Map([['e1', [{ x: 10, y: 0 }, { x: 190, y: 0 }]]]),
+    }
+    expect(placeEdgeLabels([{ id: 'e1', label: 'owns' }], laid, plate, measure)).toEqual([{ id: 'e1', text: 'owns', x: 100, y: 0 }])
+  })
+
+  it('moves a second label along its route rather than over the first, and leaves off an unlabelled edge', () => {
+    const route = [{ x: 10, y: 0 }, { x: 190, y: 0 }]
+    const laid = {
+      positions: new Map([['a', { x: 0, y: 0 }], ['b', { x: 200, y: 0 }]]),
+      routes: new Map([['e1', route], ['e2', route], ['e3', route]]),
+    }
+    const placed = placeEdgeLabels([{ id: 'e1', label: 'owns' }, { id: 'e2', label: 'uses' }, { id: 'e3', label: '' }], laid, plate, measure)
+    expect(placed.map(label => label.id)).toEqual(['e1', 'e2'])
+    expect(placed[1]!.x).not.toBe(placed[0]!.x)
   })
 })

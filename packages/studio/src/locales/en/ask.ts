@@ -24,7 +24,6 @@ export const ask = {
     consistent: '{count, plural, one {# check consistent} other {# checks consistent}}',
     sources: '{count, plural, one {# source} other {# sources}}',
     conflicts: '{count, plural, one {# conflict} other {# conflicts}}',
-    skipped: '{count} read but not cited',
   },
   inputPlaceholder: 'Ask anything, or use @ to point at a node…',
   followUpPlaceholder: 'Ask a follow-up…',
