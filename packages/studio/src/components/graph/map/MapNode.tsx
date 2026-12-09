@@ -5,10 +5,10 @@ import { measureText, SANS } from './measure'
 
 export const NODE_W = 180
 // A type mark row and two title lines.
-export const NODE_H = 54
+export const NODE_H = 58
 /** Space between a title or type label and the drift badge beside it. */
 export const BADGE_GAP = 8
-const NODE_FONT = `600 13px ${SANS}`
+const NODE_FONT = `600 14px ${SANS}`
 
 // The type label's size in `.map-node .type-label`, and how wide a small cap runs against a capital at that size, as measured in Overpass.
 const TYPE_LABEL_PX = 10
@@ -74,7 +74,7 @@ export function MapNode({ x, y, colors, kind, typeLabel, title, fullTitle, drift
         <rect key={`${color}-${i}`} x={10 + i * (MARK_W + MARK_GAP)} y={10} width={MARK_W} height={5} rx={2.5} fill={color} />
       ))}
       <text className="type-label" x={10 + Math.max(1, colors.length) * (MARK_W + MARK_GAP) + 2} y={15}>{label}</text>
-      {lines.map((line, i) => <text key={i} className="title" x={10} y={32 + i * 15}>{line}</text>)}
+      {lines.map((line, i) => <text key={i} className="title" x={10} y={33 + i * 16}>{line}</text>)}
       {drift > 0 && <DriftBadge right={NODE_W - 6} centerY={11.5} count={drift} size={10} />}
     </g>
   )

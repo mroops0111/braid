@@ -371,16 +371,18 @@
     stroke-width: 4;
   }
 
+  /* The overview's line, the same grey at the same weight it gives a single relationship, with an arrow where direction matters. */
   .map-edge {
     fill: none;
     stroke: var(--muted-foreground);
-    stroke-opacity: 0.75;
-    stroke-width: 1.5;
+    stroke-opacity: 0.55;
+    stroke-width: 2.25;
+    stroke-linecap: round;
   }
   .map-edge.hot {
     stroke: var(--rule);
     stroke-opacity: 0.9;
-    stroke-width: 1.75;
+    stroke-width: 2.5;
   }
   .map-edge.ghost {
     stroke-dasharray: 5 4;
@@ -417,7 +419,7 @@
     fill: var(--muted-foreground);
   }
   .map-node .title {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
   }
   /* Selection keeps the type's tint and says "you are here" with a signal halo and a heavier rule. */

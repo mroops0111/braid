@@ -34,7 +34,7 @@ import { ancestorsOf, foldRegion, indexRegions, readHierarchy, regionLinks } fro
 /** Most nodes and stacks a region draws before its fold climbs a level. */
 const BUDGET = 32
 /** Fitting never shrinks text below this, a region wider than the pane scrolls instead. */
-const MIN_FIT_ZOOM = 0.8
+const MIN_FIT_ZOOM = 0.85
 /**
  * The overview is a picture of the whole workspace, so it fits the pane further down than a region does.
  * Its cards stay legible as shapes and counts, and a region opens at a readable zoom.
@@ -827,7 +827,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
           }}
         >
           <defs>
-            <marker id="graph-map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <marker id="graph-map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto">
               <path d="M0 0L10 5L0 10z" className="fill-muted-foreground" />
             </marker>
           </defs>
