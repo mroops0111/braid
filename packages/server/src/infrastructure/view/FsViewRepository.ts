@@ -4,8 +4,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import { EmittedBlock as EmittedBlockSchema } from '@braidhq/schema'
 import { z } from 'zod'
+import { upgradeLegacyBlockIn } from '../_shared/legacyBlock.js'
 import { workspaceArtifactsDir } from '../_shared/paths.js'
-import { upgradeLegacyBlock } from '../skill/legacyBlock.js'
 
 const VIEWS_DIR = 'views'
 
@@ -35,7 +35,7 @@ export class FsViewRepository implements ViewRepository {
     // so it reads as absent rather than as a document that fails halfway.
     // One written before the block protocol settled is read in today's shape first.
     const stored = jsonOr(text)
-    const parsed = z.array(EmittedBlockSchema).safeParse(Array.isArray(stored) ? stored.map(upgradeLegacyBlock) : stored)
+    const parsed = z.array(EmittedBlockSchema).safeParse(Array.isArray(stored) ? stored.map(element => upgradeLegacyBlockIn(element)) : stored)
     return parsed.success ? parsed.data : undefined
   }
 

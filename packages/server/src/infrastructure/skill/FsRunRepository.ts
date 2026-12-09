@@ -5,8 +5,8 @@ import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/prom
 import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { RunRecord as RunRecordSchema, SessionMetadata as SessionMetadataSchema, SessionShare as SessionShareSchema, SkillEvent as SkillEventSchema } from '@braidhq/schema'
+import { upgradeLegacyBlockIn } from '../_shared/legacyBlock.js'
 import { runEventsPath, runIndexPath, runsDir, runSessionSharesPath, runSessionsMetadataPath } from '../_shared/paths.js'
-import { upgradeLegacyBlock } from './legacyBlock.js'
 
 /**
  * File-system adapter for skill-run recording.
@@ -221,7 +221,7 @@ function safeParseRecord(line: string): RunRecord | undefined {
 /** Only a block event carries a block, so every other event passes through untouched. */
 function upgradeLegacyEvent(raw: unknown): unknown {
   const event = raw as { type?: unknown } | null
-  return typeof event === 'object' && event !== null && event.type === 'block' ? upgradeLegacyBlock(raw) : raw
+  return typeof event === 'object' && event !== null && event.type === 'block' ? upgradeLegacyBlockIn(raw) : raw
 }
 
 function safeParseEvent(line: string): SkillEvent | undefined {

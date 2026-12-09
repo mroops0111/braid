@@ -4,7 +4,7 @@
  * A recorded run event and a stored view both hold a block under `block`, so each reads it in today's shape through this,
  * and an old document keeps every block instead of failing on one stale field.
  */
-export function upgradeLegacyBlock(raw: unknown): unknown {
+export function upgradeLegacyBlockIn(raw: unknown): unknown {
   if (typeof raw !== 'object' || raw === null)
     return raw
   const carrier = raw as { block?: unknown }
