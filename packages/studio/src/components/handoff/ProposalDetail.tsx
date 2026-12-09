@@ -1,4 +1,4 @@
-import type { ModelSnapshot, NodeId, Proposal, ValidationIssue } from '@braidhq/schema'
+import type { ModelSnapshot, Proposal, ValidationIssue } from '@braidhq/schema'
 import type { UseMutationResult } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
@@ -16,7 +16,7 @@ import { narrowToChangesWithRemoved, useProposalGraphDataSource, withRemoved } f
 import { FocusToggle } from '@/components/graph/GraphToolbar'
 import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
 import { useRegions } from '@/components/graph/map/useRegions'
-import { computeNeighborhood } from '@/components/graph/neighborhood'
+import { focusSlice } from '@/components/graph/neighborhood'
 import { NodeDetailPanel } from '@/components/graph/NodeDetailPanel'
 import { NODE_DETAIL_ASIDE_WIDTH, OVERLAY_ASIDE_CLASS } from '@/components/graph/styleTokens'
 import { useFocusedSelection } from '@/components/graph/useFocusedSelection'
@@ -515,25 +515,17 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
   const [onlyChanges, setOnlyChanges] = useState(true)
   const everything = useMemo(() => withRemoved(full, changes), [full, changes])
   // A node or an edge picked on the map opens its detail in a drawer over the map, as it does on the graph map.
-  const { selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId } = useFocusedSelection()
+  const { selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusTarget: heldFocus, setFocusMode } = useFocusedSelection()
   const shown = useMemo(
     () => onlyChanges ? narrowToChangesWithRemoved(full, changes.removed.edges) : { ...full, nodes: everything.nodes, edges: everything.edges },
     [onlyChanges, full, changes, everything],
   )
-  // Focus narrows what is drawn to a node and everything it connects to in the whole graph, as the proposal canvas always offered,
+  // Focus narrows what is drawn as it does on the graph page, to a node and everything one step from it in the whole graph,
   // so a change can be read against the nodes it lands among, whether or not the proposal touches them.
-  // It holds on the node it was turned on for, so closing that node's detail leaves the focused slice in view.
-  // Held apart from the selection: where the detail covers the map, closing it is how the reader gets to see the focused slice.
-  const [focusTarget, setFocusTarget] = useState<NodeId | null>(null)
   const [expanded, setExpanded] = useState(false)
-  const focusOn = focusTarget !== null && everything.nodes.some(node => node.id === focusTarget)
-  const changeFocus = (next: boolean): void => setFocusTarget(next ? selectedNodeId : null)
-  const source = useMemo(() => {
-    if (!focusOn || !focusTarget)
-      return shown
-    const hood = computeNeighborhood(focusTarget, everything.edges)
-    return { ...full, nodes: everything.nodes.filter(node => hood.neighbors.has(node.id)), edges: everything.edges.filter(edge => hood.incidentEdges.has(edge.id)) }
-  }, [shown, full, everything, focusOn, focusTarget])
+  const focusTarget = heldFocus !== null && everything.nodes.some(node => node.id === heldFocus) ? heldFocus : null
+  const focusOn = focusTarget !== null
+  const source = useMemo(() => focusTarget ? focusSlice({ ...full, nodes: everything.nodes, edges: everything.edges }, focusTarget) : shown, [shown, full, everything, focusTarget])
   const changedCount = (full.diff?.nodes.size ?? 0) + (full.diff?.edges.size ?? 0)
 
   const neighbours = useNodeNeighbors(everything.nodes, everything.edges, selectedNodeId)
@@ -572,7 +564,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
   const toggle = changedCount > 0 && (
     <div className="flex items-center gap-2">
       {/* An action on the selection, so it appears with one rather than sitting greyed out. */}
-      {(selectedNodeId || focusOn) && <FocusToggle active={focusOn} disabled={!selectedNodeId && !focusOn} onChange={changeFocus} />}
+      {(selectedNodeId || focusOn) && <FocusToggle active={focusOn} disabled={!selectedNodeId && !focusOn} onChange={setFocusMode} />}
       <Tooltip>
         <TooltipTrigger asChild>
           <button
@@ -581,7 +573,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
             onClick={() => {
               // Focus draws from the whole graph, so asking for another scope ends it rather than being overridden by it.
               setOnlyChanges(!onlyChanges)
-              setFocusTarget(null)
+              setFocusMode(false)
             }}
             className={cn(
               'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors pointer-coarse:h-9',

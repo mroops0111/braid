@@ -472,7 +472,7 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
   onOpenSearch: () => void
 }) {
   const { t } = useTranslation()
-  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed, driftRequested, clearDriftRequest, mapRegion, setMapRegion, hiddenTypes, setHiddenTypes } = state
+  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, focusTarget, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed, driftRequested, clearDriftRequest, mapRegion, setMapRegion, hiddenTypes, setHiddenTypes } = state
   // Only fetched once somebody asks to see the arrival on its own.
   // Until then the whole graph is drawn and the arrival is marked inside it.
   const narrowedSource = useSubgraphDataSource(workspaceId, narrowed && arrival ? arrival.ids : NO_ARRIVAL)
@@ -533,7 +533,7 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
           onSelectNode={setSelectedNodeId}
           selectedEdgeId={selectedEdgeId}
           onSelectEdge={setSelectedEdgeId}
-          focusMode={focusMode}
+          focusTarget={focusTarget}
           centerRequest={centerRequest}
           driftRequested={driftRequested}
           onDriftOpened={clearDriftRequest}

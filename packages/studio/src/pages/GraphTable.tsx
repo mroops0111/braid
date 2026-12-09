@@ -56,11 +56,10 @@ interface GraphTablePageProps {
   selectedEdgeId?: EdgeId | null
   onSelectEdge?: (id: EdgeId | null) => void
   /**
-   * Controlled focus mode.
-   * When on, the table lists only the selection's neighbourhood.
-   * The parent turns it on when it opens a node from outside, such as a reference, and it ends with the selection.
+   * The node Focus narrows to, from `useFocusedSelection`, so the table lists only it and the nodes one step from it.
+   * Null shows every row, muting those outside the selection's neighbourhood.
    */
-  focusMode?: boolean
+  focusTarget?: NodeId | null
   /**
    * When `true`, `added` rows carry a green ring on top of the Change badge,
    * so a small diff against a large graph still draws the eye.
@@ -95,7 +94,7 @@ function GraphTableInner({
   onSelectNode,
   selectedEdgeId: controlledEdgeSelected,
   onSelectEdge,
-  focusMode = false,
+  focusTarget = null,
   emphasizeAdded = false,
   scope,
   onClearRegion,
@@ -143,6 +142,10 @@ function GraphTableInner({
     () => computeNeighborhood(selectedId, effective.edges),
     [selectedId, effective.edges],
   )
+  const focused = useMemo(
+    () => focusTarget ? computeNeighborhood(focusTarget, effective.edges) : null,
+    [focusTarget, effective.edges],
+  )
 
   if (effective.isLoading)
     return <div className="p-4 text-sm text-muted-foreground">{t('graph.loadingGraph')}</div>
@@ -162,12 +165,11 @@ function GraphTableInner({
   const selectedEdge = selectedEdgeId ? edges.find(e => e.id === selectedEdgeId) ?? null : null
   const selectedEdgeFromNode = selectedEdge ? nodes.find(n => n.id === selectedEdge.fromNodeId) : undefined
   const selectedEdgeToNode = selectedEdge ? nodes.find(n => n.id === selectedEdge.toNodeId) : undefined
-  // Visible set.
-  // In focus mode we hide non-neighbours entirely, so the table shrinks.
-  // Otherwise everything stays in the list, and non-neighbours are muted.
-  const showAll = !focusMode || !selectedId
-  const visibleNodes = showAll ? nodes : nodes.filter(n => neighborhood.neighbors.has(n.id))
-  const visibleEdges = showAll ? edges : edges.filter(e => neighborhood.incidentEdges.has(e.id))
+  // Focused, the table lists only the focus's neighbourhood.
+  // Otherwise every row stays, and those outside the selection's neighbourhood are muted.
+  const showAll = focused === null
+  const visibleNodes = focused ? nodes.filter(n => focused.neighbors.has(n.id)) : nodes
+  const visibleEdges = focused ? edges.filter(e => focused.incidentEdges.has(e.id)) : edges
   const { nodesById, incoming, outgoing } = useNodeNeighbors(nodes, edges, selectedId)
   return (
     <div className="relative flex h-full">

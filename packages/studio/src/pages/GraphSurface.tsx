@@ -5,6 +5,7 @@ import { Search } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FocusToggle, ViewToggle } from '@/components/graph/GraphToolbar'
+import { FocusedMap } from '@/components/graph/map/FocusedMap'
 import { GraphMap } from '@/components/graph/map/GraphMap'
 import { useRegions } from '@/components/graph/map/useRegions'
 import { useFocusedSelection } from '@/components/graph/useFocusedSelection'
@@ -24,7 +25,7 @@ export interface GraphSurfaceProps {
   source?: GraphDataSource
   /**
    * The surface is fully controlled.
-   * The parent owns `view`, `selectedNodeId`, `selectedEdgeId`, and `focusMode`,
+   * The parent owns `view`, `selectedNodeId`, `selectedEdgeId`, and `focusTarget`,
    * so a page-level toolbar or section header can drive them.
    * Node and edge selection are mutually exclusive, so setting one should clear the other in the parent's setter pair.
    */
@@ -33,8 +34,8 @@ export interface GraphSurfaceProps {
   onSelectNode: (id: NodeId | null) => void
   selectedEdgeId: EdgeId | null
   onSelectEdge: (id: EdgeId | null) => void
-  /** Narrows the Table to the selection's neighbourhood. The Map dims the rest instead, so it ignores this. */
-  focusMode: boolean
+  /** The node Focus narrows both views to, from `useFocusedSelection`; null shows the whole graph. */
+  focusTarget: NodeId | null
   /**
    * Bumped by a caller that arrived from outside, such as a reference tag,
    * to pan the map onto the current selection.
@@ -72,7 +73,7 @@ export function GraphSurface({
   onSelectNode,
   selectedEdgeId,
   onSelectEdge,
-  focusMode,
+  focusTarget,
   centerRequest,
   emphasizeAdded,
   driftRequested,
@@ -85,8 +86,9 @@ export function GraphSurface({
 }: GraphSurfaceProps) {
   const regions = useRegions(workspaceId)
   // The table reads the live graph through the map's scope. A narrowed source is already its own scope.
+  // Focus draws from the whole graph, as the map does under it, so the region does not narrow it further.
   const scope = useMemo<TableScope | undefined>(() => {
-    if (source || (!region && (hiddenTypes?.size ?? 0) === 0))
+    if (source || focusTarget || (!region && (hiddenTypes?.size ?? 0) === 0))
       return undefined
     const members = region ? new Set<NodeId>([region, ...(regions?.index.members.get(region) ?? [])]) : undefined
     return {
@@ -94,7 +96,7 @@ export function GraphSurface({
       ...(members ? { memberIds: members } : {}),
       hiddenTypes: hiddenTypes ?? NO_HIDDEN_TYPES,
     }
-  }, [source, region, hiddenTypes, regions])
+  }, [source, focusTarget, region, hiddenTypes, regions])
   const table = (
     <GraphTablePage
       workspaceId={workspaceId}
@@ -106,10 +108,22 @@ export function GraphSurface({
       onSelectNode={onSelectNode}
       selectedEdgeId={selectedEdgeId}
       onSelectEdge={onSelectEdge}
-      focusMode={focusMode}
+      focusTarget={focusTarget}
     />
   )
   // The map reads the live model only, and a narrowed source is the Table's way of showing an arrival.
+  if (view === 'map' && !source && focusTarget) {
+    return (
+      <FocusedMap
+        workspaceId={workspaceId}
+        target={focusTarget}
+        selectedNodeId={selectedNodeId}
+        onSelectNode={onSelectNode}
+        selectedEdgeId={selectedEdgeId}
+        onSelectEdge={onSelectEdge}
+      />
+    )
+  }
   if (view === 'map' && !source) {
     return (
       <GraphMap
@@ -210,7 +224,7 @@ export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChan
     <div className="flex items-center gap-1.5 md:gap-2">
       {onOpenSearch && <SearchNodesButton onOpen={onOpenSearch} />}
       {/* An action on the selection, so it appears with one, as an editor's contextual tools do, rather than sitting greyed out. */}
-      {(hasSelection || focusMode) && <FocusToggle active={focusMode} disabled={!hasSelection} onChange={onFocusChange} />}
+      {(hasSelection || focusMode) && <FocusToggle active={focusMode} disabled={!hasSelection && !focusMode} onChange={onFocusChange} />}
       <ViewToggle view={view} onChange={onViewChange} />
     </div>
   )
