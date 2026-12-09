@@ -108,6 +108,23 @@ describe('FsRunRepository', () => {
     expect(blocks).toMatchObject([{ call: 'showTrace', audiences: ['business'], read: [{ provenance: 'agent' }] }])
   })
 
+  it('reads an old block meant for both audiences as one meant for everyone', async () => {
+    const root = await makeRoot()
+    const workspace = makeWorkspace({ rootPath: root })
+    const repo = new FsRunRepository()
+    // 'both' named every audience there was, which today is an empty list rather than a list of both.
+    const legacy = { type: 'block', id: 'b1', block: { audience: 'both', call: 'showAnswer', markdown: 'the answer' } }
+    await mkdir(runsDir(root), { recursive: true })
+    await writeFile(runEventsPath(root, 'sr-both'), `${JSON.stringify(legacy)}\n`)
+
+    const blocks: unknown[] = []
+    for await (const event of repo.readEvents(workspace, 'sr-both' as SkillRunId)) {
+      if (event.type === 'block')
+        blocks.push(event.block)
+    }
+    expect(blocks).toEqual([{ call: 'showAnswer', markdown: 'the answer', audiences: [] }])
+  })
+
   it('skips malformed lines without dropping the surrounding valid records', async () => {
     const root = await makeRoot()
     const workspace = makeWorkspace({ rootPath: root })

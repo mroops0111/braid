@@ -5,6 +5,7 @@ import { dirname, join, relative, sep } from 'node:path'
 import { EmittedBlock as EmittedBlockSchema } from '@braidhq/schema'
 import { z } from 'zod'
 import { workspaceArtifactsDir } from '../_shared/paths.js'
+import { upgradeLegacyBlock } from '../skill/legacyBlock.js'
 
 const VIEWS_DIR = 'views'
 
@@ -32,7 +33,9 @@ export class FsViewRepository implements ViewRepository {
       return undefined
     // A file this wrote and cannot now parse is one nobody can draw,
     // so it reads as absent rather than as a document that fails halfway.
-    const parsed = z.array(EmittedBlockSchema).safeParse(jsonOr(text))
+    // One written before the block protocol settled is read in today's shape first.
+    const stored = jsonOr(text)
+    const parsed = z.array(EmittedBlockSchema).safeParse(Array.isArray(stored) ? stored.map(upgradeLegacyBlock) : stored)
     return parsed.success ? parsed.data : undefined
   }
 

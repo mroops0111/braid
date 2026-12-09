@@ -6,6 +6,7 @@ import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { RunRecord as RunRecordSchema, SessionMetadata as SessionMetadataSchema, SessionShare as SessionShareSchema, SkillEvent as SkillEventSchema } from '@braidhq/schema'
 import { runEventsPath, runIndexPath, runsDir, runSessionSharesPath, runSessionsMetadataPath } from '../_shared/paths.js'
+import { upgradeLegacyBlock } from './legacyBlock.js'
 
 /**
  * File-system adapter for skill-run recording.
@@ -217,31 +218,19 @@ function safeParseRecord(line: string): RunRecord | undefined {
   }
 }
 
+/** Only a block event carries a block, so every other event passes through untouched. */
+function upgradeLegacyEvent(raw: unknown): unknown {
+  const event = raw as { type?: unknown } | null
+  return typeof event === 'object' && event !== null && event.type === 'block' ? upgradeLegacyBlock(raw) : raw
+}
+
 function safeParseEvent(line: string): SkillEvent | undefined {
   try {
-    return SkillEventSchema.parse(upgradeLegacyBlock(JSON.parse(line) as unknown))
+    return SkillEventSchema.parse(upgradeLegacyEvent(JSON.parse(line) as unknown))
   }
   catch {
     return undefined
   }
-}
-
-/**
- * Runs recorded before the block protocol settled wrote `audience` as one string, with 'both' meaning everyone,
- * and `provenance: 'agent-read'` for a place the run opened itself.
- * Read them in today's shape, so an old answer keeps every block instead of losing the whole event to one stale field.
- */
-function upgradeLegacyBlock(raw: unknown): unknown {
-  if (typeof raw !== 'object' || raw === null)
-    return raw
-  const event = raw as { type?: unknown, block?: unknown }
-  if (event.type !== 'block' || typeof event.block !== 'object' || event.block === null)
-    return raw
-  const { audience, ...block } = event.block as { audience?: unknown, audiences?: unknown }
-  if (block.audiences === undefined && typeof audience === 'string')
-    block.audiences = audience === 'both' ? [] : [audience]
-  const upgraded: unknown = JSON.parse(JSON.stringify(block), (key, value: unknown) => key === 'provenance' && value === 'agent-read' ? 'agent' : value)
-  return { ...event, block: upgraded }
 }
 
 function safeParseSessionMetadata(line: string): SessionMetadata | undefined {
