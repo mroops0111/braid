@@ -1,5 +1,5 @@
-import type { ChangeKind, EdgeId, GraphEdge, GraphNode, NodeId, ProposalDiff } from '@braidhq/schema'
-import { GitBranch, Search } from 'lucide-react'
+import type { ChangeKind, EdgeId, GraphEdge, GraphNode, NodeId, NodeTypeId, ProposalDiff } from '@braidhq/schema'
+import { GitBranch, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/EmptyState'
@@ -13,9 +13,7 @@ import { useNodeNeighbors } from '@/components/graph/useNodeNeighbors'
 import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
 import { StatusBadge } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
-import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIncrementalRows } from '@/lib/incrementalRows'
 import { isOverlayOpen, isTypingTarget } from '@/lib/keyboard'
 import { optional } from '@/lib/optional'
@@ -71,7 +69,13 @@ interface GraphTablePageProps {
    */
   emphasizeAdded?: boolean
   /** Opens the command palette on its node search, from the table's own band. */
-  onOpenSearch?: () => void
+  /**
+   * The map's scope, so the table lists the nodes the map shows: those in its open region, without the types its legend hides.
+   * Absent when the map shows everything.
+   */
+  scope?: TableScope
+  onClearRegion?: () => void
+  onShowAllTypes?: () => void
 }
 
 export function GraphTablePage(props: GraphTablePageProps) {
@@ -94,7 +98,9 @@ function GraphTableInner({
   onSelectEdge,
   focusMode = false,
   emphasizeAdded = false,
-  onOpenSearch,
+  scope,
+  onClearRegion,
+  onShowAllTypes,
 }: GraphTablePageProps) {
   const { t } = useTranslation()
   const liveSource = useLiveGraphDataSource(workspaceId)
@@ -151,7 +157,8 @@ function GraphTableInner({
     )
   }
 
-  const { nodes, edges, diff } = effective
+  const { diff } = effective
+  const { nodes, edges } = scopeGraph(effective.nodes, effective.edges, scope)
   const selectedNode = selectedId ? nodes.find(n => n.id === selectedId) ?? null : null
   const selectedEdge = selectedEdgeId ? edges.find(e => e.id === selectedEdgeId) ?? null : null
   const selectedEdgeFromNode = selectedEdge ? nodes.find(n => n.id === selectedEdge.fromNodeId) : undefined
@@ -168,16 +175,6 @@ function GraphTableInner({
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <SurfaceBand
           className="px-4"
-          trailing={onOpenSearch && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label={t('graph.toolbar.searchNodes')} aria-keyshortcuts="Meta+K" onClick={onOpenSearch} className="text-muted-foreground pointer-coarse:size-9">
-                  <Search className="size-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('graph.toolbar.searchNodesTooltip')}</TooltipContent>
-            </Tooltip>
-          )}
         >
           <Tabs value={shown} onValueChange={next => setShown(next as 'nodes' | 'edges')}>
             <TabsList variant="line">
@@ -186,6 +183,17 @@ function GraphTableInner({
             </TabsList>
           </Tabs>
         </SurfaceBand>
+        {scope && (
+          // What the map has narrowed to, said once and undone in one press, so the counts above are never a surprise.
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs">
+            {scope.regionName && (
+              <ScopeChip label={t('graph.table.scopeRegion', { region: scope.regionName })} clearLabel={t('graph.table.clearRegion')} {...(onClearRegion ? { onClear: onClearRegion } : {})} />
+            )}
+            {scope.hiddenTypes.size > 0 && (
+              <ScopeChip label={t('graph.table.scopeHiddenTypes', { count: scope.hiddenTypes.size })} clearLabel={t('graph.table.showAllTypes')} {...(onShowAllTypes ? { onClear: onShowAllTypes } : {})} />
+            )}
+          </div>
+        )}
         {/* Scrolls both ways, so long ids widen the tables inside this box rather than pushing the name off screen. */}
         <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
           {shown === 'nodes'
@@ -443,6 +451,36 @@ function ChangeBadge({ change }: { change: ChangeKind | undefined }) {
   return (
     <span className={`inline-flex items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-2xs font-medium ${CHANGE_BADGE_CLASS[change]}`}>
       {t(`graph.table.change.${change}`)}
+    </span>
+  )
+}
+
+/** What the map has narrowed the graph to, for the table to list the same nodes. */
+export interface TableScope {
+  readonly regionName?: string
+  /** The open region's container and its members. Absent when no region is open. */
+  readonly memberIds?: ReadonlySet<NodeId>
+  readonly hiddenTypes: ReadonlySet<NodeTypeId>
+}
+
+/** The nodes inside the scope, and the edges whose two ends both are. */
+export function scopeGraph(nodes: readonly GraphNode[], edges: readonly GraphEdge[], scope: TableScope | undefined): { nodes: readonly GraphNode[], edges: readonly GraphEdge[] } {
+  if (!scope)
+    return { nodes, edges }
+  const kept = nodes.filter(node => (!scope.memberIds || scope.memberIds.has(node.id)) && !scope.hiddenTypes.has(node.type))
+  const ids = new Set(kept.map(node => node.id))
+  return { nodes: kept, edges: edges.filter(edge => ids.has(edge.fromNodeId) && ids.has(edge.toNodeId)) }
+}
+
+function ScopeChip({ label, clearLabel, onClear }: { label: string, clearLabel: string, onClear?: () => void }) {
+  return (
+    <span className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card pl-2.5 pr-1 font-medium text-foreground">
+      {label}
+      {onClear && (
+        <button type="button" onClick={onClear} aria-label={clearLabel} title={clearLabel} className="grid size-5 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+          <X className="size-3.5" />
+        </button>
+      )}
     </span>
   )
 }

@@ -7,7 +7,7 @@ import type { RegionIndex, Stack } from './regions'
 import { localize } from '@braidhq/schema'
 import { select } from 'd3-selection'
 import { zoomIdentity, zoomTransform } from 'd3-zoom'
-import { Download, GitBranch, Maximize, Minus, Plus, Search, Shapes, Sparkles, X } from 'lucide-react'
+import { Download, GitBranch, Maximize, Minus, Plus, Shapes, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/EmptyState'
@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useLocale } from '@/lib/i18n'
 import { isTypingTarget } from '@/lib/keyboard'
 import { useOntology } from '@/lib/queries'
+import { useControllableState } from '@/lib/useControllableState'
 import { cn } from '@/lib/utils'
 import { unacknowledgedDrifts } from '../drift'
 import { EdgeDetailPanel } from '../EdgeDetailPanel'
@@ -34,6 +35,7 @@ import { useMapZoom } from './useMapZoom'
 
 /** Most nodes and stacks a region draws before its fold climbs a level. */
 const BUDGET = 32
+const NO_HIDDEN_TYPES: ReadonlySet<NodeTypeId> = new Set()
 /** How far the reader may zoom out and in. The overview of a large model needs further out than a slice does. */
 const ZOOM_EXTENT: readonly [number, number] = [0.15, 2.5]
 /** The font an edge's label is set in, as `.map-edge-label` sets it. */
@@ -67,10 +69,16 @@ export interface GraphMapProps {
   /** Opens the overview with the drift drawer open, then calls `onDriftOpened` so the request is spent. */
   driftRequested?: boolean
   onDriftOpened?: () => void
+  /**
+   * The open region and the types the legend hides, held by the page when it shares them with the table,
+   * so switching views keeps the reader on the same nodes. Held here when absent.
+   */
+  region?: NodeId | null
+  onRegionChange?: (region: NodeId | null) => void
+  hiddenTypes?: ReadonlySet<NodeTypeId>
+  onHiddenTypesChange?: (types: ReadonlySet<NodeTypeId>) => void
   /** Offered from the empty graph, so a fresh workspace finds the way to fill it. */
   onStartBootstrap?: () => void
-  /** Opens the command palette on its node search, from the map's own controls. */
-  onOpenSearch?: () => void
   /** Rendered instead when the graph has nodes but the ontology draws no regions from them. */
   fallback: ReactNode
 }
@@ -123,7 +131,7 @@ interface RegionEdge {
   readonly label: string
 }
 
-function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, onSelectEdge, centerRequest = 0, spotlightIds, driftRequested = false, onDriftOpened, onStartBootstrap, onOpenSearch, fallback, palette }: GraphMapProps & { palette: OntologyPalette }) {
+function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, onSelectEdge, centerRequest = 0, spotlightIds, driftRequested = false, onDriftOpened, onStartBootstrap, region: controlledRegion, onRegionChange, hiddenTypes: controlledHiddenTypes, onHiddenTypesChange, fallback, palette }: GraphMapProps & { palette: OntologyPalette }) {
   const { t } = useTranslation()
   const { locale } = useLocale()
   const source = useLiveGraphDataSource(workspaceId)
@@ -142,9 +150,9 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
     return node ? unacknowledgedDrifts(node).length : 0
   }, [byId])
 
-  const [region, setRegion] = useState<NodeId | null>(null)
+  const [region, setRegion] = useControllableState<NodeId | null>(controlledRegion, onRegionChange, null)
   const [expanded, setExpanded] = useState<ReadonlySet<NodeId>>(() => new Set())
-  const [hiddenTypes, setHiddenTypes] = useState<ReadonlySet<NodeTypeId>>(() => new Set())
+  const [hiddenTypes, setHiddenTypes] = useControllableState<ReadonlySet<NodeTypeId>>(controlledHiddenTypes, onHiddenTypesChange, NO_HIDDEN_TYPES)
   const [driftOpen, setDriftOpen] = useState(false)
   const [hover, setHover] = useState<NodeId | null>(null)
   // The nodes the next region frame should hold in view: an arrival's cited set, or one selected node.
@@ -587,15 +595,13 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
   }, [clearTarget, keepClear])
 
   const toggleType = useCallback((type: NodeTypeId) => {
-    setHiddenTypes((current) => {
-      const next = new Set(current)
-      if (next.has(type))
-        next.delete(type)
-      else
-        next.add(type)
-      return next
-    })
-  }, [])
+    const next = new Set(hiddenTypes)
+    if (next.has(type))
+      next.delete(type)
+    else
+      next.add(type)
+    setHiddenTypes(next)
+  }, [hiddenTypes, setHiddenTypes])
 
   const [legendOpen, setLegendOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
@@ -668,11 +674,15 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
       setLegendInline(used + measure.getBoundingClientRect().width + gap <= room)
     }
     check()
+    // The breadcrumb and the counts change width as a region opens, without the band itself changing,
+    // so each fixed item is watched too, and the legend folds away before it collides with them.
     const observer = new ResizeObserver(check)
     observer.observe(bar)
     observer.observe(measure)
+    for (const element of bar.querySelectorAll<HTMLElement>('[data-toolbar-fixed]'))
+      observer.observe(element)
     return () => observer.disconnect()
-  }, [source.isLoading, ontology, index.regions.length])
+  }, [source.isLoading, ontology, index.regions.length, region])
 
   if (isEmpty) {
     // Named by the ontology's unit-bearing role, so the copy reads right for any ontology, not just DDD.
@@ -808,6 +818,41 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
               {totalDrift}
             </span>
           </button>
+          {/* Export sits at the band's end with the map's other output, apart from the zoom tools, which only move the view.
+              It takes what is drawn now, the overview or the open region, as one file. */}
+          <Popover open={exportOpen} onOpenChange={setExportOpen}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t('graph.export.buttonTooltip')}
+                    disabled={exporting}
+                    data-toolbar-fixed
+                    className="grid size-9 shrink-0 place-items-center rounded-sm border-[1.5px] border-rule text-foreground hover:bg-accent disabled:opacity-40"
+                  >
+                    <Download className="size-3.5" />
+                  </button>
+                </PopoverTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t('graph.export.buttonTooltip')}</TooltipContent>
+            </Tooltip>
+            <PopoverContent align="end" className="flex w-44 flex-col gap-0.5 p-1.5">
+              <p className="px-2 pb-1 pt-0.5 text-2xs font-medium text-muted-foreground">
+                {region ? t('graph.export.region', { region: cardTitle(byId.get(region)?.name ?? region) }) : t('graph.export.overview')}
+              </p>
+              {(['png', 'svg'] as const).map(format => (
+                <button
+                  key={format}
+                  type="button"
+                  onClick={() => void exportImage(format)}
+                  className="flex min-h-8 items-center gap-2 rounded-sm px-2 text-left text-xs font-medium hover:bg-accent"
+                >
+                  {t(`graph.export.${format}`)}
+                </button>
+              ))}
+            </PopoverContent>
+          </Popover>
         </div>
       </div>
 
@@ -864,68 +909,18 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
 
         <div className="absolute bottom-3.5 left-3.5 flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-sm">
           {/* Search heads the group, as the way to a node by name rather than by looking. */}
-          {onOpenSearch && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={t('graph.toolbar.searchNodes')}
-                  aria-keyshortcuts="Meta+K"
-                  onClick={onOpenSearch}
-                  className="grid size-9 place-items-center border-b border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Search className="size-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right">{t('graph.toolbar.searchNodesTooltip')}</TooltipContent>
-            </Tooltip>
-          )}
           {[
             { label: t('graph.map.zoomIn'), icon: Plus, run: () => zoomBy(1.25) },
             { label: t('graph.map.zoomOut'), icon: Minus, run: () => zoomBy(0.8) },
             { label: t('graph.map.fit'), icon: Maximize, run: fit },
           ].map(control => (
-            <button key={control.label} type="button" title={control.label} aria-label={control.label} onClick={() => control.run()} className="grid size-9 place-items-center border-b border-border text-muted-foreground hover:bg-accent hover:text-foreground">
+            <button key={control.label} type="button" title={control.label} aria-label={control.label} onClick={() => control.run()} className="grid size-9 place-items-center border-b border-border text-muted-foreground last:border-b-0 hover:bg-accent hover:text-foreground">
               <control.icon className="size-3.5" />
             </button>
           ))}
-          {/* Export sits with zoom and fit, since each acts on the drawing once and returns.
-              It takes what is drawn now, the overview or the open region, as one file. */}
-          <Popover open={exportOpen} onOpenChange={setExportOpen}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={t('graph.export.buttonTooltip')}
-                    disabled={exporting}
-                    className="grid size-9 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-                  >
-                    <Download className="size-3.5" />
-                  </button>
-                </PopoverTrigger>
-              </TooltipTrigger>
-              <TooltipContent side="right">{t('graph.export.buttonTooltip')}</TooltipContent>
-            </Tooltip>
-            <PopoverContent side="right" align="end" className="flex w-44 flex-col gap-0.5 p-1.5">
-              <p className="px-2 pb-1 pt-0.5 text-2xs font-medium text-muted-foreground">
-                {region ? t('graph.export.region', { region: cardTitle(byId.get(region)?.name ?? region) }) : t('graph.export.overview')}
-              </p>
-              {(['png', 'svg'] as const).map(format => (
-                <button
-                  key={format}
-                  type="button"
-                  onClick={() => void exportImage(format)}
-                  className="flex min-h-8 items-center gap-2 rounded-sm px-2 text-left text-xs font-medium hover:bg-accent"
-                >
-                  {t(`graph.export.${format}`)}
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
         </div>
         {exportFailed && (
-          <p role="alert" className="absolute bottom-3.5 left-16 flex max-w-64 items-center gap-2 rounded-md border border-danger-border bg-danger-muted px-2.5 py-1.5 text-xs text-danger-ink">
+          <p role="alert" className="absolute right-3.5 top-3.5 z-20 flex max-w-64 items-center gap-2 rounded-md border border-danger-border bg-danger-muted px-2.5 py-1.5 text-xs text-danger-ink">
             {t('graph.export.failed')}
             <button type="button" onClick={() => setExportFailed(false)} aria-label={t('common.close')} className="rounded-sm p-0.5 hover:bg-danger/10">
               <X className="size-3.5" />

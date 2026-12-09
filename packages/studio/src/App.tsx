@@ -472,7 +472,7 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
   onOpenSearch: () => void
 }) {
   const { t } = useTranslation()
-  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed, driftRequested, clearDriftRequest } = state
+  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed, driftRequested, clearDriftRequest, mapRegion, setMapRegion, hiddenTypes, setHiddenTypes } = state
   // Only fetched once somebody asks to see the arrival on its own.
   // Until then the whole graph is drawn and the arrival is marked inside it.
   const narrowedSource = useSubgraphDataSource(workspaceId, narrowed && arrival ? arrival.ids : NO_ARRIVAL)
@@ -488,7 +488,7 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
     <ReferencePeekOverride kind={NODE_REFERENCE_KIND} onOpen={revealNode}>
       <div className="relative flex h-full flex-col overflow-hidden">
         <PageActions>
-          <GraphSurfaceActions view={view} onViewChange={setView} focusMode={focusMode} onFocusChange={setFocusMode} hasSelection={selectedNodeId !== null} />
+          <GraphSurfaceActions view={view} onViewChange={setView} focusMode={focusMode} onFocusChange={setFocusMode} hasSelection={selectedNodeId !== null} onOpenSearch={onOpenSearch} />
         </PageActions>
         {arrival && (
           <div className="flex shrink-0 items-center gap-2 border-b border-signal-border bg-signal-muted px-4 py-2">
@@ -537,7 +537,10 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
           centerRequest={centerRequest}
           driftRequested={driftRequested}
           onDriftOpened={clearDriftRequest}
-          onOpenSearch={onOpenSearch}
+          region={mapRegion}
+          onRegionChange={setMapRegion}
+          hiddenTypes={hiddenTypes}
+          onHiddenTypesChange={setHiddenTypes}
           {...(onStartBootstrap ? { onStartBootstrap } : {})}
         />
       </div>

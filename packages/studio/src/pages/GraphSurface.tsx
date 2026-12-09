@@ -1,12 +1,17 @@
-import type { EdgeId, NodeId } from '@braidhq/schema'
+import type { EdgeId, NodeId, NodeTypeId } from '@braidhq/schema'
 import type { GraphDataSource } from '@/components/graph/GraphDataSource'
 import type { GraphView } from '@/components/graph/GraphToolbar'
-import { useCallback, useState } from 'react'
+import { Search } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FocusToggle, ViewToggle } from '@/components/graph/GraphToolbar'
 import { GraphMap } from '@/components/graph/map/GraphMap'
+import { useRegions } from '@/components/graph/map/useRegions'
 import { useFocusedSelection } from '@/components/graph/useFocusedSelection'
 import { optional } from '@/lib/optional'
-import { GraphTablePage } from './GraphTable'
+import { GraphTablePage, type TableScope } from './GraphTable'
+
+const NO_HIDDEN_TYPES: ReadonlySet<NodeTypeId> = new Set()
 
 export type { GraphView } from '@/components/graph/GraphToolbar'
 
@@ -46,8 +51,11 @@ export interface GraphSurfaceProps {
   /** Called once the map has opened the drawer, so the request is not repeated on the next visit. */
   onDriftOpened?: () => void
   onStartBootstrap?: () => void
-  /** Opens the command palette's node search, offered from the map's controls and the table's band. */
-  onOpenSearch?: () => void
+  /** The map's open region and hidden types, shared with the table so both views show the same nodes. */
+  region?: NodeId | null
+  onRegionChange?: (region: NodeId | null) => void
+  hiddenTypes?: ReadonlySet<NodeTypeId>
+  onHiddenTypesChange?: (types: ReadonlySet<NodeTypeId>) => void
 }
 
 /**
@@ -70,12 +78,30 @@ export function GraphSurface({
   driftRequested,
   onDriftOpened,
   onStartBootstrap,
-  onOpenSearch,
+  region,
+  onRegionChange,
+  hiddenTypes,
+  onHiddenTypesChange,
 }: GraphSurfaceProps) {
+  const regions = useRegions(workspaceId)
+  // The table reads the live graph through the map's scope. A narrowed source is already its own scope.
+  const scope = useMemo<TableScope | undefined>(() => {
+    if (source || (!region && (hiddenTypes?.size ?? 0) === 0))
+      return undefined
+    const members = region ? new Set<NodeId>([region, ...(regions?.index.members.get(region) ?? [])]) : undefined
+    return {
+      ...(region ? { regionName: regions?.byId.get(region)?.name ?? region } : {}),
+      ...(members ? { memberIds: members } : {}),
+      hiddenTypes: hiddenTypes ?? NO_HIDDEN_TYPES,
+    }
+  }, [source, region, hiddenTypes, regions])
   const table = (
     <GraphTablePage
       workspaceId={workspaceId}
-      {...optional({ source, emphasizeAdded, onOpenSearch })}
+      {...optional({ source, emphasizeAdded })}
+      {...(scope ? { scope } : {})}
+      {...(onRegionChange ? { onClearRegion: () => onRegionChange(null) } : {})}
+      {...(onHiddenTypesChange ? { onShowAllTypes: () => onHiddenTypesChange(NO_HIDDEN_TYPES) } : {})}
       selectedNodeId={selectedNodeId}
       onSelectNode={onSelectNode}
       selectedEdgeId={selectedEdgeId}
@@ -88,7 +114,7 @@ export function GraphSurface({
     return (
       <GraphMap
         workspaceId={workspaceId}
-        {...optional({ centerRequest, spotlightIds, driftRequested, onDriftOpened, onStartBootstrap, onOpenSearch })}
+        {...optional({ centerRequest, spotlightIds, driftRequested, onDriftOpened, onStartBootstrap, region, onRegionChange, hiddenTypes, onHiddenTypesChange })}
         selectedNodeId={selectedNodeId}
         onSelectNode={onSelectNode}
         selectedEdgeId={selectedEdgeId}
@@ -133,6 +159,9 @@ export function useGraphSurfaceState(initialView: GraphView = 'map') {
   // since the map mounts afresh on every visit and a counter would reopen the drawer each time.
   const [driftRequested, setDriftRequested] = useState(false)
   const requestDrift = useCallback(() => setDriftRequested(true), [])
+  // The map's open region and the types its legend hides, held here so the table shows the same nodes.
+  const [mapRegion, setMapRegion] = useState<NodeId | null>(null)
+  const [hiddenTypes, setHiddenTypes] = useState<ReadonlySet<NodeTypeId>>(NO_HIDDEN_TYPES)
   const clearDriftRequest = useCallback(() => setDriftRequested(false), [])
   const setArrival = useCallback((next: GraphArrival) => {
     setArrivalState(next)
@@ -156,6 +185,10 @@ export function useGraphSurfaceState(initialView: GraphView = 'map') {
     driftRequested,
     requestDrift,
     clearDriftRequest,
+    mapRegion,
+    setMapRegion,
+    hiddenTypes,
+    setHiddenTypes,
   }
 }
 
@@ -163,7 +196,9 @@ export function useGraphSurfaceState(initialView: GraphView = 'map') {
  * The canonical view switch, with Focus beside it in both views:
  * a node focused on the map opens the table narrowed to its neighbourhood.
  */
-export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChange, hasSelection }: {
+export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChange, hasSelection, onOpenSearch }: {
+  /** Opens the command palette, which finds nodes by name, the same from either view. */
+  onOpenSearch?: () => void
   view: GraphView
   onViewChange: (v: GraphView) => void
   focusMode: boolean
@@ -173,8 +208,30 @@ export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChan
   // Shared by both views, as it always was: a node picked and focused on the map opens the table narrowed to its neighbourhood.
   return (
     <div className="flex items-center gap-1.5 md:gap-2">
+      {onOpenSearch && <SearchNodesButton onOpen={onOpenSearch} />}
       <FocusToggle active={focusMode} disabled={!hasSelection} onChange={onFocusChange} />
       <ViewToggle view={view} onChange={onViewChange} />
     </div>
+  )
+}
+
+/**
+ * Search, set in the header where a reader looks for it, shaped like the field it opens rather than a bare icon.
+ * The map and the table both search through the command palette, so they share this one control.
+ */
+function SearchNodesButton({ onOpen }: { onOpen: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-keyshortcuts="Meta+K"
+      aria-label={t('graph.toolbar.searchNodes')}
+      className="flex h-8 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-9 md:w-52"
+    >
+      <Search className="size-3.5 shrink-0" />
+      <span className="flex-1 truncate text-left max-md:sr-only">{t('graph.toolbar.searchNodesPlaceholder')}</span>
+      <kbd className="font-mono text-2xs max-md:hidden">⌘K</kbd>
+    </button>
   )
 }

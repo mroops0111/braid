@@ -10,7 +10,7 @@ import { renderBlock } from '@/components/blocks/renderBlock'
 import { EmptyState } from '@/components/EmptyState'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
 import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
-import { ListRow, ListRowTitle } from '@/components/ListRow'
+import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
 import { StatusBadge } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
 import { SurfaceLayout } from '@/components/SurfaceLayout'
@@ -25,9 +25,15 @@ import { useCanWriteDocuments } from '@/lib/landingSurface'
 import { queryKeys, useModelSnapshot, useOntology, useView, useViewKinds, useViews } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useRun } from '@/lib/useRun'
-import { cn } from '@/lib/utils'
 import { type DocumentGroup, documentsFrom, formsOf, matchesQuery, shelvesOf } from '@/lib/views'
 import { WriteDocumentDialog } from './documents/WriteDocumentDialog'
+
+/** The form a reader last opened for each document, kept for the session, keyed by the document's kind and subject. */
+const lastRead = new Map<string, string>()
+
+function groupKey(group: Pick<DocumentGroup, 'kind' | 'subject'>): string {
+  return `${group.kind}/${group.subject}`
+}
 
 export function DocumentsPage({ workspaceId, onSelectNode }: {
   workspaceId: string
@@ -69,6 +75,11 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
   }, [run?.phase, runId, workspaceId, openPath, queryClient])
 
   const openGroup = groups.find(group => group.views.some(view => view.path === openPath))
+  // Remembered as the reader moves between forms, so returning to this document from the list reopens the one they were reading.
+  useEffect(() => {
+    if (openGroup && openPath)
+      lastRead.set(groupKey(openGroup), openPath)
+  }, [openGroup, openPath])
   const open = openGroup?.views.find(view => view.path === openPath)
 
   // What any registered kind will take as a subject, which is what decides whether this workspace can hold a document.
@@ -160,7 +171,7 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
                   <ul>
                     {shelf.groups.map(group => (
                       <DocumentRow
-                        key={`${group.kind}/${group.subject}`}
+                        key={groupKey(group)}
                         group={group}
                         name={nameById.get(group.subject) ?? group.subject}
                         forms={formsOf(kinds.data?.items ?? [], group.kind)}
@@ -228,46 +239,21 @@ function DocumentRow({ group, name, forms, openPath, onOpen, locale, staleLabel 
   const [first] = group.views
   if (first === undefined)
     return null
-
-  // The forms as tags, each opening its own form in one click, as the list always allowed.
-  // They sit in the row's trailing slot, beside the row's button rather than inside it, since a button cannot hold a button.
-  const tagClass = (current: boolean) => cn(
-    'inline-flex h-6 items-center rounded-sm border px-1.5 text-2xs font-medium transition-colors pointer-coarse:h-8',
-    current ? 'border-rule bg-card text-foreground' : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
-  )
-  const tags = group.views.map(view => (
-    <button
-      key={view.path}
-      type="button"
-      // A pick from the list like the row itself, so a laid-over list puts itself away behind it.
-      data-list-pick
-      aria-current={view.path === openPath || undefined}
-      onClick={() => onOpen(view.path)}
-      className={tagClass(view.path === openPath)}
-    >
-      {labelOf(forms, view, locale)}
-    </button>
-  ))
+  // The form open now, else the one last read, else the first, so coming back to a document picks up where the reader was.
+  const resume = group.views.find(view => view.path === openPath) ?? group.views.find(view => view.path === lastRead.get(groupKey(group))) ?? first
 
   return (
-    <ListRow
-      active={active}
-      onClick={() => onOpen((group.views.find(v => v.path === openPath) ?? first).path)}
-      trailingPlacement="foot"
-      trailing={tags}
-    >
+    <ListRow active={active} onClick={() => onOpen(resume.path)}>
+      {/* Title first and its facts beneath, as every list in Studio reads.
+          The forms are named here and switched above the document, so a form is chosen in one place. */}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex items-start gap-2">
-          <ListRowTitle>{name}</ListRowTitle>
-          {group.stale && (
-            // Out of date waits on a person to regenerate it, so it wears the attention family, said in words.
-            <StatusBadge status="awaitingDecision" label={staleLabel} className="shrink-0" />
-          )}
-        </div>
-        {/* Holds the tags' line clear, laid out as they are, so a set that wraps keeps its room. */}
-        <span aria-hidden className="invisible flex flex-wrap gap-1">
-          {group.views.map(view => <span key={view.path} className={tagClass(false)}>{labelOf(forms, view, locale)}</span>)}
-        </span>
+        <ListRowTitle>{name}</ListRowTitle>
+        <ListRowMeta
+          parts={[
+            group.stale && <StatusBadge key="stale" status="awaitingDecision" label={staleLabel} className="shrink-0" />,
+            ...group.views.map(view => <span key={view.path} className="shrink-0">{labelOf(forms, view, locale)}</span>),
+          ]}
+        />
       </div>
     </ListRow>
   )

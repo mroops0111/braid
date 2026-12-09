@@ -17,6 +17,10 @@ const graph: typeof en = {
   },
   removalsOnly: '這次比較只有移除，請看變更清單。',
   table: {
+    scopeRegion: '區域：{region}',
+    scopeHiddenTypes: '已隱藏 {count} 種類型',
+    clearRegion: '顯示所有區域',
+    showAllTypes: '顯示所有類型',
     nodesTitle: '節點 ({count})',
     edgesTitle: '關係 ({count})',
     noEdges: '沒有可顯示的關係。',
@@ -79,6 +83,7 @@ const graph: typeof en = {
   },
   toolbar: {
     searchNodes: '搜尋節點',
+    searchNodesPlaceholder: '搜尋節點…',
     // Keep the (⌘K) keyboard hint literal in every locale.
     searchNodesTooltip: '搜尋節點 (⌘K)',
     focusButton: '聚焦',

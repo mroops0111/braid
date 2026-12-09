@@ -16,6 +16,10 @@ export const graph = {
   },
   removalsOnly: 'This comparison only removes things. See the list of changes.',
   table: {
+    scopeRegion: 'Region: {region}',
+    scopeHiddenTypes: '{count, plural, one {# type hidden} other {# types hidden}}',
+    clearRegion: 'Show every region',
+    showAllTypes: 'Show every type',
     nodesTitle: 'Nodes ({count})',
     edgesTitle: 'Edges ({count})',
     noEdges: 'No edges to show.',
@@ -78,6 +82,7 @@ export const graph = {
   },
   toolbar: {
     searchNodes: 'Search Nodes',
+    searchNodesPlaceholder: 'Search nodes…',
     // Keep the (⌘K) keyboard hint literal in every locale.
     searchNodesTooltip: 'Search Nodes (⌘K)',
     focusButton: 'Focus',
