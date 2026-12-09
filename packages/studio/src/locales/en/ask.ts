@@ -53,8 +53,6 @@ export const ask = {
   // Shown when the workspace has no skill in the ask category.
   noSkillTitle: 'No Ask Skill',
   noSkillDescription: 'This workspace has no skill in the ask category.',
-  // Only the transcript is named here.
-  // Audience labels come from the ontology that declared them, so a downstream product names its own.
   // The form a run is asked to produce, chosen before it starts.
   form: {
     blocks: 'Interactive',

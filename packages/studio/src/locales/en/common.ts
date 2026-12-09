@@ -1,5 +1,5 @@
 export const common = {
-  // The tabs every record with a run behind it offers, in Ask, Inbox and Build alike.
+  // The tabs a record with a run behind it offers: Basis in Inbox and Build, Transcript there and in Ask.
   recordView: { basis: 'Basis', transcript: 'Transcript' },
   // Actions. Verbs that appear on buttons across the whole app.
   add: 'Add',

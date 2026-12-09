@@ -71,7 +71,7 @@ export function ProposalDetail({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const palette = usePalette(workspaceId)
-  const regionIndex = useRegions(workspaceId)
+  const regions = useRegions(workspaceId)
 
   // Apply and Reject are only meaningful while the proposal is pending.
   // Applied and rejected entries are read-only history.
@@ -119,8 +119,8 @@ export function ProposalDetail({
   })
 
   const placement = useMemo(
-    () => regionIndex ? placeProposal(regionIndex.snapshot, regionIndex.index, proposal.operations, regionIndex.hierarchy) : NO_PLACEMENT,
-    [regionIndex, proposal.operations],
+    () => regions ? placeProposal(regions.snapshot, regions.index, proposal.operations, regions.hierarchy) : NO_PLACEMENT,
+    [regions, proposal.operations],
   )
   const changeIssues = useMemo(() => [...change.nodes, ...change.edges].flatMap(item => item.issues), [change])
 

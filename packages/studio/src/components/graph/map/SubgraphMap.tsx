@@ -19,7 +19,6 @@ import { useMapZoom } from './useMapZoom'
 
 /** The smallest a slice is drawn before it scrolls instead, which keeps the 9.5px type label above 8.5px. */
 const MIN_SCALE = 0.9
-/** How far a framed slice zooms out to fit, and in past its natural size. */
 /** How far the reader may zoom out and in on a slice. */
 const ZOOM_EXTENT: readonly [number, number] = [0.2, 2.5]
 /** The room a fit leaves round the slice, and clear of the zoom controls at the bottom left. */

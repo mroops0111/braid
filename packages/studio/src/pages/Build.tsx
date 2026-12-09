@@ -15,7 +15,7 @@ import { unacknowledgedDrifts } from '@/components/graph/drift'
 import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
 import { type Regions, useRegions } from '@/components/graph/map/useRegions'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
-import { SHEET_CLASS } from '@/components/graph/styleTokens'
+import { DOCKED_ASIDE_CLASS } from '@/components/graph/styleTokens'
 import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
 import { ListRow } from '@/components/ListRow'
 import { RunTranscript } from '@/components/RunTranscript'
@@ -823,10 +823,9 @@ function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose
   }, [onClose])
 
   return (
-    // Beside the board from lg.
-    // Between md and lg it lays over the board from the right, so opening it never squeezes the rows,
+    // Beside the board from xl. Below it lays over the board from the right, so opening it never squeezes the rows,
     // and below md it takes the full width, with its close control as the way back.
-    <aside className={cn(SHEET_CLASS, 'z-20 w-96 shrink-0 max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:shadow-sheet max-md:w-full')}>
+    <aside className={DOCKED_ASIDE_CLASS}>
       <DetailPanel
         title={card.name}
         onClose={onClose}

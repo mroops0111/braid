@@ -130,24 +130,24 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   }, [workspaceId])
 
   const palette = usePalette(workspaceId)
-  const regionIndex = useRegions(workspaceId)
+  const regions = useRegions(workspaceId)
   const runs = useRuns(workspaceId)
   const runsById = useMemo(() => new Map((runs.data?.items ?? []).map(run => [run.runId as string, run])), [runs.data])
   // Placed against the graph once per item, since a queue row and the detail both lead with where the change lands.
   const placements = useMemo(() => {
     const out = new Map<string, Placement>()
-    if (!regionIndex)
+    if (!regions)
       return out
     for (const item of items) {
       if (item.kind === 'proposal')
-        out.set(item.id, placeProposal(regionIndex.snapshot, regionIndex.index, item.record.operations, regionIndex.hierarchy))
+        out.set(item.id, placeProposal(regions.snapshot, regions.index, item.record.operations, regions.hierarchy))
       else if (item.kind === 'question')
-        out.set(item.id, placeClarification(regionIndex.snapshot, regionIndex.index, item.record))
+        out.set(item.id, placeClarification(regions.snapshot, regions.index, item.record))
       else if (item.kind === 'parked')
-        out.set(item.id, placeClarification(regionIndex.snapshot, regionIndex.index, item.questions[0]!))
+        out.set(item.id, placeClarification(regions.snapshot, regions.index, item.questions[0]!))
     }
     return out
-  }, [items, regionIndex])
+  }, [items, regions])
   const groups = useMemo(() => groupByRun(shown), [shown])
   // The order rows are drawn in, which is what j and k step through.
   const ordered = useMemo(() => groups.flatMap(group => group.items), [groups])
@@ -306,7 +306,6 @@ type DetailView = 'question' | 'change' | 'live' | 'basis' | typeof TRANSCRIPT_V
  * The decision is the first view, with the run's basis and its transcript beside it, as Ask lays out an answer.
  * A running item has no decision yet, so it offers the run live and its transcript.
  */
-
 function ItemDetail({ workspaceId, item, onComplete, onSettled, onReceipt, proposalView, onProposalViewChange }: {
   workspaceId: string
   item: Item

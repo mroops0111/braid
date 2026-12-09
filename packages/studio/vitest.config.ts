@@ -20,6 +20,7 @@ export default defineConfig({
         'src/lib/brands.ts',
         'src/lib/currentUser.ts',
         'src/lib/errors.ts',
+        'src/lib/keyboard.ts',
         'src/lib/optional.ts',
         'src/lib/prose.ts',
         'src/lib/references/mentionQuery.ts',

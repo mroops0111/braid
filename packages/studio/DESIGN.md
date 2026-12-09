@@ -35,7 +35,7 @@ Type is plain and functional. Hierarchy comes from size and weight, never from l
 - **Sizes**: four steps cover the app.
   - `text-2xs` for meta only, such as a time, a count, or an id under a title.
   - `text-xs` is the interface default, for labels, controls, table rows, and pane prose.
-  - `text-sm` for reading prose, page titles, and a list row's title, which is what a reader scans a queue by.
+  - `text-sm` for reading prose, page titles, and a list row's title, which is what a reader scans a queue by. A table's rows, such as Build's board, keep `text-xs`.
   - `text-base` for a detail pane's title.
 - **Section titles** are `text-xs font-medium text-muted-foreground`, in sentence case. Interface text is never uppercased or letter-spaced, because both break Chinese into spaced-out characters.
 - **The one exception** is the type label on a map plate and on `NodeTypeBadge`. It is an ontology label set as signage, in small caps.

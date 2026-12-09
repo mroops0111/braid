@@ -5,9 +5,12 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
 }
 
-/** Whether a key press comes from inside a dialog or menu, which owns the keyboard while it is open. */
+/** What counts as an overlay that owns the keyboard while it is open: a dialog, a menu, or a listbox. */
+const OVERLAY_SELECTOR = '[role="dialog"], [role="menu"], [role="listbox"]'
+
+/** Whether a key press comes from inside a dialog, menu or listbox, which owns the keyboard while it is open. */
 export function isInsideOverlay(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && target.closest('[role="dialog"], [role="menu"]') !== null
+  return target instanceof HTMLElement && target.closest(OVERLAY_SELECTOR) !== null
 }
 
 /**
@@ -15,5 +18,5 @@ export function isInsideOverlay(target: EventTarget | null): boolean {
  * Radix unmounts each of them when it closes, so being in the page means being open.
  */
 export function isOverlayOpen(): boolean {
-  return document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null
+  return document.querySelector(OVERLAY_SELECTOR) !== null
 }
