@@ -14,6 +14,7 @@ import {
   PluginRegistry,
   ValidationError,
   WorkspaceBootstrapService,
+  WritingStyleService,
 } from '@braidhq/core'
 import { InMemoryWorkspaceEventBus } from '@braidhq/core/in-memory'
 import { AgentId, AgentKind, StorageKind as StorageKindSchema } from '@braidhq/schema'
@@ -59,6 +60,8 @@ import { FsSourceSyncStateRepository } from './infrastructure/source/FsSourceSyn
 import { FsSourceUnitDigest } from './infrastructure/source/FsSourceUnitDigest.js'
 import { FsSourceUnitObservationRepository } from './infrastructure/source/FsSourceUnitObservationRepository.js'
 import { listUnitItems, unitBearingRolesOf } from './infrastructure/source/unitScan.js'
+import { FsWorkspaceStyleSource } from './infrastructure/style/FsWorkspaceStyleSource.js'
+import { SubeditStyleChecker } from './infrastructure/style/SubeditStyleChecker.js'
 import { ensureWorkspaceOwners } from './infrastructure/users/ensureWorkspaceOwners.js'
 import { UserDirectoryFromRegistry } from './infrastructure/users/UserDirectoryFromRegistry.js'
 import { UserRegistryFile } from './infrastructure/users/UserRegistryFile.js'
@@ -524,6 +527,13 @@ export async function composeFsAppWithRegistry(
     const dir = typeof ref.directory === 'string' ? ref.directory : fileURLToPath(ref.directory)
     return { skillNamespace: ref.skillNamespace, path: dir as AbsolutePath }
   })
+  // The writing style descriptions are checked against, and the guide every session reads.
+  // subedit runs through the same `uvx` the gateway does, so without it only braid's own form checks run.
+  const writingStyle = new WritingStyleService({
+    pluginRegistry,
+    source: new FsWorkspaceStyleSource(),
+    ...(uvxBin ? { checker: new SubeditStyleChecker({ uvxBin }) } : {}),
+  })
   const skillRunner = new SubprocessSkillRunner({
     runTokens,
     outputGate,
@@ -550,6 +560,7 @@ export async function composeFsAppWithRegistry(
       const ontology = pluginRegistry.findOntology(workspace.productManifest.ontologyId)
       return ontology?.sourceRoles ?? []
     },
+    renderWritingStyle: workspace => writingStyle.guide(workspace),
     resolveAudiences: (workspace) => {
       const ontology = pluginRegistry.findOntology(workspace.productManifest.ontologyId)
       return ontology?.audiences ?? []
@@ -568,6 +579,7 @@ export async function composeFsAppWithRegistry(
   const workspacesRoot = join(braidHome, 'workspaces') as AbsolutePath
   const userDirectory = new UserDirectoryFromRegistry(userRegistry)
   const deps = composeApp({
+    writingStyle,
     workspaceRepository,
     proposalRepository,
     clarificationRepository,

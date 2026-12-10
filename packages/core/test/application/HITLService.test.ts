@@ -5,6 +5,7 @@ import type {
   NodeTypeId,
   ProposalId,
   SkillRunId,
+  SourceRole,
   UserId,
   ValidationCode,
   WorkspaceId,
@@ -26,6 +27,7 @@ import {
   PluginRegistry,
   ValidationError,
   WorkspaceService,
+  WritingStyleService,
 } from '../../src/index.js'
 
 const userId = 'u-1' as UserId
@@ -45,6 +47,7 @@ async function setupFixture(options: {
   pluginRegistry?: PluginRegistry
   /** Run records the service reads to tell a watched run from an unwatched one. */
   runs?: readonly { runId: SkillRunId, unattended?: boolean }[]
+  writingStyle?: WritingStyleService
 } = {}): Promise<HITLFixture> {
   const workspaceRepo = new InMemoryWorkspaceRepository()
   const workspace = makeWorkspace({ id: mintTestId('ws') }) as Workspace
@@ -65,6 +68,7 @@ async function setupFixture(options: {
     modelValidationService,
     workspaceService,
     clock,
+    ...(options.writingStyle ? { writingStyle: options.writingStyle } : {}),
     ...(options.runs
       ? {
           runRepository: {
@@ -536,5 +540,40 @@ describe('HITLService', () => {
         fixture.service.markClarificationApplied(clarification.id, userId, proposalId),
       ).rejects.toThrow(ConflictError)
     })
+  })
+})
+
+describe('submitProposal with a writing style', () => {
+  it('stores the operations with the style\'s mechanical fixes applied', async () => {
+    const pluginRegistry = new PluginRegistry()
+    const writingStyle = new WritingStyleService({
+      pluginRegistry,
+      checker: {
+        review: async (_config, documents) => ({
+          fixed: new Map(documents.map(document => [document.key, document.text.replace('MCP協定', 'MCP 協定')])),
+          findings: [],
+        }),
+      },
+    })
+    const { service, workspaceId } = await setupFixture({ pluginRegistry, writingStyle })
+
+    const proposal = await service.submitProposal({
+      workspaceId,
+      operations: [{
+        operation: 'addNode',
+        payload: {
+          id: 'rule.mcp' as NodeId,
+          type: 'rule' as NodeTypeId,
+          name: 'MCP',
+          description: '使用MCP協定。',
+          status: 'draft',
+          metadata: { sourceReferences: [], missingRoles: ['intent' as SourceRole] },
+        },
+      }],
+      generatedBy: 'ddd:extract' as never,
+      rationale: 'Adds one rule.',
+    })
+
+    expect(proposal.operations[0]).toMatchObject({ payload: { description: '使用MCP 協定。' } })
   })
 })

@@ -4,6 +4,7 @@ import process from 'node:process'
 import { createLogger } from '@braidhq/core'
 import { GATEWAY_REQUIREMENT } from './infrastructure/mcp/mcpGatewaySettings.js'
 import { reapOrphanRuns } from './infrastructure/skill/orphanReaper.js'
+import { SUBEDIT_REQUIREMENT } from './infrastructure/style/SubeditStyleChecker.js'
 
 /**
  * The blocking startup pass, run once after composition, before the server accepts requests.
@@ -77,6 +78,7 @@ export async function startupAfterServe(deps: AppDependencies): Promise<void> {
   // Warm the MCP gateway package so the first skill run's braid-core connects fast,
   // rather than paying the uvx cold-start mid-conversation.
   warmGateway()
+  warmSubedit()
 }
 
 // Pre-fetch the openapi-mcp-gateway package,
@@ -90,6 +92,21 @@ function warmGateway(): void {
   child.once('error', () => {})
   child.unref()
   const timer = setTimeout(() => child.kill(), 30_000)
+  timer.unref()
+  child.once('exit', () => clearTimeout(timer))
+}
+
+// Pre-fetch subedit, and Vale behind it, which the first proposal of a fresh deployment would otherwise wait on.
+// Checking one line rather than asking for `--help` is what makes subedit fetch Vale.
+// Best-effort in the same way as the gateway warm-up, so a failure leaves the first check to pay the download.
+function warmSubedit(): void {
+  const uvxBin = process.env.BRAID_UVX_BIN || 'uvx'
+  const child = spawn(uvxBin, ['-q', '--from', SUBEDIT_REQUIREMENT, 'subedit', 'check', '-', '--stdin-filename', 'warm.md'], { stdio: ['pipe', 'ignore', 'ignore'] })
+  child.once('error', () => {})
+  child.stdin.on('error', () => {})
+  child.stdin.end('Warm.\n')
+  child.unref()
+  const timer = setTimeout(() => child.kill(), 120_000)
   timer.unref()
   child.once('exit', () => clearTimeout(timer))
 }

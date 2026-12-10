@@ -113,6 +113,11 @@ export interface SubprocessSkillRunnerDeps {
    * Absent means a product whose readers do not split, and then nothing about audiences is required or injected.
    */
   readonly resolveAudiences?: (workspace: Workspace) => readonly AudienceDescriptor[]
+  /**
+   * Renders the workspace's writing style, which the session holds as a file a prompt reads.
+   * Rendered when the session is built, so a run reads the style its proposals are checked against.
+   */
+  readonly renderWritingStyle?: (workspace: Workspace) => Promise<string>
 }
 
 interface ActiveRun {
@@ -276,6 +281,7 @@ export class SubprocessSkillRunner implements SkillRunner {
         ...this.audiencesEnv(workspace),
         // Absolute paths to the reference docs a prompt may Read, so no SKILL.md carries a location of its own.
         ...this.referenceEnv(workspace, skillId, sessionDir),
+        ...(this.deps.renderWritingStyle ? { BRAID_WRITING_STYLE: writingStylePath(sessionDir) } : {}),
         // The form this run was settled on, told rather than left to be inferred.
         // The spec is what enforces it, since the operations are genuinely absent.
         // A prompt left to notice their absence goes looking for them,
@@ -781,6 +787,11 @@ export class SubprocessSkillRunner implements SkillRunner {
       }
     }
 
+    if (this.deps.renderWritingStyle) {
+      await mkdir(sessionDir, { recursive: true })
+      await writeFile(writingStylePath(sessionDir), await this.deps.renderWritingStyle(workspace), 'utf-8')
+    }
+
     return sessionDir
   }
 
@@ -884,4 +895,9 @@ export class SubprocessSkillRunner implements SkillRunner {
 async function defaultSpawn(): Promise<SpawnFn> {
   const mod = await import('node:child_process')
   return (command, args, options) => mod.spawn(command, [...args], options)
+}
+
+/** Where a session holds its workspace's writing style, beside the bundles rather than inside one namespace's. */
+function writingStylePath(sessionDir: string): string {
+  return join(sessionDir, 'writing-style.md')
 }

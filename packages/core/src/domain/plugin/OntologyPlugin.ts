@@ -1,4 +1,5 @@
 import type { AudienceDescriptor, BatchUnit, EdgeTypeId, LocalizedText, ModelSnapshot, NodeStatus, NodeTypeId, OntologyId, SkillId, SourceRole, ValidationIssue } from '@braidhq/schema'
+import type { DescriptionTemplate } from '../style/DescriptionTemplate.js'
 import type { Plugin } from './Plugin.js'
 
 /**
@@ -51,6 +52,12 @@ export interface NodeTypeDescriptor {
     readonly expandedUnder?: NodeTypeId
     readonly section?: string
   }
+  /**
+   * The sections a description of this type holds, which the writing-style check enforces at warning level.
+   * A workspace replaces it under `[templates.<type id>]` in its own `subedit.toml`.
+   * Absent, the description's form is left free.
+   */
+  readonly descriptionTemplate?: DescriptionTemplate
 }
 
 export interface EdgeTypeDescriptor {

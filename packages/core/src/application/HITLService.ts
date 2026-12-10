@@ -29,6 +29,7 @@ import type { UnitLister } from './BatchService.js'
 import type { ModelValidationService } from './ModelValidationService.js'
 import type { WorkspaceEventBus } from './WorkspaceEventBus.js'
 import type { WorkspaceService } from './WorkspaceService.js'
+import type { WritingStyleService } from './WritingStyleService.js'
 import { SourceId, UserId } from '@braidhq/schema'
 import { ConflictError, ValidationError } from '../domain/errors.js'
 import { Clarification } from '../domain/hitl/Clarification.js'
@@ -59,6 +60,8 @@ export interface HITLServiceDeps {
   unitLister?: UnitLister
   sourceUnitDigest?: SourceUnitDigest
   eventBus?: WorkspaceEventBus
+  /** Applies the writing style's mechanical fixes to the descriptions a proposal carries. */
+  writingStyle?: WritingStyleService
   // Both required together. Absence makes the commit hook a no-op.
   history?: WorkspaceHistory
   modelSerializer?: ModelSerializer
@@ -172,7 +175,8 @@ export class HITLService {
 
   async submitProposal(draft: ProposalCreate & { submitterId?: UserId }): Promise<Proposal> {
     await this.assertRunMaySubmit(draft.workspaceId, draft.skillRunId, proposalSubmission)
-    await this.assertOperationsValid(draft.workspaceId, draft.operations)
+    const operations = await this.polishedOperations(draft.workspaceId, draft.operations)
+    await this.assertOperationsValid(draft.workspaceId, operations)
     const run = await this.runBehind(draft.workspaceId, draft.skillRunId)
     const generatedBy = run?.record.skillId ?? draft.generatedBy
     if (!generatedBy)
@@ -184,7 +188,7 @@ export class HITLService {
       id: newProposalId(),
       workspaceId: draft.workspaceId,
       status: 'pending',
-      operations: draft.operations,
+      operations,
       generatedBy,
       generatedAt,
       rationale: draft.rationale,
@@ -458,6 +462,22 @@ export class HITLService {
       const workspace = await this.deps.workspaceService.findById(workspaceId)
       return body(workspace)
     })
+  }
+
+  /**
+   * The operations with the writing style's mechanical fixes applied to their descriptions,
+   * so a proposal is stored as it will be applied, and the agent never spends a turn on spacing.
+   * What needs a rewrite is left for the review pane, which asks for it again on its own check.
+   */
+  private async polishedOperations(
+    workspaceId: WorkspaceId,
+    operations: readonly GraphOperation[],
+  ): Promise<GraphOperation[]> {
+    if (!this.deps.writingStyle)
+      return [...operations]
+    const workspace = await this.deps.workspaceService.findById(workspaceId)
+    const snapshot = await this.deps.modelRepository.load(workspaceId)
+    return [...(await this.deps.writingStyle.polish(workspace, snapshot, operations)).operations]
   }
 
   private async assertOperationsValid(
