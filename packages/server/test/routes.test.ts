@@ -15,6 +15,7 @@ import { dddOntology } from '@braidhq/ontology-ddd'
 import { makeClarification, T0 } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { buildTestApp } from './helpers/buildApp.js'
+import { fileProposal } from './helpers/fileProposal.js'
 import { readJson } from './helpers/readJson.js'
 
 const workspaceId = 'w-1' as WorkspaceId
@@ -67,18 +68,14 @@ interface NodeBody {
   type: string
 }
 
-describe('POST /workspaces/:ws/proposals', () => {
+describe('filing a proposal through a draft', () => {
   it('creates a pending proposal with a server-minted id and generatedAt', async () => {
     const { app } = await buildTestApp()
 
-    const response = await app.request(`/workspaces/${workspaceId}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operations: [{ operation: 'addNode', payload: validNodePayload() }],
-        generatedBy: 'extract',
-        rationale: 'creating via POST',
-      }),
+    const response = await fileProposal(app, workspaceId, {
+      operations: [{ operation: 'addNode', payload: validNodePayload() }],
+      generatedBy: 'extract',
+      rationale: 'creating via POST',
     })
 
     expect(response.status).toBe(201)
@@ -92,11 +89,7 @@ describe('POST /workspaces/:ws/proposals', () => {
   it('returns 400 when the body is missing required fields', async () => {
     const { app } = await buildTestApp()
 
-    const response = await app.request(`/workspaces/${workspaceId}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operations: [] }),
-    })
+    const response = await fileProposal(app, workspaceId, { operations: [] })
 
     expect(response.status).toBe(400)
   })

@@ -1,11 +1,13 @@
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { AppDependencies } from '../../src/composeApp.js'
+import type { ProposalToFile } from '../helpers/fileProposal.js'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app.js'
 import { composeFsApp } from '../../src/composeFsApp.js'
+import { fileProposal } from '../helpers/fileProposal.js'
 import { readJson } from '../helpers/readJson.js'
 
 /**
@@ -101,11 +103,7 @@ describe('e2e: scaffold → submit → validate → apply (post-Model-A-refactor
   }
 
   async function submitProposal(wsId: string, body: string): Promise<Response> {
-    return app.request(`/workspaces/${wsId}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    })
+    return fileProposal(app, wsId, JSON.parse(body) as ProposalToFile)
   }
 
   it('routes a valid proposal through both framework and ontology validators', async () => {

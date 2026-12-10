@@ -17,6 +17,7 @@ import {
   NotFoundError,
   PluginRegistry,
   ProposalDraftService,
+  ProposalDraftStore,
   ValidationError,
   WorkspaceService,
 } from '../../src/index.js'
@@ -60,10 +61,11 @@ async function setup() {
     clock: new FixedClock(),
     eventBus,
   })
-  const drafts = new ProposalDraftService({ hitlService, modelRepository, modelValidationService, workspaceService })
+  const store = new ProposalDraftStore()
+  const drafts = new ProposalDraftService({ hitlService, modelRepository, modelValidationService, workspaceService, store })
   const workspaceId: WorkspaceId = workspace.id
   const opened = await drafts.open({ workspaceId, owner, fields })
-  return { drafts, workspaceId, draftId: opened.id, proposalRepository, modelRepository, eventBus }
+  return { drafts, store, workspaceId, draftId: opened.id, proposalRepository, modelRepository, eventBus }
 }
 
 describe('ProposalDraftService', () => {
@@ -169,10 +171,10 @@ describe('ProposalDraftService', () => {
   })
 
   it('discards only the drafts of the run that ended', async () => {
-    const { drafts, workspaceId, draftId } = await setup()
+    const { drafts, store, workspaceId, draftId } = await setup()
     const other: DraftOwner = { runId: 'skill-run-2' as SkillRunId }
     const kept = await drafts.open({ workspaceId, owner: other, fields })
-    const discarded = drafts.discardRun(RUN)
+    const discarded = store.discardRun(RUN)
     expect(discarded.map(draft => draft.id)).toEqual([draftId])
     expect(() => drafts.get(workspaceId, draftId, owner)).toThrow(NotFoundError)
     expect(drafts.get(workspaceId, kept.id, other).id).toBe(kept.id)

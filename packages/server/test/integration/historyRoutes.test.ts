@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app.js'
 import { composeFsApp } from '../../src/composeFsApp.js'
+import { fileProposal } from '../helpers/fileProposal.js'
 import { readJson } from '../helpers/readJson.js'
 
 interface CommitItem { sha: string, message: { kind: string, subject: string, proposalId?: string } }
@@ -42,17 +43,13 @@ describe('history REST routes', () => {
   })
 
   async function applyOne(name: string, id: string): Promise<string> {
-    const submit = await app.request(`/workspaces/${workspaceId}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operations: [{
-          operation: 'addNode',
-          payload: { type: 'command', name, id, metadata: { sourceReferences: [], missingRoles: ['code'] } },
-        }],
-        rationale: name,
-        generatedBy: 'extract',
-      }),
+    const submit = await fileProposal(app, workspaceId, {
+      operations: [{
+        operation: 'addNode',
+        payload: { type: 'command', name, id, metadata: { sourceReferences: [], missingRoles: ['code'] } },
+      }],
+      rationale: name,
+      generatedBy: 'extract',
     })
     const { id: proposalId } = await readJson<{ id: string }>(submit)
     await app.request(`/workspaces/${workspaceId}/proposals/${proposalId}/apply`, {
@@ -157,14 +154,10 @@ describe('history REST routes', () => {
     const v1 = beforeRemove.items[0]!.sha
 
     // Submit + apply a remove proposal to take cmd-rm out of the graph.
-    const removeSubmit = await app.request(`/workspaces/${workspaceId}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operations: [{ operation: 'removeNode', nodeId: 'cmd-rm' }],
-        rationale: 'drop cmd-rm',
-        generatedBy: 'extract',
-      }),
+    const removeSubmit = await fileProposal(app, workspaceId, {
+      operations: [{ operation: 'removeNode', nodeId: 'cmd-rm' }],
+      rationale: 'drop cmd-rm',
+      generatedBy: 'extract',
     })
     const { id: removeId } = await readJson<{ id: string }>(removeSubmit)
     await app.request(`/workspaces/${workspaceId}/proposals/${removeId}/apply`, {

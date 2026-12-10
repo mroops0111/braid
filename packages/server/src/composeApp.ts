@@ -7,6 +7,7 @@ import type {
   EmbeddingRepository,
   ModelRepository,
   ModelSerializer,
+  ProposalDraftStore,
   ProposalRepository,
   ReactorCycleRepository,
   RunRepository,
@@ -22,6 +23,7 @@ import type {
   WorkspaceBootstrapService,
   WorkspaceEventBus,
   WorkspaceHistory,
+
   WorkspaceRepository,
 } from '@braidhq/core'
 import type { AbsolutePath, OntologyId, WorkspaceId } from '@braidhq/schema'
@@ -52,6 +54,7 @@ import {
   ModelService,
   ModelValidationService,
   PluginRegistry,
+  ProposalDraftService,
   ReactorService,
   SourceLoaderRunner,
   SourcePollingService,
@@ -89,6 +92,7 @@ export interface AppDependencies {
   // Core services, always present.
   workspaceService: WorkspaceService
   hitlService: HITLService
+  proposalDraftService: ProposalDraftService
   modelService: ModelService
   modelValidationService: ModelValidationService
   sourceLoaderRunner: SourceLoaderRunner
@@ -247,6 +251,11 @@ export interface ComposeOptions {
    */
   readonly outputGate?: RunOutputGate
   /**
+   * Where drafts are held, shared with the skill runner so a run's drafts go when the run ends.
+   * Absent, the draft service holds its own, which suits a composition with no runner.
+   */
+  readonly proposalDraftStore?: ProposalDraftStore
+  /**
    * Credentials this composition accepts, beyond the sessions Braid issues.
    * A running skill's own token is one,
    * so what a run creates is attributed from the request, rather than from a field it had to fill in.
@@ -398,6 +407,13 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
     ...(options.modelSerializer ? { modelSerializer: options.modelSerializer } : {}),
     ...(options.userDirectory ? { userDirectory: options.userDirectory } : {}),
   })
+  const proposalDraftService = new ProposalDraftService({
+    hitlService,
+    modelRepository,
+    modelValidationService,
+    workspaceService,
+    ...(options.proposalDraftStore ? { store: options.proposalDraftStore } : {}),
+  })
 
   const historyService = options.history && options.bootstrap
     ? new HistoryService({
@@ -490,6 +506,7 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
   return {
     workspaceService,
     hitlService,
+    proposalDraftService,
     ...(viewService ? { viewService } : {}),
     ...(options.viewRepository ? { viewRepository: options.viewRepository } : {}),
     ...(historyService ? { historyService } : {}),

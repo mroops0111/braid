@@ -6,6 +6,8 @@ import { ClaudeCodeAgentBinding } from '@braidhq/agent-claude-code'
 import {
   type AgentBinding,
   ConflictError,
+  ProposalDraft,
+  ProposalDraftStore,
   ServiceUnavailableError,
   SkillManifest,
   type SkillRegistry,
@@ -13,7 +15,7 @@ import {
   type Workspace,
   type WorkspaceEventBus,
 } from '@braidhq/core'
-import { UserId } from '@braidhq/schema'
+import { ProposalChange, ProposalId, UserId } from '@braidhq/schema'
 import { T0 } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { FsRunRepository } from '../../../src/infrastructure/skill/FsRunRepository.js'
@@ -41,6 +43,7 @@ interface BuildRunnerInput {
   readonly category?: SkillCategory
   readonly forms?: readonly OutputForm[]
   readonly calls?: readonly RenderCallName[]
+  readonly proposalDraftStore?: ProposalDraftStore
 }
 
 interface BuiltRunner {
@@ -49,6 +52,8 @@ interface BuiltRunner {
   readonly invocations: readonly MockSpawnRecord[]
   readonly skillRegistry: SkillRegistry
   readonly runRepository: FsRunRepository
+  /** Releases every process scripted with `hold`. */
+  readonly endAll: () => void
 }
 
 async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
@@ -59,7 +64,7 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.calls ? { calls: input.calls } : {}),
   })
   const runRepository = input.runRepository ?? new FsRunRepository()
-  const { spawn, invocations } = createMockSpawn(input.sequence ?? [{ stdoutLines: [], exitCode: 0 }])
+  const { spawn, invocations, endAll } = createMockSpawn(input.sequence ?? [{ stdoutLines: [], exitCode: 0 }])
   const runner = new SubprocessSkillRunner({
     skillRegistry,
     buildAgentBinding: input.buildAgentBinding ?? (descriptor => new ClaudeCodeAgentBinding(descriptor)),
@@ -73,9 +78,10 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.clock ? { clock: input.clock } : {}),
     ...(input.coreGateway ? { coreGateway: input.coreGateway } : {}),
     ...(input.resolveSourceRoles ? { resolveSourceRoles: input.resolveSourceRoles } : {}),
+    ...(input.proposalDraftStore ? { proposalDraftStore: input.proposalDraftStore } : {}),
   })
   const workspace = makeWorkspace({ rootPath: input.rootPath })
-  return { runner, workspace, invocations, skillRegistry, runRepository }
+  return { runner, workspace, invocations, skillRegistry, runRepository, endAll }
 }
 
 async function makeWorkspaceRoot(): Promise<AbsolutePath> {
@@ -285,6 +291,38 @@ describe('SubprocessSkillRunner', () => {
     expect(env?.BRAID_ONTOLOGY_REFERENCE).toBe(join(sessionCwd, '.skill-bundles', 'ddd', 'reference'))
     // Core shipped no reference dir in this run, so the shared var stays unset.
     expect(env?.BRAID_SHARED_REFERENCE).toBeUndefined()
+  })
+
+  // A draft is work nobody has seen, and the run was the only one who could finish it.
+  // Ending quietly would read as a run that had nothing to propose.
+  it('discards a draft its run left unsubmitted, and says so before the run completes', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    const proposalDraftStore = new ProposalDraftStore()
+    const { runner, workspace, endAll } = await buildRunner({
+      rootPath,
+      sequence: [{ stdoutLines: [], exitCode: 0, hold: true }],
+      proposalDraftStore,
+    })
+    const runId = await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
+    const draft = ProposalDraft.open({ id: ProposalId.parse('proposal-left'), workspaceId: workspace.id, owner: { runId }, fields: { rationale: 'Never submitted.' } })
+    proposalDraftStore.save(draft.put([ProposalChange.parse({ operation: 'removeNode', nodeId: 'n-1' })]).draft)
+
+    const events: SkillEvent[] = []
+    await new Promise<void>((resolve) => {
+      const sub = runner.subscribe(runId, (event) => {
+        events.push(event)
+        if (event.type === 'completed') {
+          sub.unsubscribe()
+          queueMicrotask(resolve)
+        }
+      })
+      endAll()
+    })
+
+    const tail = events.slice(-2)
+    expect(tail.map(event => event.type)).toEqual(['error', 'completed'])
+    expect(tail[0]).toMatchObject({ message: expect.stringContaining('proposal-left') })
+    expect(proposalDraftStore.discardRun(runId)).toEqual([])
   })
 
   it('forwards non-zero subprocess exit code into the completed event', async () => {

@@ -12,6 +12,7 @@ import {
   builtinSkillsRoot,
   NotFoundError,
   PluginRegistry,
+  ProposalDraftStore,
   ValidationError,
   WorkspaceBootstrapService,
 } from '@braidhq/core'
@@ -367,6 +368,8 @@ export async function composeFsAppWithRegistry(
   // Attended runs are held to one outcome.
   // A batch that applies its own output opts out per run, since it wants the proposal and the doubt recorded both.
   const outputGate = new RunOutputGate()
+  // Drafts are written through the API and cleared by the runner when their run ends, so both hold the one store.
+  const proposalDraftStore = new ProposalDraftStore()
   const accessTokenVerifiers = [
     runTokens,
     ...(oidcIssuer
@@ -527,6 +530,7 @@ export async function composeFsAppWithRegistry(
   const skillRunner = new SubprocessSkillRunner({
     runTokens,
     outputGate,
+    proposalDraftStore,
     skillRegistry,
     buildAgentBinding: descriptor => pluginRegistry.requireAgentPlugin(descriptor.kind).createBinding(descriptor),
     defaultAgent,
@@ -568,6 +572,7 @@ export async function composeFsAppWithRegistry(
   const workspacesRoot = join(braidHome, 'workspaces') as AbsolutePath
   const userDirectory = new UserDirectoryFromRegistry(userRegistry)
   const deps = composeApp({
+    proposalDraftStore,
     workspaceRepository,
     proposalRepository,
     clarificationRepository,

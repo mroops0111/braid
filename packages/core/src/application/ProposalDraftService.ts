@@ -20,19 +20,20 @@ import type { WorkspaceService } from './WorkspaceService.js'
 import { ConflictError, NotFoundError, ValidationError } from '../domain/errors.js'
 import { ProposalDraft } from '../domain/hitl/ProposalDraft.js'
 import { newProposalId } from '../domain/ids.js'
+import { ProposalDraftStore } from './ProposalDraftStore.js'
 
 export interface ProposalDraftServiceDeps {
   hitlService: HITLService
   modelRepository: ModelRepository
   modelValidationService: ModelValidationService
   workspaceService: WorkspaceService
+  /** Shared with the skill runner, which clears a run's drafts when it ends. Absent, the service holds its own. */
+  store?: ProposalDraftStore
 }
 
 /**
  * Proposals written in pieces before anyone reviews them.
  *
- * A draft lives in this process only.
- * It belongs to a run, and a run does not outlive the process, so there is nothing for a stored draft to come back to.
  * Keeping drafts out of the proposal store also keeps them out of the review queue, the workspace history,
  * and every count of what a run has proposed, none of which should see work still being written.
  *
@@ -40,19 +41,21 @@ export interface ProposalDraftServiceDeps {
  * so a draft is valid at every step and submitting it meets no structural surprise.
  */
 export class ProposalDraftService {
-  private readonly drafts = new Map<ProposalId, ProposalDraft>()
+  private readonly drafts: ProposalDraftStore
   // The tail of each draft's queue of writes, so concurrent calls on one draft apply one after the other.
   private readonly queues = new Map<ProposalId, Promise<unknown>>()
 
-  constructor(private readonly deps: ProposalDraftServiceDeps) {}
+  constructor(private readonly deps: ProposalDraftServiceDeps) {
+    this.drafts = deps.store ?? new ProposalDraftStore()
+  }
 
   async open(input: { workspaceId: WorkspaceId, owner: DraftOwner, fields: ProposalDraftOpen }): Promise<ProposalDraftData> {
     await this.deps.hitlService.assertRunMayPropose(input.workspaceId, runOf(input.owner))
-    const held = [...this.drafts.values()].find(draft => draft.workspaceId === input.workspaceId && draft.isOwnedBy(input.owner))
+    const held = this.drafts.findOpen(input.workspaceId, input.owner)
     if (held)
       throw new ConflictError(`Draft "${held.id}" is already open. Put changes into it, or submit it, rather than opening another.`)
     const draft = ProposalDraft.open({ id: newProposalId(), ...input })
-    this.drafts.set(draft.id, draft)
+    this.drafts.save(draft)
     return draft.toData()
   }
 
@@ -63,7 +66,7 @@ export class ProposalDraftService {
   async update(workspaceId: WorkspaceId, draftId: ProposalId, caller: DraftOwner, patch: ProposalDraftUpdate): Promise<ProposalDraftData> {
     return this.serialize(draftId, async () => {
       const draft = this.require(workspaceId, draftId, caller).update(patch)
-      this.drafts.set(draftId, draft)
+      this.drafts.save(draft)
       return draft.toData()
     })
   }
@@ -99,17 +102,9 @@ export class ProposalDraftService {
         ...(skillRunId ? { skillRunId } : {}),
         ...(submitterId ? { submitterId } : {}),
       })
-      this.drafts.delete(draftId)
+      this.drafts.remove(draftId)
       return proposal
     })
-  }
-
-  /** Forgets every draft the run left unsubmitted, and returns them so the run can be told what it lost. */
-  discardRun(runId: SkillRunId): ProposalDraft[] {
-    const owned = [...this.drafts.values()].filter(draft => draft.isOwnedBy({ runId }))
-    for (const draft of owned)
-      this.drafts.delete(draft.id)
-    return owned
   }
 
   /**
@@ -125,7 +120,7 @@ export class ProposalDraftService {
     const result = await this.deps.modelValidationService.validateOperations(snapshot, draft.toOperations(), workspace)
     if (!result.ok)
       throw new ValidationError(describeRefusal(result.issues), result.issues.filter(issue => issue.severity === 'error'))
-    this.drafts.set(draft.id, draft)
+    this.drafts.save(draft)
     const named = new Set<string>(touched)
     return {
       id: draft.id,

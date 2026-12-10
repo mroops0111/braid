@@ -4,11 +4,15 @@ import type { FsRunRepository } from '../../src/infrastructure/skill/FsRunReposi
 import { UserId } from '@braidhq/schema'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RunTokenRegistry } from '../../src/infrastructure/skill/RunTokenRegistry.js'
+import { fileProposal } from '../helpers/fileProposal.js'
 import { buildRunnerApp, endAllSpawned } from '../helpers/runnerApp.js'
 import { waitForRunToEnd } from '../helpers/settle.js'
 
 /** The one node the graph holds, for a ref that says it came from there. */
 const CITED = 'node-signing' as NodeId
+
+/** A node to propose, which declares a missing role as its evidence, since an empty proposal cannot be submitted. */
+const UNCITED_NODE = { operation: 'addNode', payload: { id: 'node-filed', type: 'aggregate', name: 'Filed', metadata: { missingRoles: ['code'] } } }
 
 async function buildApp() {
   const runTokens = new RunTokenRegistry()
@@ -301,11 +305,7 @@ describe('render routes', () => {
     const runId = await startRun(app, workspace.id)
     const token = runTokens.issue(runId as never, startedBy)
 
-    const response = await app.request(`/workspaces/${workspace.id}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-      body: JSON.stringify({ operations: [], generatedBy: 'ddd:extract', rationale: 'from a live run' }),
-    })
+    const response = await fileProposal(app, workspace.id, { operations: [UNCITED_NODE], generatedBy: 'ddd:extract', rationale: 'from a live run' }, { Authorization: `Bearer ${token}` })
 
     expect(response.status).toBe(201)
     expect((await response.json() as { skillRunId?: string }).skillRunId).toBe(runId)
@@ -330,11 +330,7 @@ describe('render routes', () => {
   it('leaves a proposal a person filed unattributed', async () => {
     const { app, workspace, endAll } = await buildApp()
 
-    const response = await app.request(`/workspaces/${workspace.id}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operations: [], generatedBy: 'ddd:extract', rationale: 'filed by hand' }),
-    })
+    const response = await fileProposal(app, workspace.id, { operations: [UNCITED_NODE], generatedBy: 'ddd:extract', rationale: 'filed by hand' })
 
     expect(response.status).toBe(201)
     expect((await response.json() as { skillRunId?: string }).skillRunId).toBeUndefined()

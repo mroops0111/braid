@@ -36,6 +36,9 @@ function operations(paths: Record<string, Record<string, unknown>>): string[] {
   )
 }
 
+// The calls a run writes a proposal with, in pieces.
+const DRAFT_OPERATIONS = ['draftProposal', 'getProposalDraft', 'updateProposal', 'putProposalChanges', 'dropProposalChanges', 'submitProposal']
+
 describe('the spec a run is given', () => {
   afterEach(endAllSpawned)
 
@@ -43,14 +46,17 @@ describe('the spec a run is given', () => {
   // rather than by every handler learning who is calling it.
   it('keeps proposing and clarifying out of an ask run', async () => {
     const ids = operations(await surface('ask'))
-    expect(ids).not.toContain('createProposal')
+    for (const id of DRAFT_OPERATIONS)
+      expect(ids).not.toContain(id)
     expect(ids).not.toContain('createClarification')
     expect(ids).not.toContain('reportNoClarification')
   })
 
   it('gives a build run the calls it exists to make', async () => {
     const ids = operations(await surface('build'))
-    expect(ids).toContain('createProposal')
+    for (const id of DRAFT_OPERATIONS)
+      expect(ids).toContain(id)
+    expect(ids).not.toContain('createProposal')
     expect(ids).toContain('createClarification')
     expect(ids).toContain('reportNoClarification')
   })
@@ -163,7 +169,7 @@ describe('the spec a run is given', () => {
   it('leaves everything that is not a render call alone', async () => {
     const narrowed = operations(await surface('build', 'blocks', ['showAnswer']))
     expect(narrowed).toContain('listNodes')
-    expect(narrowed).toContain('createProposal')
+    expect(narrowed).toContain('submitProposal')
   })
 
   // A build skill wanting the sources behind a claim can now ask for them,
