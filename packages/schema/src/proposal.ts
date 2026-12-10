@@ -11,6 +11,7 @@ import {
   UserId,
   WorkspaceId,
 } from './common.js'
+import { ValidationIssue } from './graph-validation.js'
 import { HandoffFilter, HandoffOwner } from './handoff.js'
 import {
   GraphEdgeCreate,
@@ -24,6 +25,39 @@ import { SourceUnit } from './source-unit.js'
 
 // Only the hard contract here. Authoring rules (length, tone, language) live in the skill layer.
 const proposalRationale = z.string().min(1).max(1500).describe('One paragraph of plain text saying what changed and why, for the person who decides.')
+
+// The singular arms, named so a draft's changes and a proposal's operations share one component each.
+const addNodeOperation = z.object({
+  operation: z.literal('addNode').describe('Add one node, for something the graph does not hold yet.'),
+  payload: GraphNodeCreate,
+}).openapi('AddNodeOperation')
+
+const removeNodeOperation = z.object({
+  operation: z.literal('removeNode').describe('Remove one node. A node that was ever `completed` is deprecated by an update instead, so its history survives.'),
+  nodeId: NodeId.describe('The node to remove, with every edge that touches it.'),
+}).openapi('RemoveNodeOperation')
+
+const updateNodeOperation = z.object({
+  operation: z.literal('updateNode').describe('Change one node. The id sits beside the patch here, since there is only one of each.'),
+  nodeId: NodeId.describe('The node to change.'),
+  patch: GraphNodePatch,
+}).openapi('UpdateNodeOperation')
+
+const addEdgeOperation = z.object({
+  operation: z.literal('addEdge').describe('Add one relationship between two nodes.'),
+  payload: GraphEdgeCreate,
+}).openapi('AddEdgeOperation')
+
+const removeEdgeOperation = z.object({
+  operation: z.literal('removeEdge').describe('Remove one relationship, leaving both nodes in place.'),
+  edgeId: EdgeId.describe('The edge to remove. Its endpoints stay.'),
+}).openapi('RemoveEdgeOperation')
+
+const updateEdgeOperation = z.object({
+  operation: z.literal('updateEdge').describe('Change one relationship. The id sits beside the patch here, since there is only one of each.'),
+  edgeId: EdgeId.describe('The edge to change.'),
+  patch: GraphEdgePatch,
+}).openapi('UpdateEdgeOperation')
 
 /**
  * The twelve changes a proposal can carry, each registered on its own.
@@ -39,62 +73,42 @@ const proposalRationale = z.string().min(1).max(1500).describe('One paragraph of
  * so an object's own description is the one part of it a model never sees.
  */
 export const GraphOperation = z.discriminatedUnion('operation', [
-  z.object({
-    operation: z.literal('addNode').describe('Add one node, for something the graph does not hold yet.'),
-    payload: GraphNodeCreate,
-  }).openapi('AddNodeOperation'),
+  addNodeOperation,
 
   z.object({
     operation: z.literal('addNodes').describe('Add several nodes at once, which is `addNode` in bulk.'),
     payloads: z.array(GraphNodeCreate).describe('The nodes to add, in the order a reader should meet them.'),
   }).openapi('AddNodesOperation'),
 
-  z.object({
-    operation: z.literal('removeNode').describe('Remove one node. A node that was ever `completed` is deprecated by an update instead, so its history survives.'),
-    nodeId: NodeId.describe('The node to remove, with every edge that touches it.'),
-  }).openapi('RemoveNodeOperation'),
+  removeNodeOperation,
 
   z.object({
     operation: z.literal('removeNodes').describe('Remove several nodes at once, on the same terms as `removeNode`.'),
     nodeIds: z.array(NodeId).describe('The nodes to remove, with every edge that touches them.'),
   }).openapi('RemoveNodesOperation'),
 
-  z.object({
-    operation: z.literal('updateNode').describe('Change one node. The id sits beside the patch here, since there is only one of each.'),
-    nodeId: NodeId.describe('The node to change.'),
-    patch: GraphNodePatch,
-  }).openapi('UpdateNodeOperation'),
+  updateNodeOperation,
 
   z.object({
     operation: z.literal('updateNodes').describe('Change several nodes, each differently. Every entry carries its own id, so there is none beside this operation.'),
     updates: z.array(GraphNodeUpdate).describe('One entry per node, each pairing its own id with its own patch.'),
   }).openapi('UpdateNodesOperation'),
 
-  z.object({
-    operation: z.literal('addEdge').describe('Add one relationship between two nodes.'),
-    payload: GraphEdgeCreate,
-  }).openapi('AddEdgeOperation'),
+  addEdgeOperation,
 
   z.object({
     operation: z.literal('addEdges').describe('Add several relationships at once, which is `addEdge` in bulk.'),
     payloads: z.array(GraphEdgeCreate).describe('The edges to add.'),
   }).openapi('AddEdgesOperation'),
 
-  z.object({
-    operation: z.literal('removeEdge').describe('Remove one relationship, leaving both nodes in place.'),
-    edgeId: EdgeId.describe('The edge to remove. Its endpoints stay.'),
-  }).openapi('RemoveEdgeOperation'),
+  removeEdgeOperation,
 
   z.object({
     operation: z.literal('removeEdges').describe('Remove several relationships at once, leaving their nodes in place.'),
     edgeIds: z.array(EdgeId).describe('The edges to remove. Their endpoints stay.'),
   }).openapi('RemoveEdgesOperation'),
 
-  z.object({
-    operation: z.literal('updateEdge').describe('Change one relationship. The id sits beside the patch here, since there is only one of each.'),
-    edgeId: EdgeId.describe('The edge to change.'),
-    patch: GraphEdgePatch,
-  }).openapi('UpdateEdgeOperation'),
+  updateEdgeOperation,
 
   z.object({
     operation: z.literal('updateEdges').describe('Change several relationships, each differently. Every entry carries its own id, so there is none beside this operation.'),
@@ -141,7 +155,7 @@ export type Proposal = z.infer<typeof Proposal>
 
 export const ProposalCreate = z.object({
   workspaceId: WorkspaceId,
-  operations: z.array(GraphOperation).describe('The changes to make, applied together or not at all. Keep a proposal under 30 of them and split the rest into another.'),
+  operations: z.array(GraphOperation).describe('The changes to make, applied together or not at all.'),
   generatedBy: SkillId.optional().describe('Which skill produced this. The credential the call arrives with already identifies the run, so a run leaves it unset, and only a caller with no run sends it.'),
   rationale: proposalRationale,
   externalReferences: z.array(ExternalReference).optional().describe('Links out to the work this came from, such as the ticket that asked for it.'),
@@ -155,3 +169,67 @@ export const ProposalFilter = HandoffFilter.extend({
   generatedBy: z.array(SkillId).optional().describe('Keep only proposals these skills filed.'),
 })
 export type ProposalFilter = z.infer<typeof ProposalFilter>
+
+/**
+ * One change a draft holds, for one node or one edge.
+ *
+ * Only the singular arms, since a draft keys each change by the node or edge it targets,
+ * and a bulk arm would put several targets under one key.
+ */
+export const ProposalChange = z.discriminatedUnion('operation', [
+  addNodeOperation,
+  updateNodeOperation,
+  removeNodeOperation,
+  addEdgeOperation,
+  updateEdgeOperation,
+  removeEdgeOperation,
+]).describe('One change to one node or one edge. `operation` says which kind, and the rest of the fields belong to that kind.').openapi('ProposalChange')
+export type ProposalChange = z.infer<typeof ProposalChange>
+
+export const ProposalChangeKey = z.string().regex(/^(?:node|edge):.+$/).describe('Which change in a draft, as `node:<node id>` or `edge:<edge id>`, the id of the node or edge it targets.')
+export type ProposalChangeKey = z.infer<typeof ProposalChangeKey>
+
+const draftFields = {
+  rationale: proposalRationale,
+  externalReferences: z.array(ExternalReference).optional().describe('Links out to the work this came from, such as the ticket that asked for it.'),
+  clarificationId: ClarificationId.optional().describe('The clarification this proposal resolves, when it resolves one. Sending it closes that question once a person applies this, and leaving it out leaves the question open for somebody to answer twice.'),
+}
+
+export const ProposalDraftOpen = z.object({
+  ...draftFields,
+  generatedBy: SkillId.optional().describe('Which skill produced this. The credential the call arrives with already identifies the run, so a run leaves it unset, and only a caller with no run sends it.'),
+}).describe('The proposal-level fields of a new draft. Its changes are put afterwards.').openapi('ProposalDraftOpen')
+export type ProposalDraftOpen = z.infer<typeof ProposalDraftOpen>
+
+export const ProposalDraftUpdate = z.object(draftFields).partial().describe('The proposal-level fields to change, and only those. Anything left out keeps its current value.').openapi('ProposalDraftUpdate')
+export type ProposalDraftUpdate = z.infer<typeof ProposalDraftUpdate>
+
+export const ProposalDraftChanges = z.object({
+  changes: z.array(ProposalChange).min(1).describe('The changes to add. One already held for the same node or edge is replaced. Written together or not at all, and only when the draft still validates against the graph afterwards.'),
+}).describe('Changes to add to a draft or replace in it.').openapi('ProposalDraftChanges')
+export type ProposalDraftChanges = z.infer<typeof ProposalDraftChanges>
+
+export const ProposalDraftDrop = z.object({
+  keys: z.array(ProposalChangeKey).min(1).describe('The changes to take out. Taken out together or not at all, so a node and the edges that need it leave in one call.'),
+}).describe('Changes to take out of a draft.').openapi('ProposalDraftDrop')
+export type ProposalDraftDrop = z.infer<typeof ProposalDraftDrop>
+
+export const ProposalDraftWrite = z.object({
+  id: ProposalId,
+  keys: z.array(ProposalChangeKey).describe('The key of each change this call put, in the order they were sent, and empty after a drop. A node or edge sent without an id has one assigned here.'),
+  changeCount: z.number().int().nonnegative().describe('How many changes the draft holds now.'),
+  issues: z.array(ValidationIssue).describe('What validation found on the changes this call touched, warnings included. An error here never appears, since a write that leaves one is refused.'),
+}).describe('What a write to a draft left it holding.').openapi('ProposalDraftWrite')
+export type ProposalDraftWrite = z.infer<typeof ProposalDraftWrite>
+
+export const ProposalDraft = z.object({
+  id: ProposalId.describe('The draft\'s id, which the proposal keeps once submitted.'),
+  workspaceId: WorkspaceId,
+  ...draftFields,
+  generatedBy: SkillId.optional(),
+  changes: z.array(z.object({
+    key: ProposalChangeKey,
+    change: ProposalChange,
+  })).describe('Every change the draft holds, with its key.'),
+}).describe('A proposal still being written. Nobody reviews it until it is submitted.').openapi('ProposalDraft')
+export type ProposalDraft = z.infer<typeof ProposalDraft>

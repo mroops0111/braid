@@ -1,14 +1,13 @@
 import type { HITLService, ModelRepository, ModelValidationService, Proposal as ProposalEntity, ProposalRepository, WorkspaceService } from '@braidhq/core'
 import type { Context } from 'hono'
-import type { RunOutputGate } from '../infrastructure/skill/RunOutputGate.js'
 import { handoffVisibleTo, NotFoundError } from '@braidhq/core'
-import { Proposal, ProposalCreate, ProposalId, ProposalStatus, UserId, ValidationResult } from '@braidhq/schema'
+import { Proposal, ProposalId, ProposalStatus, UserId, ValidationResult } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
-import { getSkillRunId, getUserId } from '../middleware/auth.js'
+import { getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { defaultPermissionRegistry } from '../policy/index.js'
-import { forRuns, NotFoundResponse, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { forRuns, NotFoundResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
 const ListQuery = z.object({
@@ -33,14 +32,6 @@ const RejectBody = z.object({
   userId: UserId.optional(),
 }).openapi('ProposalRejectBody')
 
-// Skill-facing create. Body must carry `workspaceId` matching the route param.
-// Zod parses the rest of the ProposalCreate fields,
-// and HITLService.submitProposal validates ops against the live graph.
-// `skillRunId` is not here on purpose.
-// A running skill is identified by the credential it calls with, and a person filing a proposal has no run,
-// so there is nobody left for the field to come from.
-const CreateBody = ProposalCreate.omit({ workspaceId: true, skillRunId: true }).openapi('ProposalCreateBody')
-
 const ProposalIdParam = WorkspaceIdParam.extend({
   proposalId: ProposalId.openapi({ param: { name: 'proposalId', in: 'path' } }),
 })
@@ -51,36 +42,11 @@ const ProposalListResponse = z.object({
 
 export interface ProposalsRouterDeps {
   hitlService: HITLService
-  /**
-   * Holds a run to one outcome, a question or a proposal.
-   * Absent, nothing is gated, which is what an in-memory composition without skills wants.
-   */
-  outputGate?: RunOutputGate
   proposalRepository: ProposalRepository
   modelRepository: ModelRepository
   modelValidationService: ModelValidationService
   workspaceService: WorkspaceService
 }
-
-const createProposalRoute = createRoute(forRuns({
-  method: 'post',
-  path: '/',
-  operationId: 'createProposal',
-  summary: 'Submit a proposal draft. Server validates operations against the live graph.',
-  description: 'Nothing in the graph changes here. A proposal waits for a person, who applies every operation in it or none. The operations are checked against the live graph on the way in, so an operation that could not apply comes back as a 400 carrying the issues rather than being stored.',
-  tags: ['proposals'],
-  request: {
-    params: WorkspaceIdParam,
-    body: { content: { 'application/json': { schema: CreateBody } } },
-  },
-  responses: {
-    201: {
-      description: 'The saved proposal.',
-      content: { 'application/json': { schema: Proposal } },
-    },
-    400: ValidationFailureResponse,
-  },
-}, ['build']))
 
 const listProposalsRoute = createRoute({
   method: 'get',
@@ -173,8 +139,7 @@ const rejectProposalRoute = createRoute(forRuns({
 export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
   const router = new OpenAPIHono()
   // Reading the queue is the Build surface's lower half, gated as one resource.
-  // Creating is a run handing something over, carried by its own run token,
-  // so it stays outside the gate a person passes.
+  // Filing a proposal goes through a draft, in proposalDrafts.ts.
   router.on('GET', ['/', '/:proposalId', '/:proposalId/validate'], requirePermission('handoff.read'))
   // Apply and reject settle a handoff, Owner and Maintainer only.
   // Guests never see the buttons, so this is what makes a direct curl 403.
@@ -198,21 +163,6 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
     if (!handoffVisibleTo(proposal.toData(), getUserId(context)))
       throw new NotFoundError(`Proposal "${proposal.id}" not found`)
   }
-
-  router.openapi(createProposalRoute, async (context) => {
-    const workspaceId = getWorkspaceId(context)
-    const body = context.req.valid('json')
-    const submitterId = getUserId(context)
-    const skillRunId = getSkillRunId(context)
-    deps.outputGate?.assertMayPropose(skillRunId)
-    const proposal = await deps.hitlService.submitProposal({
-      workspaceId,
-      ...body,
-      ...(skillRunId ? { skillRunId } : {}),
-      submitterId,
-    })
-    return context.json(proposal.toData(), 201)
-  })
 
   router.openapi(listProposalsRoute, async (context) => {
     const workspaceId = getWorkspaceId(context)

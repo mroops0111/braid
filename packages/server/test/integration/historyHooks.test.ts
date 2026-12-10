@@ -7,6 +7,7 @@ import { simpleGit } from 'simple-git'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app.js'
 import { composeFsApp } from '../../src/composeFsApp.js'
+import { fileProposal } from '../helpers/fileProposal.js'
 import { readJson } from '../helpers/readJson.js'
 
 interface ProposalRef { id: string }
@@ -54,22 +55,18 @@ describe('e2e history hooks: applying a proposal writes a commit', () => {
   it('appends an apply commit with Kind / Proposal-Id / Author trailers and updates model.json', async () => {
     // Submit a minimal valid proposal, a command node with a missing role.
     // That flag satisfies EvidenceValidator without faking sourceReferences.
-    const submit = await app.request(`/workspaces/${workspaceId}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operations: [{
-          operation: 'addNode',
-          payload: {
-            type: 'command',
-            name: 'placeOrder',
-            id: 'cmd-place',
-            metadata: { sourceReferences: [], missingRoles: ['code'] },
-          },
-        }],
-        rationale: 'history hook e2e',
-        generatedBy: 'extract',
-      }),
+    const submit = await fileProposal(app, workspaceId, {
+      operations: [{
+        operation: 'addNode',
+        payload: {
+          type: 'command',
+          name: 'placeOrder',
+          id: 'cmd-place',
+          metadata: { sourceReferences: [], missingRoles: ['code'] },
+        },
+      }],
+      rationale: 'history hook e2e',
+      generatedBy: 'extract',
     })
     expect(submit.status).toBe(201)
     const { id: proposalId } = await readJson<ProposalRef>(submit)
@@ -102,22 +99,18 @@ describe('e2e history hooks: applying a proposal writes a commit', () => {
   })
 
   it('rejecting a proposal writes a kind=reject commit without touching model.json', async () => {
-    const submit = await app.request(`/workspaces/${workspaceId}/proposals`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operations: [{
-          operation: 'addNode',
-          payload: {
-            type: 'command',
-            name: 'rejectMe',
-            id: 'cmd-rej',
-            metadata: { sourceReferences: [], missingRoles: ['code'] },
-          },
-        }],
-        rationale: 'will be rejected',
-        generatedBy: 'extract',
-      }),
+    const submit = await fileProposal(app, workspaceId, {
+      operations: [{
+        operation: 'addNode',
+        payload: {
+          type: 'command',
+          name: 'rejectMe',
+          id: 'cmd-rej',
+          metadata: { sourceReferences: [], missingRoles: ['code'] },
+        },
+      }],
+      rationale: 'will be rejected',
+      generatedBy: 'extract',
     })
     const { id: proposalId } = await readJson<ProposalRef>(submit)
 

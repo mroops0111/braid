@@ -1,5 +1,6 @@
 import type {
   AgentBinding,
+  ProposalDraftStore,
   RunRepository,
   SkillEventListener,
   SkillManifest,
@@ -95,6 +96,11 @@ export interface SubprocessSkillRunnerDeps {
    * Absent, a run may do both, which is the batch's mode rather than a person's.
    */
   readonly outputGate?: RunOutputGate
+  /**
+   * Where proposal drafts are held, so a run's unsubmitted drafts go when the run ends.
+   * Absent where nothing drafts, such as a composition without the draft routes.
+   */
+  readonly proposalDraftStore?: ProposalDraftStore
   /**
    * Optional pub/sub for workspace-scoped notifications.
    * Studio uses it to invalidate run and proposal lists live, without polling.
@@ -552,6 +558,15 @@ export class SubprocessSkillRunner implements SkillRunner {
           await this.deps.runRepository.saveRecord(input.workspace, record)
         }
         if (event.type === 'completed') {
+          // Said before the completion, so the run reads as one that failed to hand its work over.
+          for (const draft of this.deps.proposalDraftStore?.discardRun(input.runId) ?? []) {
+            sawError = true
+            await this.emit(input.workspace, input.runId, SkillEventSchema.parse({
+              type: 'error',
+              message: `The run ended without submitting draft "${draft.id}", which held ${draft.changeCount} changes. The draft was discarded, so none of it reached review.`,
+              at: event.at,
+            }))
+          }
           record = { ...record, completedAt: event.at, exitCode: event.exitCode }
           exitCode = event.exitCode
           await this.deps.runRepository.saveRecord(input.workspace, record)

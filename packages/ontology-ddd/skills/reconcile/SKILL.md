@@ -119,7 +119,7 @@ For each finding, emit one `DriftIssue` per dimension and attach to the node's `
 
 ### Step 4: Structural Validation
 
-Structural violations show up in the `issues[]` array of Step 7's proposal-create response. Fix `error`-severity ones (or raise a Clarification if the right fix is ambiguous); report `warning`-severity in the proposal `rationale`. If a scope-hint is set, filter to nodes in or adjacent to that scope.
+Structural violations show up in the `issues[]` of a refused put in Step 7. Fix `error`-severity ones (or raise a Clarification if the right fix is ambiguous); report `warning`-severity in the proposal `rationale`. If a scope-hint is set, filter to nodes in or adjacent to that scope.
 
 ### Step 5: Node-Content Validation
 
@@ -131,12 +131,13 @@ For each node with a source `ref`, scan for known coverage gaps the ontology car
 
 ### Step 7: Emit the Proposal
 
-Submit the Proposal via the `braid-core` proposal-create capability:
+Write the Proposal as a draft and submit it, as `$BRAID_SHARED_REFERENCE/proposal-format.md` § Writing in Pieces describes:
 
-- `operations`: the bridge / containment / DriftIssue / status-flip ops you derived in Steps 1 to 6.
-- `rationale`: `"global structure pass + validation: <one-line summary of bridges added, drift attached, content fills>"`.
+- Open the draft with the `rationale` `"global structure pass + validation: <one-line summary of bridges added, drift attached, content fills>"`.
+- Put the bridge / containment / DriftIssue / status-flip changes you derived in Steps 1 to 6.
+- Submit once the draft holds everything.
 
-Operation names and payload shapes are in `$BRAID_SHARED_REFERENCE/proposal-format.md` (see § Companion Docs). Follow that file rather than freelancing JSON.
+Change shapes are in the MCP tools' `inputSchema`. Follow them rather than freelancing JSON.
 
 #### Step 8: Emit Clarifications
 
@@ -207,10 +208,10 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 | `$BRAID_SHARED_REFERENCE/prose-protocol.md` | When `$BRAID_OUTPUT_FORM` is not `blocks` | What to write when this run renders nothing, and how much of it. |
 | `$BRAID_SHARED_REFERENCE/block-protocol.md` | Before the first render call | The rules across every call, the provenance rule, and what a rendering run owes. |
 | `$BRAID_SHARED_REFERENCE/calls/<call>.md` | Before your first use of that call | What that one call carries and the mistakes it invites. Read only the ones you were given. |
-| `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 7 | `GraphOperation` discriminated union, `DriftIssue` shape, status semantics. |
+| `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 7 | Writing a proposal as a draft in pieces, evidence ordering, what the server checks. |
 | `$BRAID_SHARED_REFERENCE/clarification-format.md` | Before Step 8 | `Clarification` request body and candidate shape. |
 | `$BRAID_SHARED_REFERENCE/content-conventions.md` | Whenever writing a `name`, `description`, `rationale`, or `question` | Plain-text rule, length caps, structural conventions for every user-facing string field. |
-| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 7 | The four server-side validators; self-check ops here so they don't hit a 400 unnecessarily. |
+| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 7 | The four server-side validators. Self-check changes here so a put isn't refused unnecessarily. |
 | `$BRAID_SHARED_REFERENCE/drift-detection.md` | Step 3 | The framework `DriftIssue` contract, description pattern, severity rules. |
 | `$BRAID_ONTOLOGY_REFERENCE/concept.md` § Drift Dimensions | Step 3, alongside `drift-detection.md` | The dimensions DDD checks, with a worked example finding for each. |
 | `$BRAID_SHARED_REFERENCE/reference-syntax.md` | Whenever prose names a node | Token grammar for node references, and which fields accept them. |

@@ -1,8 +1,8 @@
 # Validator Rules
 
-The server runs four validators on every proposal submission (and on Apply). If any reports a `severity: 'error'` issue, the call returns `400` with a `code: BRAID-VAL` body and an `issues[]` array naming each violation. `warning` issues don't block apply but do appear on the proposal review pane.
+The server runs four validators on every write to a proposal draft, on submit, and on Apply. If any reports a `severity: 'error'` issue, the call returns `400` with a `code: BRAID-VAL` body and an `issues[]` array naming each violation, and a draft write is refused whole. `warning` issues don't block apply but do appear on the proposal review pane, and a draft write returns the ones on what it touched.
 
-Reading this doc lets a skill self-check its operations before POSTing, avoiding round-trips on issues the LLM can spot locally.
+Reading this doc lets a skill self-check its changes before putting them, avoiding round-trips on issues the LLM can spot locally.
 
 Validator source: `packages/core/src/infrastructure/validation/`.
 
@@ -72,7 +72,7 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 | `edge.dangling-source` | Edge points at a `fromNodeId` that doesn't exist |
 | `edge.dangling-target` | Edge points at a `toNodeId` that doesn't exist |
 
-**How to self-check.** When emitting `addEdge`, the endpoints must either already exist in the model snapshot OR be `addNode`d earlier in the same `operations[]` array. Removing a node (`removeNode`) without first removing edges that touch it leaves orphans. Prefer `updateNode { status: 'deprecated' }` instead.
+**How to self-check.** When emitting `addEdge`, the endpoints must either already exist in the model snapshot or be added by the draft, in an earlier put or the same one. Removing a node (`removeNode`) without first removing edges that touch it leaves orphans. Prefer `updateNode { status: 'deprecated' }` instead.
 
 ## Reading the 400 Response
 
@@ -93,8 +93,8 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 }
 ```
 
-Each issue carries an `nodeId` or `edgeId` pinning the offending artifact. Fix the cited issues and resend. Cap retries at **3 rounds**, after that list the remaining issues in your run summary and stop.
+Each issue carries a `nodeId` or `edgeId` pinning the offending artifact. Fix the cited changes and put only those again, never the whole draft. When the same issue survives **3 corrections**, list it in your run summary and stop.
 
 ## What's Not Enforced Server-Side
 
-A few rules the SKILL.md files mention (e.g. "≤ 30 ops per proposal", "no Context Mapping edge auto-emitted") are skill-level conventions, not server validators. They live in the SKILL.md Completion Checklist; the server happily accepts violations.
+A few rules the SKILL.md files mention (e.g. "no Context Mapping edge auto-emitted") are skill-level conventions, not server validators. They live in the SKILL.md Completion Checklist; the server happily accepts violations.
