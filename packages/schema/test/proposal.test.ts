@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest'
 import {
   GraphOperation,
   Proposal,
+  ProposalChange,
+  ProposalChangeKey,
   ProposalCreate,
+  ProposalDraftChanges,
+  ProposalDraftDrop,
   ProposalFilter,
   ProposalStatus,
 } from '../src/index.js'
@@ -153,5 +157,47 @@ describe('ProposalFilter', () => {
       generatedBy: ['extract', 'clarify'],
     })
     expect(filter.statuses).toEqual(['pending'])
+  })
+})
+
+describe('ProposalChange', () => {
+  it.each([
+    { operation: 'addNode', payload: validNewGraphNode },
+    { operation: 'updateNode', nodeId: 'n-1', patch: { name: 'x' } },
+    { operation: 'removeNode', nodeId: 'n-1' },
+    { operation: 'addEdge', payload: { type: 'contains', fromNodeId: 'n-1', toNodeId: 'n-2' } },
+    { operation: 'updateEdge', edgeId: 'e-1', patch: { type: 'contains' } },
+    { operation: 'removeEdge', edgeId: 'e-1' },
+  ])('accepts the singular $operation', (change) => {
+    expect(ProposalChange.safeParse(change).success).toBe(true)
+  })
+
+  it.each(['addNodes', 'removeNodes', 'updateNodes', 'addEdges', 'removeEdges', 'updateEdges'])(
+    'refuses the bulk %s, since a draft holds one change per target',
+    (operation) => {
+      expect(ProposalChange.safeParse({ operation, payloads: [], nodeIds: [], edgeIds: [], updates: [] }).success).toBe(false)
+    },
+  )
+})
+
+describe('ProposalChangeKey', () => {
+  it.each(['node:n-1', 'edge:e-1'])('accepts %s', (key) => {
+    expect(ProposalChangeKey.safeParse(key).success).toBe(true)
+  })
+
+  it.each(['n-1', 'node:', 'proposal:p-1'])('refuses %s', (key) => {
+    expect(ProposalChangeKey.safeParse(key).success).toBe(false)
+  })
+})
+
+describe('ProposalDraftChanges', () => {
+  it('refuses an empty list, which would change nothing', () => {
+    expect(ProposalDraftChanges.safeParse({ changes: [] }).success).toBe(false)
+  })
+})
+
+describe('ProposalDraftDrop', () => {
+  it('refuses an empty list, which would change nothing', () => {
+    expect(ProposalDraftDrop.safeParse({ keys: [] }).success).toBe(false)
   })
 })
