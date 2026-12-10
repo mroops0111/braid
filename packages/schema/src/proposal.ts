@@ -216,7 +216,7 @@ export type ProposalDraftDrop = z.infer<typeof ProposalDraftDrop>
 
 export const ProposalDraftWrite = z.object({
   id: ProposalId,
-  keys: z.array(ProposalChangeKey).describe('The key of each change just put, in the order they were sent. A node or edge sent without an id has one assigned here.'),
+  keys: z.array(ProposalChangeKey).describe('The key of each change this call put, in the order they were sent, and empty after a drop. A node or edge sent without an id has one assigned here.'),
   changeCount: z.number().int().nonnegative().describe('How many changes the draft holds now.'),
   issues: z.array(ValidationIssue).describe('What validation found on the changes this call touched, warnings included. An error here never appears, since a write that leaves one is refused.'),
 }).describe('What a write to a draft left it holding.').openapi('ProposalDraftWrite')

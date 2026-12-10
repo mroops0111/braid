@@ -170,7 +170,17 @@ export class HITLService {
     return record.unattended ? 'standing' : 'resumes'
   }
 
-  async submitProposal(draft: ProposalCreate & { submitterId?: UserId }): Promise<Proposal> {
+  /**
+   * Refuses when this run may not file a proposal, the same check a submission meets.
+   *
+   * Exposed so a run opening a draft hears it before writing any of it, rather than at submit.
+   */
+  async assertRunMayPropose(workspaceId: WorkspaceId, skillRunId: SkillRunId | undefined): Promise<void> {
+    await this.assertRunMaySubmit(workspaceId, skillRunId, proposalSubmission)
+  }
+
+  /** `id` is the draft's when one was written first, so the proposal keeps the id its writer already holds. */
+  async submitProposal(draft: ProposalCreate & { submitterId?: UserId, id?: ProposalId }): Promise<Proposal> {
     await this.assertRunMaySubmit(draft.workspaceId, draft.skillRunId, proposalSubmission)
     await this.assertOperationsValid(draft.workspaceId, draft.operations)
     const run = await this.runBehind(draft.workspaceId, draft.skillRunId)
@@ -181,7 +191,7 @@ export class HITLService {
     const sourceUnits = await this.scopeOf(run)
     const submitter = draft.submitterId ? await this.userDirectory.resolve(draft.submitterId) : null
     const proposal = new Proposal({
-      id: newProposalId(),
+      id: draft.id ?? newProposalId(),
       workspaceId: draft.workspaceId,
       status: 'pending',
       operations: draft.operations,
