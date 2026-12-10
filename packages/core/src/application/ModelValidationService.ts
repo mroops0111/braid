@@ -1,12 +1,15 @@
 import type { GraphOperation, ModelSnapshot, ValidationCode, ValidationIssue, ValidationResult } from '@braidhq/schema'
 import type { PluginRegistry } from '../domain/plugin/PluginRegistry.js'
 import type { Workspace } from '../domain/workspace/Workspace.js'
+import type { WritingStyleService } from './WritingStyleService.js'
 import { Model } from '../domain/model/Model.js'
 import { validateEvidence } from '../domain/validation/validateEvidence.js'
 import { validateOrphanEdges } from '../domain/validation/validateOrphanEdges.js'
 
 export interface ModelValidationServiceDeps {
   pluginRegistry: PluginRegistry
+  /** Adds the writing-style warnings on the descriptions a set of operations writes. */
+  writingStyle?: WritingStyleService
 }
 
 /**
@@ -71,6 +74,11 @@ export class ModelValidationService {
         }],
       }
     }
-    return this.validate(next, workspace)
+    const result = await this.validate(next, workspace)
+    if (!this.deps.writingStyle)
+      return result
+    // Style findings are warnings and notes, so they add to what a reviewer sees without changing `ok`.
+    const style = await this.deps.writingStyle.review(workspace, snapshot, operations)
+    return { ...result, issues: [...result.issues, ...style] }
   }
 }

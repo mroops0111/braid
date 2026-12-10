@@ -95,6 +95,10 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 
 Each issue carries an `nodeId` or `edgeId` pinning the offending artifact. Fix the cited issues and resend. Cap retries at **3 rounds**, after that list the remaining issues in your run summary and stop.
 
+## Writing Style
+
+Every description and name a proposal writes is also checked against the workspace's writing style, which `$BRAID_WRITING_STYLE` lays out. Its findings come back as `warning` or `info` issues with a `style.` code, so they never cause a `400` and never block Apply. Before storing a proposal, the server applies the style's mechanical fixes itself, such as CJK spacing and Title Case, so what reaches the review pane is only what needs a rewrite.
+
 ## What's Not Enforced Server-Side
 
 A few rules the SKILL.md files mention (e.g. "≤ 30 ops per proposal", "no Context Mapping edge auto-emitted") are skill-level conventions, not server validators. They live in the SKILL.md Completion Checklist; the server happily accepts violations.
