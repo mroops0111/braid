@@ -66,6 +66,7 @@ import {
   ViewService,
   WorkspaceLock,
   WorkspaceService,
+  WritingStyleService,
 } from '@braidhq/core'
 import {
   InMemoryClarificationRepository,
@@ -296,6 +297,11 @@ export interface ComposeOptions {
   // Skills.
   skillRegistry?: SkillRegistry
   skillRunner?: SkillRunner
+  /**
+   * The writing style descriptions are checked against.
+   * Absent, braid's own form checks still run, with no subedit behind them.
+   */
+  writingStyle?: WritingStyleService
 
   /** Where written documents and the material behind them are kept. */
   viewRepository?: ViewRepository
@@ -356,7 +362,8 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
         createLogger('embedding').warn({ workspaceId, err: String(error) }, 'reindex failed'),
     })
   }
-  const modelValidationService = new ModelValidationService({ pluginRegistry })
+  const writingStyle = options.writingStyle ?? new WritingStyleService({ pluginRegistry })
+  const modelValidationService = new ModelValidationService({ pluginRegistry, writingStyle })
   const sourceLoaderRunner = new SourceLoaderRunner({ pluginRegistry, clock, eventBus })
   const syncStateRepository = options.sourceSyncStateRepository ?? new InMemorySourceSyncStateRepository()
   const sourceSyncService = new SourceSyncService({
@@ -410,6 +417,7 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
     modelRepository,
     modelValidationService,
     workspaceService,
+    writingStyle,
   })
 
   const historyService = options.history && options.bootstrap

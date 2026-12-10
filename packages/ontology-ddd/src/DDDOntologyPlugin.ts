@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { resolveSkillsDir } from '@braidhq/core'
 import { AudienceId as AudienceIdSchema, EdgeTypeId, NodeTypeId, SkillId } from '@braidhq/schema'
 import { defineOntologyPlugin } from '@braidhq/sdk'
+import { DESCRIPTION_TEMPLATES } from './descriptionTemplates.js'
 import enLabels from './locales/en/labels.js'
 import zhHantLabels from './locales/zh-Hant/labels.js'
 
@@ -27,7 +28,10 @@ function localeRoles(roles: readonly Omit<SourceRoleInput, 'label'>[]): SourceRo
   return roles.map(role => ({ ...role, label: localeLabel('sourceRoles', role.id) }))
 }
 function localeNodes(nodes: readonly Omit<NodeTypeDescriptor, 'label'>[]): NodeTypeDescriptor[] {
-  return nodes.map(node => ({ ...node, label: localeLabel('nodeTypes', node.id) }))
+  return nodes.map((node) => {
+    const descriptionTemplate = DESCRIPTION_TEMPLATES[node.id]
+    return { ...node, label: localeLabel('nodeTypes', node.id), ...(descriptionTemplate ? { descriptionTemplate } : {}) }
+  })
 }
 function localeEdges(edges: readonly Omit<EdgeTypeDescriptor, 'label'>[]): EdgeTypeDescriptor[] {
   return edges.map(edge => ({ ...edge, label: localeLabel('edgeTypes', edge.id) }))

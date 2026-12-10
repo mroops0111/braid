@@ -4,6 +4,17 @@ How to write the human-facing string fields a skill produces. These rules apply 
 
 Hard caps (min / max lengths, single-line regex) live in the MCP tool `inputSchema` each capability exposes; the agent sees them at call time and the server rejects violations. This document is the **soft recipe** schema can't express: target lengths, tone, structure, language policy, and rules like "first paragraph is prose" that need prose to describe.
 
+## Precedence
+
+When two sources of guidance disagree, the earlier one wins.
+
+1. **Server Caps**: the schema limits the server rejects on.
+2. **Ontology Semantics**: what each node type must address and the vocabulary policy, in the active ontology's `concept.md`.
+3. **Writing Style**: the form of each description, its sections, and its punctuation, in the writing style a skill that writes descriptions is given, as its Companion Docs table names it. A workspace sets it in its own `subedit.toml`, over the ontology's templates.
+4. **These Defaults**: everything below.
+
+Two form rules hold whatever a workspace sets, since the UI depends on them. A description opens with a paragraph, and a plain-text field carries no Markdown.
+
 ## Common Rules (All Fields)
 
 - **Plain text** is the default for every field **except `node.description`**, which allows markdown. Plain-text fields render verbatim; markdown leaks as raw `**` / `#` characters there.
@@ -29,7 +40,8 @@ Every string field follows the language of the **source it was extracted from** 
 
 ### `node.description`
 
-- **Format**: **markdown allowed**. Multiple short paragraphs encouraged. Inline `code`, bold for emphasis, lists, tables, and fenced code (including ```` ```mermaid ```` diagrams) are all fine. Headings (`#`, `##`) are discouraged since the field already lives under a section header in the UI.
+- **Format**: **markdown allowed**. Multiple short paragraphs encouraged. Inline `code`, bold for emphasis, lists, tables, and fenced code (including ```` ```mermaid ```` diagrams) are all fine.
+- **Sections**: after the opening paragraph, a description holds only the `###` sections its type's template lists in the writing style, in that order. Never use `#` or `##`, since the field already sits under a heading in the UI and inside generated documents.
 - **First paragraph is always prose**. The very first block must be a plain paragraph (no heading, no list, no blockquote, no fenced code). The Graph view card uses the first paragraph as its preview; non-prose openings render badly in the 200px card. Subsequent blocks can be any markdown.
 - **Prefer structure over run-on prose** when the content has structure:
   - **Enumerations** (preconditions, side effects, allowed values, related nodes): use a bullet list or table. Don't pack 5 items into a comma-separated sentence.
@@ -39,7 +51,7 @@ Every string field follows the language of the **source it was extracted from** 
   - Prose only when the point genuinely flows as one thought.
 - **Length**: aim for the **shortest text that lets a reader without the source understand this node**. Typically 2-5 short paragraphs (or a list / table / diagram plus a sentence) for non-trivial nodes; a single line is fine for terminal commands / events.
 - **Content goal**: convey *causality*, not just identity. A reader should be able to answer "what is this, why does it exist, what does it interact with, what would break if I remove it" from the description alone. The type's `NodeTypeDescriptor.description` already names the *kind*; this field describes the *instance*.
-- **Per-type aspects**: each ontology's `concept.md` lists the *topics* to cover per type (a type's purpose, its boundaries, how it connects). Treat the list as **topics to address**, not a template; pick the topics the source actually grounds; don't invent.
+- **Per-type aspects**: each ontology's `concept.md` lists the *topics* to cover per type (a type's purpose, its boundaries, how it connects). Treat the list as **topics to address**. Pick the topics the source actually grounds, and don't invent. The topics say what to write, and the writing style's template says which section each one goes in.
 - **Don't repeat the type**. Don't open with "This is a bounded context that…"; open with the subject.
 - **No newline-padding tricks**. Two newlines for paragraph break, one for line break inside a list item. Don't add blank lines just to inflate the description.
 

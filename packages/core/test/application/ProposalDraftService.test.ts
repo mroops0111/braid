@@ -20,6 +20,7 @@ import {
   ProposalDraftService,
   ValidationError,
   WorkspaceService,
+  WritingStyleService,
 } from '../../src/index.js'
 
 const RUN = 'skill-run-1' as SkillRunId
@@ -50,7 +51,7 @@ function drifting(id: string, driftId: string): ProposalChange {
   })
 }
 
-async function setup() {
+async function setup(options: { writingStyle?: (pluginRegistry: PluginRegistry) => WritingStyleService } = {}) {
   const workspaceRepository = new InMemoryWorkspaceRepository()
   const workspace = makeWorkspace({ id: mintTestId('ws') }) as Workspace
   await workspaceRepository.save(workspace)
@@ -70,7 +71,15 @@ async function setup() {
     eventBus,
   })
   const draftRepository = new InMemoryProposalDraftRepository()
-  const drafts = new ProposalDraftService({ hitlService, draftRepository, modelRepository, modelValidationService, workspaceService })
+  const writingStyle = options.writingStyle?.(pluginRegistry)
+  const drafts = new ProposalDraftService({
+    hitlService,
+    draftRepository,
+    modelRepository,
+    modelValidationService,
+    workspaceService,
+    ...(writingStyle ? { writingStyle } : {}),
+  })
   const workspaceId: WorkspaceId = workspace.id
   const opened = await drafts.open({ workspaceId, author, fields })
   return { drafts, draftRepository, hitlService, workspaceId, draftId: opened.id, proposalRepository, modelRepository, eventBus }
@@ -294,5 +303,39 @@ describe('ProposalDraftService', () => {
     expect(await drafts.discardRun(RUN)).toEqual([])
     await submitting
     expect((await proposalRepository.list({ workspaceId })).map(saved => saved.id)).toEqual([draftId])
+  })
+})
+
+describe('ProposalDraftService with a writing style', () => {
+  // A checker that fixes one spacing slip and reports one rewrite, standing in for subedit.
+  const spacing = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+    pluginRegistry,
+    checker: {
+      review: async (_config, documents, { fix }) => ({
+        fixed: new Map(fix ? documents.map(document => [document.key, document.text.replace('MCP協定', 'MCP 協定')]) : []),
+        findings: [],
+      }),
+    },
+  })
+
+  function described(id: string, description: string): ProposalChange {
+    return change({ operation: 'addNode', payload: { id, type: 'aggregate', name: id, description, metadata: evidence } })
+  }
+
+  it('holds a put\'s descriptions with the style\'s mechanical fixes applied', async () => {
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: spacing })
+    await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。'), described('n-line', 'Holds lines.')])
+    const held = (await drafts.get(workspaceId, draftId, author)).changes.map(({ change: put }) => put)
+    expect(held).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ id: 'n-order', description: '使用MCP 協定。' }) }),
+      expect.objectContaining({ payload: expect.objectContaining({ id: 'n-line', description: 'Holds lines.' }) }),
+    ])
+  })
+
+  it('files the fixed text with the proposal', async () => {
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: spacing })
+    await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。')])
+    const proposal = await drafts.submit(workspaceId, draftId, author)
+    expect(proposal.operations[0]).toMatchObject({ payload: { description: '使用MCP 協定。' } })
   })
 })

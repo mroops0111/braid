@@ -1,4 +1,5 @@
 import type {
+  ModelSnapshot,
   ProposalChange,
   ProposalChangeKey,
   ProposalDraftCreate,
@@ -13,9 +14,11 @@ import type { Proposal } from '../domain/hitl/Proposal.js'
 import type { DraftAuthor } from '../domain/hitl/ProposalDraft.js'
 import type { ProposalDraftRepository } from '../domain/hitl/ProposalDraftRepository.js'
 import type { ModelRepository } from '../domain/model/ModelRepository.js'
+import type { Workspace } from '../domain/workspace/Workspace.js'
 import type { HITLService } from './HITLService.js'
 import type { ModelValidationService } from './ModelValidationService.js'
 import type { WorkspaceService } from './WorkspaceService.js'
+import type { WritingStyleService } from './WritingStyleService.js'
 import { ConflictError, NotFoundError } from '../domain/errors.js'
 import { issuesWorthReporting } from '../domain/hitl/issuesWorthReporting.js'
 import { ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
@@ -38,6 +41,8 @@ export interface ProposalDraftServiceDeps {
   modelRepository: ModelRepository
   modelValidationService: ModelValidationService
   workspaceService: WorkspaceService
+  /** Applies the writing style's mechanical fixes to the descriptions a put writes. */
+  writingStyle?: WritingStyleService
 }
 
 /**
@@ -93,7 +98,7 @@ export class ProposalDraftService {
     return this.lock.run(draftId, async () => {
       const current = await this.require(workspaceId, draftId, caller)
       const { draft, keys } = current.put(changes)
-      return this.write(current, draft, { keys, named: keys })
+      return this.write(current, draft, { keys, named: keys, polish: true })
     })
   }
 
@@ -101,7 +106,7 @@ export class ProposalDraftService {
     return this.lock.run(draftId, async () => {
       const current = await this.require(workspaceId, draftId, caller)
       // A drop names targets it takes out, so only what it newly causes is worth reporting.
-      return this.write(current, current.drop(keys), { keys, named: [] })
+      return this.write(current, current.drop(keys), { keys, named: [], polish: false })
     })
   }
 
@@ -151,15 +156,17 @@ export class ProposalDraftService {
    * Keeps `next` unless it breaks the graph's shape, and reports what validation finds on it.
    *
    * `keys` are what the response names, and `named` the targets whose issues are reported whatever they were before.
+   * `polish` applies the writing style's mechanical fixes first, for a call that brings new text.
    */
   private async write(
     current: ProposalDraft,
-    next: ProposalDraft,
-    call: { keys: readonly ProposalChangeKey[], named: readonly ProposalChangeKey[] },
+    written: ProposalDraft,
+    call: { keys: readonly ProposalChangeKey[], named: readonly ProposalChangeKey[], polish: boolean },
   ): Promise<ProposalDraftWrite> {
-    const { workspaceId } = next
+    const { workspaceId } = written
     const workspace = await this.deps.workspaceService.findById(workspaceId)
     const snapshot = await this.deps.modelRepository.load(workspaceId)
+    const next = call.polish ? await this.polished(written, workspace, snapshot) : written
     const operations = next.toOperations()
     const broken = [...next.integrityIssues(snapshot), ...this.deps.modelValidationService.integrityIssues(snapshot, operations)]
     if (broken.length > 0)
@@ -175,6 +182,22 @@ export class ProposalDraftService {
       changeCount: next.changeCount,
       issues: issuesWorthReporting({ before: before.issues, after: after.issues, named: call.named, draftWasEmpty: current.changeCount === 0 }),
     }
+  }
+
+  /**
+   * The draft with the writing style's mechanical fixes applied to its descriptions,
+   * so it holds the text it will be filed with, and the agent never spends a turn on spacing.
+   * What needs a rewrite is left for validation to report.
+   * Each fixed operation goes back in under its own key, which replaces the change it came from.
+   */
+  private async polished(draft: ProposalDraft, workspace: Workspace, snapshot: ModelSnapshot): Promise<ProposalDraft> {
+    if (!this.deps.writingStyle)
+      return draft
+    const operations = draft.toOperations()
+    const polished = await this.deps.writingStyle.polish(workspace, snapshot, operations)
+    // Every operation is one of the draft's own changes, so a fixed one is still a change it can hold.
+    const fixed = polished.operations.filter((operation, index) => operation !== operations[index]) as ProposalChange[]
+    return fixed.length > 0 ? draft.put(fixed).draft : draft
   }
 
   /**
