@@ -10,6 +10,7 @@ import type {
   UserId,
   WorkspaceId,
 } from '@braidhq/schema'
+import type { ProposalToFile } from './helpers/fileProposal.js'
 import { PluginRegistry, Proposal } from '@braidhq/core'
 import { dddOntology } from '@braidhq/ontology-ddd'
 import { makeClarification, T0 } from '@braidhq/test-utils'
@@ -89,7 +90,8 @@ describe('filing a proposal through a draft', () => {
   it('returns 400 when the body is missing required fields', async () => {
     const { app } = await buildTestApp()
 
-    const response = await fileProposal(app, workspaceId, { operations: [] })
+    // No rationale, which the type would catch, so it is cast away to reach the server's own check.
+    const response = await fileProposal(app, workspaceId, { operations: [] } as unknown as ProposalToFile)
 
     expect(response.status).toBe(400)
   })

@@ -1,11 +1,12 @@
 # Proposal Format
 
-How a skill decides what to put in a proposal. Every field of one, and what each is for, is in the MCP tool's `inputSchema`, so nothing about a field's shape or its allowed values is repeated here. What this doc covers:
+How a skill writes a proposal and decides what goes in it. Every field, and what each is for, is in the MCP tools' `inputSchema`, so nothing about a field's shape or its allowed values is repeated here. What this doc covers:
 
+- How a proposal is written, as a draft filled in pieces and then submitted.
 - Which entry to lead `sourceReferences` with, which is a judgement no schema can make.
 - What the server checks before it stores a proposal.
 
-Which types and statuses exist comes from the active ontology. Pull the current set from the `braid-core` ontology-fetch capability, since `OntologyTypeValidator` rejects a value that is not in it. For the `DriftIssue` judgement rules, see `drift-detection.md`. For content rules (description length, name format, rationale structure), see `content-conventions.md`. For per-ontology id prefix conventions and per-type description aspects, see the active ontology's `concept.md` at `$BRAID_ONTOLOGY_REFERENCE/concept.md`. For the server-side validators that gate `createProposal`, see `validator-rules.md`.
+Which types and statuses exist comes from the active ontology. Pull the current set from the `braid-core` ontology-fetch capability, since `OntologyTypeValidator` rejects a value that is not in it. For the `DriftIssue` judgement rules, see `drift-detection.md`. For content rules (description length, name format, rationale structure), see `content-conventions.md`. For per-ontology id prefix conventions and per-type description aspects, see the active ontology's `concept.md` at `$BRAID_ONTOLOGY_REFERENCE/concept.md`. For the server-side validators that check every write to a draft, see `validator-rules.md`.
 
 ## Evidence
 
@@ -29,6 +30,16 @@ The order is consumed by Studio's detail panel and the document forms as "the li
 
 `StructuralValidator` (in `validator-rules.md`) enforces that an edge's endpoints are types the ontology allows for that edge type, on both ends.
 
-## Sizing
+## Writing in Pieces
 
-Split a slice that runs past the operation cap into several proposals rather than trimming the work. They share an `externalReferences` entry when they trace back to the same source.
+A proposal is written as a draft, a change at a time, and submitted once. Nothing sent into a draft needs sending again, so a correction costs only the change it corrects.
+
+1. **Open**: call the `braid-core` draft capability with the `rationale`, plus any `externalReferences` and `clarificationId`. It returns the draft's id, which the proposal keeps. A run holds one draft, and files one proposal.
+2. **Put**: add changes with the put capability, in batches of whatever size reads well. Each change is one node or one edge, held under its id, so give every new node and edge an `id` you can name later. Send a new node and the edges that need it in the same call.
+3. **Correct**: to change something already put, put it again. The new change replaces the old one for that node or edge. To take one out, drop it by its key, `node:<id>` or `edge:<id>`, and drop a node together with the edges that need it.
+4. **Rationale**: change it with the update capability whenever the draft's scope shifts.
+5. **Submit**: call the submit capability once, when the draft holds everything. A draft left unsubmitted when the run ends is discarded, and none of it reaches review.
+
+Every put and drop is checked against the graph as it would stand with the draft applied. A write that would leave an error is refused whole and changes nothing, and its `issues[]` name the node or edge at fault. Fix those changes and put only them. A write that succeeds returns the warnings on what it touched. Fix them by putting that node again, or say in the `rationale` why one stands.
+
+Read the draft back with the get capability only when what it holds is no longer in front of you. There is no cap on how many changes a draft holds.

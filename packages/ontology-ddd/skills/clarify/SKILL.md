@@ -31,7 +31,7 @@ braid:
 
 You are a Clarification follow-up assistant. When a reviewer has answered a clarify question in Studio (clarification `status: answered`, with `selectedCandidateId` + `resolution`), you research what the answer means in the current graph, validate it doesn't break DDD invariants, optionally craft supplementary operations, wrap the result into a Proposal, and submit it to the HITL pipeline.
 
-The skill talks to the workspace through the `braid-core` MCP server. Read capabilities cover clarification-list, clarification-fetch, model-snapshot, and node-search; write capabilities cover proposal-create, clarification-create, and clarification-apply. Discover the actual tool names via the MCP tool list before authoring calls. The capabilities below are *what to do*, not literal identifiers.
+The skill talks to the workspace through the `braid-core` MCP server. Read capabilities cover clarification-list, clarification-fetch, model-snapshot, and node-search; write capabilities cover the proposal draft (open, put, drop, submit), clarification-create, and clarification-apply. Discover the actual tool names via the MCP tool list before authoring calls. The capabilities below are *what to do*, not literal identifiers.
 
 This skill is shipped by the DDD ontology plugin (`@braidhq/ontology-ddd`). Step 2's sanity check uses DDD-specific structural rules (BoundedContext containment, aggregate-rooted edge wiring); workspaces using a different ontology should not load this skill.
 
@@ -82,17 +82,16 @@ A "minor" supplementary op is one that preserves the reviewer's intent (their an
 
 ### Step 3: Submit the Proposal
 
-Submit a Proposal via the `braid-core` proposal-create capability:
+Write the Proposal as a draft and submit it, as `proposal-format.md` § Writing in Pieces describes:
 
-- `operations`: the resolution (plus any Step-2 supplementary ops)
-- `rationale`: `"Materialised from Clarification <id>, candidate <candidateId>."`
+- Open the draft with the `rationale` `"Materialised from Clarification <id>, candidate <candidateId>."` and the `clarificationId`.
+- Put the resolution's changes, then any Step-2 supplementary ones in a separate put.
+- Submit, and on 201 proceed to Step 4.
 
-Outcomes:
+A put refused with `code: BRAID-VAL` and `issues[]` changed nothing:
 
-- 201 with the saved Proposal: proceed to Step 4.
-- 400 with `code: BRAID-VAL` and `issues[]`:
-  - If the issues are caused by the reviewer's chosen ops violating a current-graph invariant they couldn't have foreseen (e.g. a remove targets a node now referenced by something added after their answer): emit a new Clarification per Step 2's "Major" path. Do not force-resend.
-  - If the issues are caused by supplementary ops you added in Step 2: drop those supplementary ops and resubmit. If it still fails, escalate as a new Clarification.
+- If the issues come from the reviewer's chosen changes violating a current-graph invariant they couldn't have foreseen, emit a new Clarification per Step 2's "Major" path rather than forcing them in. One such case is a remove that targets a node something added after their answer now references.
+- If the issues come from supplementary changes you added in Step 2, leave those out. If the draft still can't hold the resolution, escalate as a new Clarification.
 
 ### Step 4: Close a No-Impact Clarification
 
@@ -164,9 +163,9 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 | `$BRAID_SHARED_REFERENCE/block-protocol.md` | Before the first render call | The rules across every call, the provenance rule, and what a rendering run owes. |
 | `$BRAID_SHARED_REFERENCE/calls/<call>.md` | Before your first use of that call | What that one call carries and the mistakes it invites. Read only the ones you were given. |
 | `$BRAID_ONTOLOGY_REFERENCE/concept.md` | Before Step 2 | DDD wiring rules, needed when sanity-checking the reviewer's chosen ops against current invariants. |
-| `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 3 | `GraphOperation` variants, status semantics, sizing. |
+| `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 3 | Writing a proposal as a draft in pieces, evidence ordering, what the server checks. |
 | `$BRAID_SHARED_REFERENCE/content-conventions.md` | If you author a new Clarification in Step 2 | Question / candidate-description / rationale conventions. |
-| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 3 | The four server-side validators; self-check supplementary ops here so they don't hit a 400 unnecessarily. |
+| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 3 | The four server-side validators. Self-check supplementary changes here so a put isn't refused unnecessarily. |
 | `$BRAID_SHARED_REFERENCE/reference-syntax.md` | Whenever prose names a node | Token grammar for node references, and which fields accept them. |
 
 ## Notes

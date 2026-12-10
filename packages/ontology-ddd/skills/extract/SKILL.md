@@ -40,7 +40,7 @@ This skill is shipped by the DDD ontology plugin (`@braidhq/ontology-ddd`). Its 
 
 ## Design Principles
 
-- Small scope > big. If `$ARGUMENTS` is given, stay within that bounded context. < 30 ops per proposal.
+- Small scope > big. If `$ARGUMENTS` is given, stay within that bounded context.
 - Conservative > eager. Insufficient evidence means a Clarification, never a guess. Whether you also stop depends on `$BRAID_UNATTENDED`, see § Identity-Level Disagreement.
 - Rationale required. The proposal's `rationale` must explain why these ops and what triggered them.
 - Idempotent. Two runs with identical input produce equivalent proposals.
@@ -64,7 +64,6 @@ Derive which sources to read from the scope hint:
 | File path (e.g. `apps/api/checkout/order.ts`) | The file plus intent sections naming the file's symbols | That file plus its import / imported-by chain |
 | Empty | Diff the existing graph against the discovered source surface, pick the largest gap |
 
-Cap each proposal at < 30 operations. Split into multiple proposals if needed.
 
 ### Step 2: Derive Candidate Operations
 
@@ -110,7 +109,7 @@ This split is load-bearing: Clarifications are "the human must decide what this 
 
 ### Step 4: Submit the Proposal
 
-**Say first whether anything needs clarifying.** A run either raises a question and stops, or reports that it found none and proposes. The server holds you to that, so `proposal-create` is refused until you have done one of the two:
+**Say first whether anything needs clarifying.** A run either raises a question and stops, or reports that it found none and proposes. The server holds you to that, so opening a proposal draft is refused until you have done one of the two:
 
 - Something you cannot decide: raise it per Step 5. This run ends there. The answer continues this same conversation, and you propose then, against the graph as it stands at that moment rather than as it stands now.
 - Nothing you cannot decide: call the `braid-core` no-clarification capability once, then propose.
@@ -119,12 +118,12 @@ This is not bookkeeping. A proposal resting on an unanswered question asks a rev
 
 A batch that applies its own output is exempt, and there both are wanted. See § Identity-Level Disagreement for what that mode does instead.
 
-Submit the Proposal via the `braid-core` proposal-create capability:
+Write the Proposal as a draft and submit it, as `proposal-format.md` § Writing in Pieces describes:
 
-- `operations`: the GraphOperation array you derived in Step 2.
-- `rationale`: one paragraph stating what was extracted, from which sources, and why this scope split.
-
-Outcomes: 201 means move on. 400 (`code: BRAID-VAL`) means fix the cited `issues[]` and resubmit, max 3 rounds; after that list remaining issues and stop. 409 (id collision) means mint a fresh id. 5xx means bail and report. `warning` issues don't block apply; mention them in `rationale` if intentional.
+- Open the draft with a `rationale` of one paragraph stating what was extracted, from which sources, and why this scope split.
+- Put the changes you derived in Step 2, a new node together with the edges that need it.
+- A refused put names the changes at fault. Fix those and put only them, and after 3 corrections of the same issue list it and stop. 5xx means bail and report. `warning` issues don't block apply. Mention them in `rationale` if intentional.
+- Submit once the draft holds everything.
 
 ### Step 5: Submit Clarification (Low-Confidence Candidates)
 
@@ -185,24 +184,24 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 - [ ] Wiring rules in `ontology-ddd/concept.md` followed (parent edges, no Context Mapping auto-emit, policy has both edges, `dependsOn` is aggregate-to-aggregate).
 - [ ] Every node has `metadata.sourceReferences` and / or a non-empty `metadata.missingRoles`.
 - [ ] Field-level disagreement between sources surfaces as a `DriftIssue` on the node (see `drift-detection.md`), not a Clarification.
-- [ ] Each proposal was submitted via `braid-core` proposal-create and the final response was 201 (not 4xx).
+- [ ] The proposal was written as a draft and submitted, and the submit returned 201 (not 4xx).
 - [ ] No `removeNode` of a node still referenced elsewhere; deprecate instead.
 - [ ] Each Clarification candidate carries `proposedOperations`.
-- [ ] The run summary lists outcomes, or, if proposal-create kept returning 400 after 3 rounds, lists the remaining issues.
+- [ ] The run summary lists outcomes, or, if an issue survived 3 corrections, lists the remaining issues.
 
 ## Companion Docs
 
 | File | When to Read | Why |
 |---|---|---|
 | `$BRAID_ONTOLOGY_REFERENCE/concept.md` | **Before Step 2 and any time you author a node / edge** | The DDD vocabulary, wiring rules, policy pattern, Context Mapping rules, ID prefix conventions, and per-type description aspects. The contract for everything Step 2 does. |
-| `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 4 | `GraphOperation` discriminated union, `DriftIssue` shape, status semantics, sizing. |
+| `$BRAID_SHARED_REFERENCE/proposal-format.md` | Before Step 4 | Writing a proposal as a draft in pieces, evidence ordering, what the server checks. |
 | `$BRAID_SHARED_REFERENCE/run-environment.md` | Initialization | What the framework injected, and the rule that the injected lists are the whole vocabulary. |
 | `$BRAID_SHARED_REFERENCE/prose-protocol.md` | When `$BRAID_OUTPUT_FORM` is not `blocks` | What to write when this run renders nothing, and how much of it. |
 | `$BRAID_SHARED_REFERENCE/block-protocol.md` | Before the first render call | The rules across every call, the provenance rule, and what a rendering run owes. |
 | `$BRAID_SHARED_REFERENCE/calls/<call>.md` | Before your first use of that call | What that one call carries and the mistakes it invites. Read only the ones you were given. |
 | `$BRAID_SHARED_REFERENCE/clarification-format.md` | Before Step 5 | `Clarification` request body and candidate shape. |
 | `$BRAID_SHARED_REFERENCE/content-conventions.md` | Whenever writing a `name`, `description`, `rationale`, or `question` | Plain-text rule, length caps, structural conventions for every user-facing string field. |
-| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 4 | The four server-side validators; self-check ops here so they don't hit a 400 unnecessarily. |
+| `$BRAID_SHARED_REFERENCE/validator-rules.md` | Before Step 4 | The four server-side validators. Self-check changes here so a put isn't refused unnecessarily. |
 | `$BRAID_SHARED_REFERENCE/drift-detection.md` | Step 3, when two sources disagree on a field | The framework `DriftIssue` contract, description pattern, severity rules, JSON shape. |
 | `$BRAID_ONTOLOGY_REFERENCE/concept.md` § Drift Dimensions | Step 3, alongside `drift-detection.md` | The dimensions DDD checks, with a worked example finding for each. |
 | `$BRAID_SHARED_REFERENCE/reference-syntax.md` | Whenever prose names a node | Token grammar for node references, and which fields accept them. |
