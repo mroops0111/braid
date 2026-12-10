@@ -2,15 +2,18 @@ import type { McpEndpointStatus } from '@/lib/api'
 import { Check, Copy, Plug } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { useMcpEndpoint } from '@/lib/queries'
+import { SettingsSection } from './SettingsForm'
 
-// Three tones rather than five, since a reader acts on serving, broken, or absent.
+// Three families rather than five, since a reader acts on serving, broken, or absent.
 // Why it is absent is the hint's job, not the badge's.
-const TONE = {
-  ready: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
-  unreachable: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  off: 'bg-muted text-muted-foreground border-border',
+// The registry has no endpoint statuses, so each borrows the status whose family it belongs to.
+const STATUS = {
+  ready: 'completed',
+  unreachable: 'error',
+  off: 'draft',
 } as const
 
 const HINT_KEYS = {
@@ -23,10 +26,10 @@ const HINT_KEYS = {
 
 function badgeFor(state: McpEndpointStatus['state']) {
   if (state === 'ready')
-    return { tone: TONE.ready, labelKey: 'admin.mcp.stateReady' } as const
+    return { status: STATUS.ready, labelKey: 'admin.mcp.stateReady' } as const
   if (state === 'unreachable')
-    return { tone: TONE.unreachable, labelKey: 'admin.mcp.stateUnreachable' } as const
-  return { tone: TONE.off, labelKey: 'admin.mcp.stateOff' } as const
+    return { status: STATUS.unreachable, labelKey: 'admin.mcp.stateUnreachable' } as const
+  return { status: STATUS.off, labelKey: 'admin.mcp.stateOff' } as const
 }
 
 export function McpEndpointCard() {
@@ -37,26 +40,25 @@ export function McpEndpointCard() {
     return null
   const badge = badgeFor(status.state)
   return (
-    <section className="space-y-3 rounded-md border border-border bg-card/40 p-4">
-      <div className="flex items-center gap-2">
-        <Plug className="size-3.5 text-muted-foreground" />
-        <h2 className="text-sm font-medium text-foreground">{t('admin.mcp.title')}</h2>
-        <span className={`rounded-sm border px-1.5 py-0.5 text-2xs ${badge.tone}`}>
-          {t(badge.labelKey)}
-        </span>
+    <SettingsSection title={t('admin.mcp.title')}>
+      <div className="space-y-3 rounded-md border border-border bg-card p-4">
+        <div className="flex items-center gap-2">
+          <Plug className="size-3.5 text-muted-foreground" />
+          <StatusBadge status={badge.status} label={t(badge.labelKey)} />
+        </div>
+        <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">{t('admin.mcp.description')}</p>
+        {status.endpointUrl && <EndpointRow url={status.endpointUrl} />}
+        <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
+          {t(HINT_KEYS[status.state])}
+          {status.missing.length > 0 && (
+            <span className="font-mono text-2xs text-foreground">
+              {' '}
+              {status.missing.join(', ')}
+            </span>
+          )}
+        </p>
       </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">{t('admin.mcp.description')}</p>
-      {status.endpointUrl && <EndpointRow url={status.endpointUrl} />}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        {t(HINT_KEYS[status.state])}
-        {status.missing.length > 0 && (
-          <span className="font-mono text-2xs text-foreground/80">
-            {' '}
-            {status.missing.join(', ')}
-          </span>
-        )}
-      </p>
-    </section>
+    </SettingsSection>
   )
 }
 
@@ -64,28 +66,30 @@ function EndpointRow({ url }: { url: string }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-2xs uppercase tracking-wider text-muted-foreground">
+    <div className="space-y-1.5">
+      <span className="block text-xs font-medium text-foreground">
         {t('admin.mcp.endpointLabel')}
       </span>
-      <code className="flex-1 truncate rounded-sm bg-muted/50 px-2 py-1 font-mono text-2xs text-foreground">
-        {url}
-      </code>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="[&_svg]:size-3"
-        onClick={() => {
-          void navigator.clipboard.writeText(url).then(() => {
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1500)
-          })
-        }}
-      >
-        {copied ? <Check /> : <Copy />}
-        {copied ? t('admin.mcp.copied') : t('admin.mcp.copy')}
-      </Button>
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded-md border border-border bg-muted px-2 py-2 font-mono text-2xs text-foreground">
+          {url}
+        </code>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-9 text-xs [&_svg]:size-3.5"
+          onClick={() => {
+            void navigator.clipboard.writeText(url).then(() => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            })
+          }}
+        >
+          {copied ? <Check /> : <Copy />}
+          {copied ? t('admin.mcp.copied') : t('admin.mcp.copy')}
+        </Button>
+      </div>
     </div>
   )
 }

@@ -67,7 +67,7 @@ function ActiveBanner({ workspaceId, runId, skillId, startedAt }: {
           disabled={cancel.isPending}
           onClick={() => cancel.mutate()}
         >
-          <X className="size-3" />
+          <X className="size-3.5" />
           {cancel.isPending ? t('common.cancelling') : t('common.cancel')}
         </Button>
       )}

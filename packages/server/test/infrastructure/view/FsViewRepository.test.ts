@@ -72,6 +72,30 @@ describe('FsViewRepository read and write', () => {
     expect(await repository.read(workspace, 'doc/reference/gone.html')).toBeUndefined()
   })
 
+  it('reads a view stored in the old block shape instead of answering nothing', async () => {
+    // Before the block protocol settled, audience was one string and a place the run opened was `agent-read`.
+    const legacy = [
+      { id: 'b-1', block: { call: 'showAnswer', markdown: 'the opening passage', audience: 'both' } },
+      {
+        id: 'b-2',
+        block: {
+          audience: 'business',
+          call: 'showTrace',
+          searched: [],
+          read: [{ provenance: 'agent-read', reference: { sourceId: 'spec', location: { uri: 'a.md' } } }],
+          cited: [],
+          skipped: [],
+        },
+      },
+    ]
+    await seed('doc/reference/legacy.html', JSON.stringify(legacy))
+
+    expect(await repository.read(workspace, 'doc/reference/legacy.html')).toMatchObject([
+      { id: 'b-1', block: { call: 'showAnswer', audiences: [] } },
+      { id: 'b-2', block: { call: 'showTrace', audiences: ['business'], read: [{ provenance: 'agent' }] } },
+    ])
+  })
+
   it('answers nothing for a file it can no longer parse', async () => {
     await seed('doc/reference/broken.html', 'not json')
     expect(await repository.read(workspace, 'doc/reference/broken.html')).toBeUndefined()

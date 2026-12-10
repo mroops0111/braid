@@ -3,6 +3,8 @@ import type { ReferenceResolver } from '@/lib/references/ReferenceResolver'
 import { Network } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
+import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
 import { asNodeId } from '@/lib/brands'
 import { useModelSnapshot } from '@/lib/queries'
 import { createNodeReferenceResolver } from '@/lib/references/nodeReferenceResolver'
@@ -22,6 +24,8 @@ export function useNodeReferenceResolver(workspaceId: string | undefined): Refer
     [snapshot],
   )
   const openLabel = t('references.openInGraph')
+  // Tags sit on surfaces with no palette of their own, so the type mark carries the workspace's.
+  const palette = usePalette(workspaceId)
 
   return useMemo(() => {
     const resolver = createNodeReferenceResolver({
@@ -29,6 +33,8 @@ export function useNodeReferenceResolver(workspaceId: string | undefined): Refer
       openLabel,
       // The Graph surface's own nav icon, so the action names where it lands.
       openIcon: <Network />,
+      typeColor: palette.nodeColor,
+      typeMark: type => <PaletteProvider value={palette}><NodeTypeBadge type={type} /></PaletteProvider>,
       ...(navigation ? { onOpen: navigation.focusNode } : {}),
     })
     if (workspaceId === undefined)
@@ -37,5 +43,5 @@ export function useNodeReferenceResolver(workspaceId: string | undefined): Refer
       ...resolver,
       renderDetail: (id: string) => <NodeReferenceDetail workspaceId={workspaceId} nodeId={asNodeId(id)} />,
     }
-  }, [nodesById, navigation, openLabel, workspaceId])
+  }, [nodesById, navigation, openLabel, palette, workspaceId])
 }

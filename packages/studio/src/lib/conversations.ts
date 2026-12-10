@@ -66,20 +66,3 @@ export function groupBySession(
   }
   return [...groups.values(), ...orphans].sort((a, b) => b.lastStartedAt.localeCompare(a.lastStartedAt))
 }
-
-export function formatTimestamp(value: string): string {
-  // ISO 8601: `YYYY-MM-DDTHH:mm` local time.
-  // The T-separator, not a space, is the distinguishing ISO marker.
-  // Seconds dropped because the sidebar is narrow.
-  // Full precision lives in the run record itself.
-  try {
-    const parsed = new Date(value)
-    if (Number.isNaN(parsed.getTime()))
-      return value
-    const pad = (n: number): string => String(n).padStart(2, '0')
-    return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
-  }
-  catch {
-    return value
-  }
-}

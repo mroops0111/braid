@@ -1,22 +1,6 @@
 import type { RunRecord, SkillId, SkillRunId, Timestamp, UserId, WorkspaceId } from '@braidhq/schema'
 import { describe, expect, it } from 'vitest'
-import { formatTimestamp, groupBySession } from '../../src/lib/conversations'
-
-describe('formatTimestamp', () => {
-  it('formats a valid ISO timestamp as YYYY-MM-DDTHH:mm in local time', () => {
-    // Pin the input to UTC and assert via the formatter's local-time output, rather than by hard-coding a result.
-    // Otherwise the test depends on whichever TZ CI runs in.
-    const iso = '2026-05-21T14:30:00Z'
-    const d = new Date(iso)
-    const pad = (n: number): string => String(n).padStart(2, '0')
-    const expected = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-    expect(formatTimestamp(iso)).toBe(expected)
-  })
-
-  it('returns the raw string when given junk that does not parse', () => {
-    expect(formatTimestamp('not-a-date')).toBe('not-a-date')
-  })
-})
+import { groupBySession } from '../../src/lib/conversations'
 
 describe('groupBySession', () => {
   function rec(opts: { runId: string, sessionId?: string, args?: string, startedAt: string, skillId?: string, startedBy?: string }): RunRecord {

@@ -8,8 +8,8 @@ import { EvidenceRefs } from './EvidenceRefs'
 
 function Count({ value, label }: { value: number, label: string }) {
   return (
-    <span className="flex items-baseline gap-1">
-      <span className="font-mono text-2xs font-medium text-foreground">{value}</span>
+    <span className="flex shrink-0 items-baseline gap-1 whitespace-nowrap">
+      <span className="text-2xs font-medium text-foreground">{value}</span>
       <span className="text-2xs text-muted-foreground">{label}</span>
     </span>
   )
@@ -33,21 +33,28 @@ export function ShowTraceBlock({ block }: { block: ShowTrace }) {
         disabled={!hasDetail}
         onClick={() => setOpen(value => !value)}
         className={cn(
-          'flex w-full items-center gap-3 text-left transition-colors duration-150',
+          // Wraps whole counts onto a second line in a narrow column, never splitting a label.
+          'flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left transition-colors duration-150',
           hasDetail && 'hover:text-foreground',
         )}
       >
         {hasDetail && (open
-          ? <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
-          : <ChevronRight className="size-3 shrink-0 text-muted-foreground" />)}
-        <Count value={block.searched.length} label={t('blocks.trace.searches')} />
-        <Count value={hits} label={t('blocks.trace.hits')} />
-        <Count value={block.read.length} label={t('blocks.trace.read')} />
-        <Count value={block.cited.length} label={t('blocks.trace.cited')} />
-        {block.skipped.length > 0 && (
-          <span className="text-2xs text-amber-600 dark:text-amber-400">
-            {t('blocks.trace.skipped', { count: block.skipped.length })}
-          </span>
+          ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+          : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />)}
+        {/* Closed, the trail is one label, since the answer's header already states sources and conflicts. */}
+        <span className="text-xs font-medium text-muted-foreground">{t('blocks.trace.title')}</span>
+        {open && (
+          <>
+            <Count value={block.searched.length} label={t('blocks.trace.searches')} />
+            <Count value={hits} label={t('blocks.trace.hits')} />
+            <Count value={block.read.length} label={t('blocks.trace.read')} />
+            <Count value={block.cited.length} label={t('blocks.trace.cited')} />
+            {block.skipped.length > 0 && (
+              <span className="whitespace-nowrap text-2xs font-medium text-foreground">
+                {t('blocks.trace.skipped', { count: block.skipped.length })}
+              </span>
+            )}
+          </>
         )}
       </button>
 
@@ -55,14 +62,14 @@ export function ShowTraceBlock({ block }: { block: ShowTrace }) {
         <div className="mt-2.5 space-y-3 border-t border-border pt-2.5">
           {block.searched.length > 0 && (
             <div>
-              <h4 className="mb-1 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <h4 className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('blocks.trace.searchedHeading')}
               </h4>
               <ul className="space-y-0.5">
                 {block.searched.map((search, index) => (
                   <li key={index} className="flex items-baseline justify-between gap-2 text-2xs">
-                    <span className="font-mono text-muted-foreground">{search.query}</span>
-                    <span className="shrink-0 text-muted-foreground/70">
+                    <span className="min-w-0 font-mono text-muted-foreground [overflow-wrap:anywhere]">{search.query}</span>
+                    <span className="shrink-0 whitespace-nowrap text-muted-foreground">
                       {t('blocks.trace.hitCount', { count: search.hits })}
                     </span>
                   </li>
@@ -73,7 +80,7 @@ export function ShowTraceBlock({ block }: { block: ShowTrace }) {
 
           {block.cited.length > 0 && (
             <div>
-              <h4 className="mb-1 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <h4 className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('blocks.trace.citedHeading')}
               </h4>
               <div className="flex flex-wrap gap-1">
@@ -86,7 +93,7 @@ export function ShowTraceBlock({ block }: { block: ShowTrace }) {
 
           {block.read.length > 0 && (
             <div>
-              <h4 className="mb-1 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <h4 className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('blocks.trace.readHeading')}
               </h4>
               <EvidenceRefs refs={block.read} />
@@ -95,14 +102,14 @@ export function ShowTraceBlock({ block }: { block: ShowTrace }) {
 
           {block.skipped.length > 0 && (
             <div>
-              <h4 className="mb-1 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <h4 className="mb-1 text-xs font-medium text-muted-foreground">
                 {t('blocks.trace.skippedHeading')}
               </h4>
               <ul className="space-y-1">
                 {block.skipped.map((skip, index) => (
                   <li key={index}>
                     <EvidenceRefs refs={[skip.ref]} />
-                    <p className="ml-4 text-2xs text-muted-foreground/70">{skip.why}</p>
+                    <p className="ml-4 text-xs text-muted-foreground">{skip.why}</p>
                   </li>
                 ))}
               </ul>

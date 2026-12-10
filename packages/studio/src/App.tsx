@@ -1,8 +1,10 @@
 import type { EdgeId, NodeId, ProposalId } from '@braidhq/schema'
+import type { ReactNode } from 'react'
 import type { Surface } from './components/CommandPalette'
 import { NODE_REFERENCE_KIND } from '@braidhq/schema'
-import { Settings2, Sparkles, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Menu, Settings2, Sparkles, X } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BatchInFlightBanner } from './components/BatchInFlightBanner'
 import { CommandPalette } from './components/CommandPalette'
@@ -14,22 +16,29 @@ import { PageActions, PageActionsHost, PageActionsProvider } from './components/
 import { ReactorBanner } from './components/ReactorBanner'
 import { ReferencePeekAside, ReferencePeekOverride, ReferencePeekProvider } from './components/references/ReferencePeek'
 import { ReferenceRegistryProvider } from './components/references/ReferenceRegistryProvider'
+import { ReferenceText } from './components/references/ReferenceText'
 import { Sidebar } from './components/Sidebar'
-import { SourceAuthBanner } from './components/SourceAuthBanner'
-import { SourceSyncBanner } from './components/SourceSyncBanner'
+import { SourceStatus } from './components/SourceStatus'
 import { Button } from './components/ui/button'
+import { Sheet, SheetContent, SheetTitle } from './components/ui/sheet'
 import { TooltipProvider } from './components/ui/tooltip'
 import { UserPicker } from './components/UserPicker'
 import { WorkspaceDetailsSheet } from './components/WorkspaceDetailsSheet'
+import { ApiError } from './lib/api'
+import { clearAuthToken } from './lib/authToken'
 import { asNodeId } from './lib/brands'
 import { useLandingSurface, useSurfaceReach } from './lib/landingSurface'
-import { useBatchStatus, useReactorCycles, useWorkspaces } from './lib/queries'
+import { queryKeys, useBatchStatus, useMe, useReactorCycles, useWorkspaces } from './lib/queries'
+import { getServerUrl } from './lib/serverUrl'
 import { useAuthGate } from './lib/useAuthGate'
+import { useAuthToken } from './lib/useAuthToken'
 import { GraphNavigationContext } from './lib/useGraphNavigation'
+import { COMPACT_QUERY, NARROW_QUERY, useMediaQuery } from './lib/useMediaQuery'
 import { useResetOnRemoteChange } from './lib/useRemoteWorkspaces'
 import { TabNavigationContext } from './lib/useTabNavigation'
 import { readUrl, useUrlSync } from './lib/useUrlState'
 import { useWorkspaceEvents } from './lib/useWorkspaceEvents'
+import { cn } from './lib/utils'
 import { ActivityPage } from './pages/Activity'
 import { AskPage } from './pages/Ask'
 import { BatchPage } from './pages/Batch'
@@ -41,15 +50,60 @@ import { InboxPage } from './pages/Inbox'
 import { LoginPage } from './pages/Login'
 import { SettingsPage } from './pages/Settings'
 
+/** Stands in for the arrival's origin inside the translated sentence, so the origin can render as rich text. */
+const ORIGIN_SLOT = '\u0000'
+
 const NO_ARRIVAL: readonly NodeId[] = Object.freeze([])
 
 export function App() {
   const gate = useAuthGate()
   if (gate.status === 'loading')
     return <BootScreen />
+  if (gate.status === 'unreachable')
+    return <UnreachableScreen retrying={gate.retrying} onRetry={gate.retry} />
   if (gate.status === 'login')
     return <LoginPage initialError={gate.error ?? null} />
-  return <AppInner />
+  return <SessionGate />
+}
+
+/**
+ * Hold the shell until the server says who the viewer is.
+ * Without a session every permission check answers no,
+ * so rendering early shows a shell with half its surfaces and every owner control greyed out,
+ * as if that were the viewer's real access.
+ * A session that already resolved keeps the shell up through later refetches and their failures.
+ */
+function SessionGate() {
+  const me = useMe()
+  const status = me.error instanceof ApiError ? me.error.status : undefined
+  const token = useAuthToken()
+  // Only a token the server turned away is worth dropping. Without one, a rejection is the server's answer and stands.
+  const tokenRejected = (status === 401 || status === 403) && token !== null
+  // The rejected token is dropped, so a server that needs sign-in sends the gate back to it.
+  // A server that needs none keeps the gate open either way, so it is asked once more without the token.
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    if (!tokenRejected)
+      return
+    clearAuthToken()
+    void queryClient.resetQueries({ queryKey: queryKeys.me() })
+  }, [tokenRejected, queryClient])
+  // Once the server has answered, the shell stays up. The shell's own reads of `me` refetch it on mount,
+  // and a refetch of a query with no data clears its error for a moment, which would otherwise unmount the shell,
+  // remount it, and refetch again without end.
+  const answered = me.data !== undefined || (status !== undefined && status < 500 && !tokenRejected)
+  const [shellUp, setShellUp] = useState(false)
+  if (answered && !shellUp)
+    setShellUp(true)
+  if (shellUp && !tokenRejected)
+    return <AppInner />
+  if (tokenRejected)
+    return <BootScreen />
+  // React Query holds its retries while the window is hidden or unfocused, so a failed first answer can sit unretried.
+  // Waiting there would look like a boot that never ends, so a failure that is paused counts as one.
+  if (me.isError || (me.failureCount > 0 && me.fetchStatus === 'paused'))
+    return <UnreachableScreen retrying={me.fetchStatus === 'fetching'} onRetry={() => void me.refetch()} />
+  return <BootScreen />
 }
 
 function BootScreen() {
@@ -61,7 +115,27 @@ function BootScreen() {
   )
 }
 
+function UnreachableScreen({ retrying, onRetry }: { retrying: boolean, onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <main className="flex h-screen flex-col items-center justify-center bg-background px-6 text-foreground">
+      <div role="alert" className="w-full max-w-sm space-y-6">
+        <header className="space-y-2 text-center">
+          <h1 className="text-base font-semibold">{t('shell.unreachable.title')}</h1>
+          <p className="text-xs break-words text-muted-foreground">
+            {t('shell.unreachable.description', { url: getServerUrl() })}
+          </p>
+        </header>
+        <Button type="button" size="lg" className="w-full" onClick={onRetry} disabled={retrying}>
+          {retrying ? t('shell.unreachable.retrying') : t('shell.unreachable.tryAgain')}
+        </Button>
+      </div>
+    </main>
+  )
+}
+
 function AppInner() {
+  const { t } = useTranslation()
   useResetOnRemoteChange()
   const { data: workspaces } = useWorkspaces()
   // Initial state is hydrated from the URL, so refresh and deep links land back on the same workspace and surface.
@@ -71,12 +145,37 @@ function AppInner() {
   // `null` = home.
   const [activeSurface, setActiveSurface] = useState<Surface | null>(initial.surface)
   useUrlSync({ workspaceId: activeId, surface: activeSurface })
+  // A link or a hand-edited address moves the reader without a reload, the way a deep link should.
+  // Studio's own navigation replaces the hash without this event, so the two never loop.
+  useEffect(() => {
+    function onHashChange(): void {
+      const next = readUrl()
+      if (next.surface === 'settings') {
+        setActiveSurface('settings')
+        return
+      }
+      if (next.workspaceId)
+        setActiveId(next.workspaceId)
+      setActiveSurface(next.surface)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
   const [detailsId, setDetailsId] = useState<string | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const graphSurfaceState = useGraphSurfaceState()
+  const graphSurfaceState = useGraphSurfaceState('map')
   // Lifted out of the palette so a visible control can open it, rather than the shortcut being the only way in.
   const [paletteOpen, setPaletteOpen] = useState(false)
-  const { setSelectedNodeId, setSelectedEdgeId, setFocusMode, requestCenter, setArrival } = graphSurfaceState
+  // The app keeps one wizard. The rail swaps between a drawer, icons and full width as the window resizes,
+  // so a wizard mounted inside it would unmount mid-entry and lose what the reader typed.
+  const [wizardOpen, setWizardOpen] = useState(false)
+  const { setView: setGraphView, setSelectedNodeId, setSelectedEdgeId, setFocusMode, requestCenter, setArrival, clearArrival, requestDrift } = graphSurfaceState
+  // An arrival belongs to the trip that made it, so leaving the graph ends it.
+  // Back has already read where the trip began, and the next answer that opens the map starts a new one.
+  useEffect(() => {
+    if (activeSurface !== 'graph')
+      clearArrival()
+  }, [activeSurface, clearArrival])
   // One-shot deep-link target for the Proposals surface.
   // ProposalsPage consumes and clears it once it selects the matching item.
   const [focusedProposalId, setFocusedProposalId] = useState<ProposalId | null>(null)
@@ -129,17 +228,30 @@ function AppInner() {
     setActiveSurface('graph')
   }, [setSelectedNodeId, setSelectedEdgeId, setFocusMode, requestCenter])
 
-  const focusEdge = useCallback((_id: EdgeId) => {
+  const focusEdge = useCallback((id: EdgeId) => {
+    setSelectedEdgeId(id)
     setActiveSurface('graph')
-  }, [])
+  }, [setSelectedEdgeId])
 
   const focusNodes = useCallback((ids: readonly NodeId[], origin: string) => {
-    setArrival({ ids, origin })
+    setArrival({ ids, origin, ...(activeSurface ? { from: activeSurface } : {}) })
     setSelectedNodeId(null)
+    // A set of nodes is shown in place on the map, whichever view the reader last left the graph on.
+    setGraphView('map')
     setActiveSurface('graph')
-  }, [setArrival, setSelectedNodeId])
+  }, [setArrival, setSelectedNodeId, setGraphView, activeSurface])
 
-  const graphNavigation = useMemo(() => ({ focusNode, focusEdge, focusNodes }), [focusNode, focusEdge, focusNodes])
+  // Drift is read region by region, so it opens on the overview with nothing selected and no arrival to quiet it.
+  const openDrift = useCallback(() => {
+    clearArrival()
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
+    setGraphView('map')
+    requestDrift()
+    setActiveSurface('graph')
+  }, [clearArrival, setSelectedNodeId, setSelectedEdgeId, setGraphView, requestDrift])
+
+  const graphNavigation = useMemo(() => ({ focusNode, focusEdge, focusNodes, openDrift }), [focusNode, focusEdge, focusNodes, openDrift])
 
   // The Inbox is where a change is reviewed, so a link to one lands there.
   // The Proposals surface stays reachable for browsing settled records.
@@ -152,6 +264,49 @@ function AppInner() {
   const openInbox = useCallback(() => setActiveSurface('inbox'), [])
   const tabNavigation = useMemo(() => ({ focusProposal, openInbox }), [focusProposal, openInbox])
 
+  // The rail's shape follows the window: a drawer when compact, icons when narrow, the reader's choice when wide.
+  const compact = useMediaQuery(COMPACT_QUERY)
+  const narrow = useMediaQuery(NARROW_QUERY)
+  const [navOpen, setNavOpen] = useState(false)
+  // Choosing anything in the drawer is a trip to somewhere, so the drawer closes behind the reader.
+  const closeNav = (): void => setNavOpen(false)
+  // The drawer has no Radix trigger, since its button lives in whichever header is showing,
+  // so the button that opened it is remembered and given focus back when the drawer shuts.
+  const navOpenerRef = useRef<HTMLElement | null>(null)
+  const openNav = (): void => {
+    navOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setNavOpen(true)
+  }
+  const sidebar = (layout: 'auto' | 'collapsed' | 'expanded'): ReactNode => (
+    <Sidebar
+      workspaces={items}
+      activeWorkspaceId={activeId}
+      activeSurface={activeSurface}
+      layout={layout}
+      onSelect={(id) => {
+        closeNav()
+        setActiveId(id)
+        if (activeSurface === 'settings')
+          setActiveSurface('graph')
+      }}
+      onOpenDetails={(id) => {
+        closeNav()
+        openDetails(id)
+      }}
+      onGoHome={() => {
+        closeNav()
+        setActiveSurface('graph')
+      }}
+      onSelectSurface={(next) => {
+        closeNav()
+        setActiveSurface(next)
+      }}
+      onAddWorkspace={() => {
+        closeNav()
+        setWizardOpen(true)
+      }}
+    />
+  )
   return (
     <GraphNavigationContext.Provider value={graphNavigation}>
       <TabNavigationContext.Provider value={tabNavigation}>
@@ -160,36 +315,44 @@ function AppInner() {
             <PageActionsProvider>
               <TooltipProvider>
                 <div className="flex h-screen overflow-hidden bg-background text-foreground">
-                  <Sidebar
-                    workspaces={items}
-                    activeWorkspaceId={activeId}
-                    activeSurface={activeSurface}
-                    onSelect={(id) => {
-                      setActiveId(id)
-                      if (activeSurface === 'settings')
-                        setActiveSurface('graph')
-                    }}
-                    onOpenDetails={openDetails}
-                    onGoHome={() => setActiveSurface('graph')}
-                    onSelectSurface={setActiveSurface}
-                  />
-                  <main className="flex flex-1 flex-col overflow-hidden">
+                  {/* Compact windows get the rail as a drawer, narrow ones the icon rail, and wide ones the reader's choice. */}
+                  {compact
+                    ? (
+                        <Sheet open={navOpen} onOpenChange={setNavOpen}>
+                          <SheetContent
+                            side="left"
+                            showCloseButton={false}
+                            className="w-72 max-w-[85vw] gap-0 border-r-0 p-0"
+                            onCloseAutoFocus={(event) => {
+                              const opener = navOpenerRef.current
+                              if (opener?.isConnected) {
+                                event.preventDefault()
+                                opener.focus()
+                              }
+                            }}
+                          >
+                            <SheetTitle className="sr-only">{t('shell.sidebar.navigation')}</SheetTitle>
+                            {sidebar('expanded')}
+                          </SheetContent>
+                        </Sheet>
+                      )
+                    : sidebar(narrow ? 'collapsed' : 'auto')}
+                  <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
                     {activeSurface === 'settings'
-                      ? <SettingsPage />
+                      ? <SettingsPage {...(compact ? { navButton: <NavButton onClick={openNav} /> } : {})} />
                       : (
                           <>
                             <WorkspaceHeader
                               workspaceId={activeId}
                               activeSurface={activeSurface}
                               onOpenDetails={() => activeId && openDetails(activeId)}
+                              {...(compact ? { onOpenNav: openNav } : {})}
                             />
-                            <SourceAuthBanner workspaceId={activeId} onOpenDetails={() => activeId && openDetails(activeId)} />
-                            <SourceSyncBanner workspaceId={activeId} onOpenDetails={() => activeId && openDetails(activeId)} />
                             <ReactorBanner workspaceId={activeId} onOpenActivity={() => setActiveSurface('activity')} />
                             <BatchInFlightBanner
                               workspaceId={activeId}
-                              onOpenBatch={() => setActiveSurface('batch')}
-                              suppress={activeSurface === 'batch'}
+                              onOpenBatch={() => setActiveSurface('bootstrap')}
+                              suppress={activeSurface === 'bootstrap'}
                             />
                             <EmbeddingRebuildBanner workspaceId={activeId} />
                             <InFlightRunBanner
@@ -197,53 +360,57 @@ function AppInner() {
                               // Suppress on surfaces that render the run themselves,
                               // or when a batch banner already shows it.
                               // Both would point at the same in-flight extract subprocess.
-                              suppress={activeSurface === 'ask' || activeSurface === 'batch' || hasActiveBatch || hasActiveReactor}
+                              suppress={activeSurface === 'ask' || activeSurface === 'bootstrap' || hasActiveBatch || hasActiveReactor}
                             />
                             {activeId
                               ? (
-                                  <div key={activeSurface ?? 'landing'} className="relative flex-1 overflow-hidden duration-150 animate-in fade-in-0">
-                                    {activeSurface === 'graph' && (
-                                      <GraphHomeView
-                                        workspaceId={activeId}
-                                        state={graphSurfaceState}
-                                        {...(reaches('batch') ? { onStartBootstrap: () => setActiveSurface('batch') } : {})}
-                                        onOpenSearch={() => setPaletteOpen(true)}
-                                      />
-                                    )}
-                                    {activeSurface === 'ask' && (
-                                      <AskPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'build' && (
-                                      <BuildPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'inbox' && (
-                                      <InboxPage
-                                        workspaceId={activeId}
-                                        focusedProposalId={focusedProposalId}
-                                        onFocusConsumed={() => setFocusedProposalId(null)}
-                                      />
-                                    )}
-                                    {activeSurface === 'documents' && (
-                                      <DocumentsPage workspaceId={activeId} onSelectNode={focusNode} />
-                                    )}
-                                    {activeSurface === 'activity' && (
-                                      <ActivityPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'history' && (
-                                      <HistoryPage workspaceId={activeId} />
-                                    )}
-                                    {activeSurface === 'batch' && (
-                                      <BatchPage workspaceId={activeId} />
-                                    )}
+                                  // The surface and the node peek share the row under the header, so a peek never covers the header.
+                                  <div className="relative flex min-h-0 flex-1">
+                                    <div key={activeSurface ?? 'landing'} className="relative min-w-0 flex-1 overflow-hidden duration-150 animate-in fade-in-0">
+                                      {activeSurface === 'graph' && (
+                                        <GraphHomeView
+                                          workspaceId={activeId}
+                                          state={graphSurfaceState}
+                                          {...(reaches('bootstrap') ? { onStartBootstrap: () => setActiveSurface('bootstrap') } : {})}
+                                          onReturn={surface => setActiveSurface(surface as Surface)}
+                                          onOpenSearch={() => setPaletteOpen(true)}
+                                        />
+                                      )}
+                                      {activeSurface === 'ask' && (
+                                        <AskPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'build' && (
+                                        <BuildPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'inbox' && (
+                                        <InboxPage
+                                          workspaceId={activeId}
+                                          focusedProposalId={focusedProposalId}
+                                          onFocusConsumed={() => setFocusedProposalId(null)}
+                                        />
+                                      )}
+                                      {activeSurface === 'documents' && (
+                                        <DocumentsPage workspaceId={activeId} onSelectNode={focusNode} />
+                                      )}
+                                      {activeSurface === 'activity' && (
+                                        <ActivityPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'history' && (
+                                        <HistoryPage workspaceId={activeId} />
+                                      )}
+                                      {activeSurface === 'bootstrap' && (
+                                        <BatchPage workspaceId={activeId} />
+                                      )}
+                                    </div>
+                                    <ReferencePeekAside />
                                   </div>
                                 )
                               : (
-                                  <NoWorkspaceState onSelect={setActiveId} />
+                                  <NoWorkspaceState onAddWorkspace={() => setWizardOpen(true)} />
                                 )}
                           </>
                         )}
                   </main>
-                  <ReferencePeekAside />
                   <CommandPalette
                     workspaces={items}
                     activeWorkspaceId={activeId}
@@ -271,6 +438,15 @@ function AppInner() {
                       setDetailsId(newId)
                     }}
                   />
+                  <CreateWorkspaceWizard
+                    open={wizardOpen}
+                    onOpenChange={setWizardOpen}
+                    onCreated={(id) => {
+                      setActiveId(id)
+                      if (activeSurface === 'settings')
+                        setActiveSurface('graph')
+                    }}
+                  />
                 </div>
               </TooltipProvider>
             </PageActionsProvider>
@@ -284,16 +460,19 @@ function AppInner() {
 /**
  * Inlined Graph home view.
  * Mounts the GraphSurface and routes its toolbar through the shared PageActions portal,
- * so view / focus controls sit in the contextual sub-bar alongside any future graph-only actions.
+ * so the view switch sits in the contextual sub-bar alongside any future graph-only actions.
  */
-function GraphHomeView({ workspaceId, state, onStartBootstrap, onOpenSearch }: {
+function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenSearch }: {
   workspaceId: string
   state: ReturnType<typeof useGraphSurfaceState>
   onStartBootstrap?: (() => void) | undefined
+  /** Takes the reader back to the surface an arrival came from, where their answer or proposal is still open. */
+  onReturn: (surface: string) => void
+  /** Opens the command palette, which searches nodes by name, from the map's controls and the table's band. */
   onOpenSearch: () => void
 }) {
   const { t } = useTranslation()
-  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed } = state
+  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, focusTarget, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed, driftRequested, clearDriftRequest, mapRegion, setMapRegion, hiddenTypes, setHiddenTypes } = state
   // Only fetched once somebody asks to see the arrival on its own.
   // Until then the whole graph is drawn and the arrival is marked inside it.
   const narrowedSource = useSubgraphDataSource(workspaceId, narrowed && arrival ? arrival.ids : NO_ARRIVAL)
@@ -309,26 +488,35 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onOpenSearch }: {
     <ReferencePeekOverride kind={NODE_REFERENCE_KIND} onOpen={revealNode}>
       <div className="relative flex h-full flex-col overflow-hidden">
         <PageActions>
-          <GraphSurfaceActions
-            view={view}
-            onViewChange={setView}
-            selectedNodeId={selectedNodeId}
-            focusMode={focusMode}
-            onFocusChange={setFocusMode}
-          />
+          <GraphSurfaceActions view={view} onViewChange={setView} focusMode={focusMode} onFocusChange={setFocusMode} hasSelection={selectedNodeId !== null} onOpenSearch={onOpenSearch} />
         </PageActions>
         {arrival && (
-          <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card/40 px-4 py-2">
-            <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-              {t('graph.arrival.from', { origin: arrival.origin, count: arrival.ids.length })}
+          <div className="flex shrink-0 items-center gap-2 border-b border-signal-border bg-signal-muted px-4 py-2">
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+              {/* The origin is often a question, whose node references read as tags rather than raw tokens. */}
+              {t('graph.arrival.from', { origin: ORIGIN_SLOT, count: arrival.ids.length }).split(ORIGIN_SLOT).map((part, index) => (
+                <Fragment key={index}>
+                  {index > 0 && <ReferenceText text={arrival.origin} />}
+                  {part}
+                </Fragment>
+              ))}
             </span>
-            <Button size="xs" variant="outline" onClick={() => setNarrowed(!narrowed)}>
-              {t(narrowed ? 'graph.arrival.showAll' : 'graph.arrival.onlyThese', { count: arrival.ids.length })}
-            </Button>
+            {arrival.from && arrival.from !== 'graph' && (
+              <Button size="xs" variant="outline" onClick={() => onReturn(arrival.from!)}>
+                <ArrowLeft />
+                {t('graph.arrival.back')}
+              </Button>
+            )}
+            {/* The map marks arrivals in place and folds the rest, so narrowing belongs to the table only. */}
+            {view !== 'map' && (
+              <Button size="xs" variant="outline" onClick={() => setNarrowed(!narrowed)}>
+                {t(narrowed ? 'graph.arrival.showAll' : 'graph.arrival.onlyThese', { count: arrival.ids.length })}
+              </Button>
+            )}
             <Button
               size="xs"
               variant="ghost"
-              className="text-muted-foreground [&_svg]:size-3"
+              className="text-muted-foreground [&_svg]:size-3.5"
               aria-label={t('graph.arrival.dismiss')}
               onClick={clearArrival}
             >
@@ -338,16 +526,21 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onOpenSearch }: {
         )}
         <GraphSurface
           workspaceId={workspaceId}
-          {...(narrowed && arrival ? { source: narrowedSource } : {})}
+          {...(narrowed && arrival && view !== 'map' ? { source: narrowedSource } : {})}
           {...(arrival ? { spotlightIds: arrival.ids } : {})}
           view={view}
           selectedNodeId={selectedNodeId}
           onSelectNode={setSelectedNodeId}
           selectedEdgeId={selectedEdgeId}
           onSelectEdge={setSelectedEdgeId}
-          focusMode={focusMode}
+          focusTarget={focusTarget}
           centerRequest={centerRequest}
-          onOpenSearch={onOpenSearch}
+          driftRequested={driftRequested}
+          onDriftOpened={clearDriftRequest}
+          region={mapRegion}
+          onRegionChange={setMapRegion}
+          hiddenTypes={hiddenTypes}
+          onHiddenTypesChange={setHiddenTypes}
           {...(onStartBootstrap ? { onStartBootstrap } : {})}
         />
       </div>
@@ -355,26 +548,23 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onOpenSearch }: {
   )
 }
 
-function WorkspaceHeader({ workspaceId, activeSurface, onOpenDetails }: {
+function WorkspaceHeader({ workspaceId, activeSurface, onOpenDetails, onOpenNav }: {
   workspaceId: string | null
   activeSurface: Surface | null
   onOpenDetails: () => void
+  /** Present on compact windows, where the rail is a drawer this button opens. */
+  onOpenNav?: () => void
 }) {
   const { t } = useTranslation()
   // Surface nav lives in the Sidebar's HERE section now.
   // The header reports where you are, workspace name plus optional surface, and hosts page-specific tools on the right.
-  const surfaceLabel
-    = activeSurface === 'ask'
-      ? t('shell.surfaces.ask')
-      : activeSurface === 'documents'
-        ? t('shell.surfaces.documents')
-        : activeSurface === 'history'
-          ? t('shell.surfaces.history')
-          : null
+  // Every surface is named, so the header always says where the reader is, as a station sign does.
+  const surfaceLabel = activeSurface ? t(`shell.surfaces.${activeSurface}`) : null
 
   return (
-    <header className="flex h-11 items-center justify-between gap-3 border-b border-border px-4">
-      <div className="flex items-center gap-1.5 text-sm">
+    <header className={cn('flex h-13 shrink-0 items-center justify-between gap-3 border-b-[3px] border-rule bg-card', onOpenNav ? 'px-2' : 'px-4')}>
+      <div className="flex min-w-0 items-center gap-1.5 text-sm">
+        {onOpenNav && <NavButton onClick={onOpenNav} />}
         {workspaceId
           ? (
               <>
@@ -382,15 +572,17 @@ function WorkspaceHeader({ workspaceId, activeSurface, onOpenDetails }: {
                   type="button"
                   onClick={onOpenDetails}
                   title={t('shell.header.workspaceSettingsTooltip')}
-                  className="group flex h-7 items-center gap-1.5 rounded-md border border-transparent px-2 font-mono text-foreground transition-colors hover:border-border hover:bg-accent"
+                  className="group flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-transparent px-2 text-foreground transition-colors hover:border-border hover:bg-accent"
                 >
-                  <span>{workspaceId}</span>
-                  <Settings2 className="size-3 text-muted-foreground transition-colors group-hover:text-foreground" />
+                  {/* The workspace name gives way first, so the surface name never breaks one character per line. */}
+                  <span className="truncate">{workspaceId}</span>
+                  {/* Below md the name needs the room more than the hint that it opens settings, which its tooltip still gives. */}
+                  <Settings2 className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground max-md:hidden" />
                 </button>
                 {surfaceLabel && (
                   <>
-                    <span className="text-muted-foreground/40">/</span>
-                    <span className="text-foreground/80">{surfaceLabel}</span>
+                    <span aria-hidden className="shrink-0 text-muted-foreground">/</span>
+                    <span className="shrink-0 whitespace-nowrap text-foreground">{surfaceLabel}</span>
                   </>
                 )}
               </>
@@ -406,15 +598,15 @@ function WorkspaceHeader({ workspaceId, activeSurface, onOpenDetails }: {
         {workspaceId && (
           <PageActionsHost className="flex items-center gap-2 empty:hidden" />
         )}
+        <SourceStatus workspaceId={workspaceId} onOpenDetails={onOpenDetails} />
         <UserPicker />
       </div>
     </header>
   )
 }
 
-function NoWorkspaceState({ onSelect }: { onSelect: (id: string) => void }) {
+function NoWorkspaceState({ onAddWorkspace }: { onAddWorkspace: () => void }) {
   const { t } = useTranslation()
-  const [wizardOpen, setWizardOpen] = useState(false)
 
   return (
     <div className="flex h-full flex-col items-center justify-center px-6">
@@ -429,10 +621,9 @@ function NoWorkspaceState({ onSelect }: { onSelect: (id: string) => void }) {
           icon={Sparkles}
           title={t('shell.noWorkspace.openWorkspaceTitle')}
           description={t('shell.noWorkspace.openWorkspaceDescription')}
-          onClick={() => setWizardOpen(true)}
+          onClick={onAddWorkspace}
         />
       </div>
-      <CreateWorkspaceWizard open={wizardOpen} onOpenChange={setWizardOpen} onCreated={onSelect} />
     </div>
   )
 }
@@ -457,5 +648,15 @@ function ActionCard({ icon: Icon, title, description, onClick }: {
         <p className="mt-1 text-xs text-muted-foreground">{description}</p>
       </div>
     </button>
+  )
+}
+
+/** Opens the navigation drawer on a compact window, where the rail would otherwise take the whole width. */
+function NavButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label={t('shell.sidebar.navigation')} onClick={onClick}>
+      <Menu />
+    </Button>
   )
 }

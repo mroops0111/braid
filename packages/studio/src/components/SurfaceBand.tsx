@@ -32,11 +32,12 @@ export function SurfaceBand({ title, className, trailing, children }: {
   return (
     <div className={cn('flex h-11 shrink-0 items-center gap-2 border-b border-border px-3', className)}>
       {title && (
-        <span className="truncate text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+        <span className="truncate text-xs font-medium text-muted-foreground">
           {title}
         </span>
       )}
-      {children && <div className="flex min-w-0 items-center gap-0.5">{children}</div>}
+      {/* The middle slot scrolls sideways rather than run under the trailing controls when its labels outgrow the band. */}
+      {children && <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">{children}</div>}
       {trailing && <div className="ml-auto flex shrink-0 items-center gap-0.5">{trailing}</div>}
     </div>
   )

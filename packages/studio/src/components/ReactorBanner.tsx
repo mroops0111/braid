@@ -1,14 +1,14 @@
 import { AlertTriangle, ArrowRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { workspaceEventsUrl } from '@/lib/api'
 import { useReactorCycles } from '@/lib/queries'
+import { subscribeWorkspaceEvents } from '@/lib/workspaceEventChannel'
 import { TopBanner } from './TopBanner'
 import { Button } from './ui/button'
 
 interface ReactorBannerProps {
   workspaceId: string | null
-  /** Clicking the "Open Activity" link drops the user on the Activity page. */
+  /** Clicking the "Open activity" link drops the user on the Activity page. */
   onOpenActivity: () => void
 }
 
@@ -19,7 +19,7 @@ interface ReactorBannerProps {
  * so the banner stays live without its own EventSource.
  * Mid-cycle mount works, because the query returns the in-flight cycle from the API.
  *
- * The throttle notice still listens to SSE directly.
+ * The throttle notice still listens to the event stream itself, through the tab's shared channel.
  * A throttled cycle is a transient event, with no persisted "in-flight" state to query,
  * and it auto-dismisses after a few seconds.
  */
@@ -34,19 +34,17 @@ export function ReactorBanner({ workspaceId, onOpenActivity }: ReactorBannerProp
     if (!workspaceId)
       return
     setThrottled(null)
-    const source = new EventSource(workspaceEventsUrl(workspaceId))
-    source.addEventListener('reactor.throttled', (raw) => {
-      try {
-        const event = JSON.parse((raw as MessageEvent).data) as { sourceId: string, limit: number }
-        setThrottled({ sourceId: event.sourceId, limit: event.limit })
-      }
-      catch {
-        setThrottled({ sourceId: '(unknown)', limit: 0 })
-      }
+    return subscribeWorkspaceEvents(workspaceId, {
+      'reactor.throttled': (raw) => {
+        try {
+          const event = JSON.parse(raw.data) as { sourceId: string, limit: number }
+          setThrottled({ sourceId: event.sourceId, limit: event.limit })
+        }
+        catch {
+          setThrottled({ sourceId: '(unknown)', limit: 0 })
+        }
+      },
     })
-    return () => {
-      source.close()
-    }
   }, [workspaceId])
 
   useEffect(() => {
@@ -79,7 +77,7 @@ export function ReactorBanner({ workspaceId, onOpenActivity }: ReactorBannerProp
           )}
           actions={(
             <Button variant="ghost" size="sm" className="h-6 gap-1 text-2xs" onClick={onOpenActivity}>
-              <ArrowRight className="size-3" />
+              <ArrowRight className="size-3.5" />
               {t('review.banners.openActivityButton')}
             </Button>
           )}

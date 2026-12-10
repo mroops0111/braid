@@ -1,8 +1,8 @@
 import type { EmbeddingCoverage } from '@braidhq/schema'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { workspaceEventsUrl } from './api'
 import { queryKeys, useEmbeddingCoverage } from './queries'
+import { subscribeWorkspaceEvents } from './workspaceEventChannel'
 
 export interface EmbeddingProgress {
   /** A rebuild is under way, so semantic search sees less than the whole graph. */
@@ -19,8 +19,8 @@ const IDLE = { rebuilding: false, done: 0, total: 0, error: null }
 /**
  * Follows a rebuild as it runs.
  *
- * Its own EventSource rather than a channel through the shared one, because that hook deliberately holds no state,
- * and progress is the one signal whose value is the message itself.
+ * It holds state, unlike `useWorkspaceEvents`, because progress is the one signal whose value is the message itself.
+ * It still rides the tab's shared stream for the workspace rather than opening its own.
  */
 export function useEmbeddingProgress(workspaceId: string | null): EmbeddingProgress {
   const queryClient = useQueryClient()
@@ -30,31 +30,32 @@ export function useEmbeddingProgress(workspaceId: string | null): EmbeddingProgr
   useEffect(() => {
     if (!workspaceId)
       return
-    const source = new EventSource(workspaceEventsUrl(workspaceId))
     const invalidateCoverage = (): void => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.embeddingCoverage(workspaceId) })
     }
 
-    source.addEventListener('embedding.started', (event) => {
-      const { total } = JSON.parse((event as MessageEvent).data) as { total: number }
-      setLive({ rebuilding: true, done: 0, total, error: null })
-    })
-    source.addEventListener('embedding.progress', (event) => {
-      const { done, total } = JSON.parse((event as MessageEvent).data) as { done: number, total: number }
-      setLive({ rebuilding: true, done, total, error: null })
-    })
-    source.addEventListener('embedding.completed', () => {
-      setLive(IDLE)
-      invalidateCoverage()
-    })
-    source.addEventListener('embedding.failed', (event) => {
-      const { message } = JSON.parse((event as MessageEvent).data) as { message: string }
-      setLive({ rebuilding: false, done: 0, total: 0, error: message })
-      invalidateCoverage()
+    const unsubscribe = subscribeWorkspaceEvents(workspaceId, {
+      'embedding.started': (event) => {
+        const { total } = JSON.parse(event.data) as { total: number }
+        setLive({ rebuilding: true, done: 0, total, error: null })
+      },
+      'embedding.progress': (event) => {
+        const { done, total } = JSON.parse(event.data) as { done: number, total: number }
+        setLive({ rebuilding: true, done, total, error: null })
+      },
+      'embedding.completed': () => {
+        setLive(IDLE)
+        invalidateCoverage()
+      },
+      'embedding.failed': (event) => {
+        const { message } = JSON.parse(event.data) as { message: string }
+        setLive({ rebuilding: false, done: 0, total: 0, error: message })
+        invalidateCoverage()
+      },
     })
 
     return () => {
-      source.close()
+      unsubscribe()
       setLive(IDLE)
     }
   }, [workspaceId, queryClient])

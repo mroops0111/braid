@@ -1,13 +1,13 @@
 import type { WorkspaceEvent } from '@braidhq/schema'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { workspaceEventsUrl } from './api'
 import { queryKeys } from './queries'
+import { subscribeWorkspaceEvents } from './workspaceEventChannel'
 
 /**
  * Subscribe to `/workspaces/:id/events` and invalidate matching react-query caches in real time.
  * Mounts once per selected workspace and is reactively teardown when the workspace changes (or the component unmounts),
- * so we never leak a second EventSource for the same workspace.
+ * and it rides the tab's one shared stream for that workspace, see `workspaceEventChannel`.
  *
  * Strategy: the SSE itself only delivers signals (one identifier each).
  * For every signal we re-fetch the relevant list / snapshot endpoint via the existing react-query keys,
@@ -20,7 +20,7 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
   useEffect(() => {
     if (!workspaceId)
       return
-    const source = new EventSource(workspaceEventsUrl(workspaceId))
+    const handlers: Record<string, () => void> = {}
 
     // The board reads runs, proposals, clarifications, the graph, and the observation store at once,
     // so every signal that moves one of those moves a card.
@@ -56,59 +56,59 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
     // run.completed implies the graph may have changed.
     // The skill may have applied operations via the proposal flow,
     // so be liberal and invalidate runs, proposals, and graph.
-    source.addEventListener('run.started', invalidateRuns)
-    source.addEventListener('run.completed', () => {
+    handlers['run.started'] = invalidateRuns
+    handlers['run.completed'] = () => {
       invalidateRuns()
       invalidateProposals()
       invalidateGraph()
-    })
-    source.addEventListener('proposal.created', invalidateProposals)
-    source.addEventListener('proposal.applied', () => {
+    }
+    handlers['proposal.created'] = invalidateProposals
+    handlers['proposal.applied'] = () => {
       invalidateProposals()
       invalidateGraph()
-    })
-    source.addEventListener('proposal.rejected', invalidateProposals)
-    source.addEventListener('clarification.created', invalidateClarification)
+    }
+    handlers['proposal.rejected'] = invalidateProposals
+    handlers['clarification.created'] = invalidateClarification
     // `clarification.answered` is only a status update, no graph change yet.
     // ddd:clarify later wraps it into a Proposal the user reviews.
     // Applying that Proposal changes the graph, not this event.
-    source.addEventListener('clarification.answered', invalidateClarification)
-    source.addEventListener('clarification.applied', () => {
+    handlers['clarification.answered'] = invalidateClarification
+    handlers['clarification.applied'] = () => {
       invalidateClarification()
       invalidateGraph()
-    })
-    source.addEventListener('clarification.skipped', invalidateClarification)
-    source.addEventListener('source.synced', invalidateWorkspace)
-    source.addEventListener('history.committed', () => {
+    }
+    handlers['clarification.skipped'] = invalidateClarification
+    handlers['source.synced'] = invalidateWorkspace
+    handlers['history.committed'] = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.history(workspaceId) })
-    })
+    }
     // Restore moved the working tree and the storage backend. Every workspace-scoped query is potentially stale.
-    source.addEventListener('workspace.restored', () => {
+    handlers['workspace.restored'] = () => {
       queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId], exact: false })
-    })
+    }
     const invalidateBatch = (): void => {
       queryClient.invalidateQueries({ queryKey: queryKeys.batch(workspaceId) })
     }
-    source.addEventListener('batch.started', invalidateBatch)
-    source.addEventListener('batch.unit.started', invalidateBatch)
-    source.addEventListener('batch.unit.completed', () => {
+    handlers['batch.started'] = invalidateBatch
+    handlers['batch.unit.started'] = invalidateBatch
+    handlers['batch.unit.completed'] = () => {
       invalidateBatch()
       invalidateProposals()
       invalidateClarification()
       invalidateGraph()
-    })
-    source.addEventListener('batch.unit.failed', invalidateBatch)
-    source.addEventListener('batch.completed', invalidateBatch)
-    source.addEventListener('batch.stopped', invalidateBatch)
-    source.addEventListener('batch.failed', invalidateBatch)
-    source.addEventListener('batch.checkpoint.started', invalidateBatch)
-    source.addEventListener('batch.checkpoint.completed', () => {
+    }
+    handlers['batch.unit.failed'] = invalidateBatch
+    handlers['batch.completed'] = invalidateBatch
+    handlers['batch.stopped'] = invalidateBatch
+    handlers['batch.failed'] = invalidateBatch
+    handlers['batch.checkpoint.started'] = invalidateBatch
+    handlers['batch.checkpoint.completed'] = () => {
       // Model run cross-links nodes and runs validators, the graph can shift.
       invalidateBatch()
       invalidateProposals()
       invalidateGraph()
-    })
-    source.addEventListener('batch.checkpoint.failed', invalidateBatch)
+    }
+    handlers['batch.checkpoint.failed'] = invalidateBatch
 
     const invalidateReactorCycles = (): void => {
       queryClient.invalidateQueries({ queryKey: ['reactor-cycles', workspaceId], exact: false })
@@ -124,17 +124,15 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       invalidateReactorCycles()
     }
     // Every reactor.* event mutates the cycle record. The Activity page is live, so invalidate on every signal.
-    source.addEventListener('reactor.dispatched', invalidateReactorCycles)
-    source.addEventListener('reactor.unit.started', invalidateReactorCycles)
-    source.addEventListener('reactor.unit.completed', invalidateReactorCycles)
-    source.addEventListener('reactor.checkpoint.started', invalidateReactorCycles)
-    source.addEventListener('reactor.checkpoint.completed', invalidateReactorCycles)
-    source.addEventListener('reactor.completed', invalidateCycleFinished)
-    source.addEventListener('reactor.throttled', invalidateReactorCycles)
+    handlers['reactor.dispatched'] = invalidateReactorCycles
+    handlers['reactor.unit.started'] = invalidateReactorCycles
+    handlers['reactor.unit.completed'] = invalidateReactorCycles
+    handlers['reactor.checkpoint.started'] = invalidateReactorCycles
+    handlers['reactor.checkpoint.completed'] = invalidateReactorCycles
+    handlers['reactor.completed'] = invalidateCycleFinished
+    handlers['reactor.throttled'] = invalidateReactorCycles
 
-    return () => {
-      source.close()
-    }
+    return subscribeWorkspaceEvents(workspaceId, handlers)
   }, [workspaceId, queryClient])
 }
 

@@ -10,7 +10,7 @@ import { renderBlock } from './renderBlock'
 import { RunActivity } from './RunActivity'
 
 /**
- * The reasoning behind a record, read from the run that produced it.
+ * The basis for a record, read from the run that produced it.
  *
  * A proposal is a list of operations and a clarification is a question, and neither says why.
  * The run that made them showed its working in blocks, so this replays that working beside the thing it produced,
@@ -24,7 +24,9 @@ import { RunActivity } from './RunActivity'
  * because a run that proposes drew its slice against the graph it asked for, rather than the graph as it stands.
  * Only this run's, so a block is never drawn over a change, that some other run happens to have waiting.
  */
-export function RunBlocks({ workspaceId, runId, heading, note }: {
+export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = false }: {
+  /** Leaves the heading out, where the caller already names the section, as a disclosure does. */
+  hideHeading?: boolean
   workspaceId: string
   runId: string | undefined
   /** Overrides the heading, for a caller whose run means something else. */
@@ -58,17 +60,23 @@ export function RunBlocks({ workspaceId, runId, heading, note }: {
     <WorkspaceScopeContext value={workspaceId}>
       <PendingOperationsContext value={pending}>
         <EvidenceDetailContext value="full">
-          <section className="flex flex-col gap-3 border-b border-border px-5 py-4">
-            <h2 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-              {heading ?? t('inbox.reasoning')}
-            </h2>
-            {note && <p className="text-2xs text-muted-foreground">{note}</p>}
+          <section className="flex flex-col gap-3 border-b border-border px-4 py-4">
+            {!hideHeading && (
+              <h2 className="text-xs font-medium text-muted-foreground">
+                {heading ?? t('inbox.basis')}
+              </h2>
+            )}
+            {note && <p className="text-xs text-muted-foreground">{note}</p>}
             {running && <RunActivity activity={activity} />}
             {blocks.map(({ id, block }) => (
               <div key={id}>{renderBlock(block)}</div>
             ))}
             {blocks.length === 0 && !running && events.length === 0 && (
-              <p className="text-xs text-muted-foreground">{t('inbox.reasoningLoading')}</p>
+              <p className="text-xs text-muted-foreground">{t('inbox.basisLoading')}</p>
+            )}
+            {/* A step such as extraction leaves no blocks. Basis shows blocks only, never the agent's prose, so it says where the record is instead. */}
+            {blocks.length === 0 && !running && events.length > 0 && (
+              <p className="text-xs text-muted-foreground">{t('inbox.basisNoBlocks')}</p>
             )}
           </section>
         </EvidenceDetailContext>

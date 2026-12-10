@@ -6,7 +6,7 @@ const settings: typeof en = {
     themeLight: '淺色',
     themeDark: '深色',
     languageTitle: '語言',
-    deviceHint: '立即套用，並記住在這台裝置上。',
+    deviceHint: '立即套用，並記在這台裝置上。',
   },
 }
 

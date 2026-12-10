@@ -3,29 +3,35 @@ import { useCallback, useState } from 'react'
 import { useMutualExclusionPair } from '@/lib/useMutualExclusionPair'
 
 /**
- * A graph selection, and whether the canvas is narrowed to its neighbourhood.
+ * Where focus stands after a node is picked, or the selection is cleared with null.
+ * A pick moves a focus that is on to the picked node, and clearing the selection leaves it where it was.
+ */
+export function focusAfterPick(current: NodeId | null, picked: NodeId | null): NodeId | null {
+  return current !== null && picked !== null ? picked : current
+}
+
+/**
+ * A graph selection, and the node that focus narrows the view to, along with the nodes one step from it.
+ * Every surface that offers Focus reads it from here, so it behaves the same on the map, the table and a proposal.
  *
- * The two are one value because focus frames a node, so it ends when that node does.
- * Left apart, clearing a selection brings the whole graph back,
- * while the toggle still reads as pressed, claiming a view nobody is looking at.
- * Shared rather than repeated, so the two surfaces cannot drift.
+ * - Focus turns on for the selected node, and only with one, since without a node it would narrow to nothing.
+ * - Picking another node while focused moves focus to it, so the reader walks the graph one hop at a time.
+ * - Closing the detail keeps the focused slice in view, since where the detail covers the view, closing it is how the slice is seen.
+ *   Only turning Focus off brings back the whole graph.
  */
 export function useFocusedSelection() {
   const [selectedNodeId, setSelectedNodeIdRaw, selectedEdgeId, setSelectedEdgeId]
     = useMutualExclusionPair<NodeId, EdgeId>()
-  const [focusMode, setFocus] = useState(false)
+  const [focusTarget, setFocusTarget] = useState<NodeId | null>(null)
 
   const setSelectedNodeId = useCallback((nodeId: NodeId | null) => {
     setSelectedNodeIdRaw(nodeId)
-    if (nodeId === null)
-      setFocus(false)
+    setFocusTarget(current => focusAfterPick(current, nodeId))
   }, [setSelectedNodeIdRaw])
 
-  // Turning focus on without a node to frame would narrow the canvas to nothing,
-  // so the state refuses it rather than trusting every caller to check first.
   const setFocusMode = useCallback((next: boolean) => {
-    setFocus(next && selectedNodeId !== null)
+    setFocusTarget(next ? selectedNodeId : null)
   }, [selectedNodeId])
 
-  return { selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, setFocusMode }
+  return { selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode: focusTarget !== null, focusTarget, setFocusMode }
 }

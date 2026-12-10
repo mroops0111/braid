@@ -1,26 +1,42 @@
 import type { AgentCredentialStatus, AgentSummary } from '@/lib/api'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { KeyRound } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { statusDot } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import { queryKeys, useAgentCredential, useAgents } from '@/lib/queries'
+import { cn } from '@/lib/utils'
+import { SettingsSection } from './SettingsForm'
 
 // Both full stops, since a catalog may be written in either script.
 const SENTENCE_END = /(?<=[.。])\s*/
 
-// Three tones rather than a badge per source, since a reader acts on whether their runs are their own or refused.
-const SOURCE_TONE = {
-  own: 'text-emerald-400',
-  server: 'text-amber-400',
-  none: 'text-destructive',
+// Three families rather than a badge per source, since a reader acts on whether their runs are their own or refused.
+// Their own credential is the settled state, the shared seat is worth knowing, and no credential at all fails a run.
+// The registry has no credential statuses, so each borrows the status whose family it belongs to.
+const SOURCE_STATUS = {
+  own: 'completed',
+  server: 'info',
+  none: 'failed',
 } as const
 
 export function AgentTab() {
   const { t } = useTranslation()
   const { data, isLoading } = useAgents()
+  // The same queries each agent's fields read, so this costs no extra request.
+  // Saving one's own credential is offered only where the server can store one,
+  // since a server without storage answers every agent with an error.
+  const credentials = useQueries({
+    queries: (data?.agents ?? []).map(agent => ({
+      queryKey: queryKeys.agentCredential(agent.kind),
+      queryFn: () => api.getAgentCredential(agent.kind),
+      retry: false,
+    })),
+  })
+  const canStore = credentials.some(query => query.data !== undefined)
 
   if (isLoading)
     return <p className="text-xs text-muted-foreground">{t('common.loading')}</p>
@@ -30,24 +46,18 @@ export function AgentTab() {
     return <p className="text-xs text-muted-foreground">{t('admin.agent.noAgents')}</p>
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {t('admin.agent.title')}
-        </h2>
-        <Sentences
-          className="mt-2 max-w-2xl text-xs leading-relaxed text-muted-foreground"
-          text={t('admin.agent.description')}
-        />
-      </div>
-
-      {agents.map(agent => <AgentCredentialFields key={agent.kind} agent={agent} />)}
-
-      <Sentences
-        className="max-w-2xl text-2xs leading-relaxed text-muted-foreground"
-        text={t('admin.agent.storageNote')}
-      />
-    </div>
+    <SettingsSection
+      title={t('admin.agent.title')}
+      description={<Sentences text={canStore ? `${t('admin.agent.description')} ${t('admin.agent.descriptionOwnCredential')}` : t('admin.agent.description')} />}
+    >
+      <ul className="overflow-hidden rounded-md border border-border bg-card">
+        {agents.map(agent => (
+          <li key={agent.kind} className="border-b border-border p-4 last:border-b-0">
+            <AgentCredentialFields agent={agent} />
+          </li>
+        ))}
+      </ul>
+    </SettingsSection>
   )
 }
 
@@ -92,20 +102,22 @@ function AgentCredentialFields({ agent }: { agent: AgentSummary }) {
     return <p className="text-xs text-muted-foreground">{t('admin.agent.unavailable')}</p>
 
   return (
-    <div className="space-y-2">
-      <h3 className="font-mono text-2xs text-foreground">{agent.kind}</h3>
-      <SourceLine status={status} />
+    <div className="space-y-3">
+      <div className="space-y-1">
+        <h3 className="font-mono text-xs font-semibold text-foreground">{agent.kind}</h3>
+        <SourceLine status={status} />
+      </div>
 
       {status.credential
         ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-2xs text-muted-foreground">
                 {t('admin.agent.savedMasked', { masked: status.credential.masked })}
               </span>
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 text-2xs"
+                className="h-8 text-xs"
                 onClick={() => {
                   setDraft('')
                   setReplacing(!replacing)
@@ -116,19 +128,21 @@ function AgentCredentialFields({ agent }: { agent: AgentSummary }) {
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 text-2xs"
+                className="h-8 text-xs text-danger-ink hover:bg-danger-muted hover:text-danger-ink"
                 disabled={forget.isPending}
                 onClick={() => forget.mutate()}
               >
                 {t('admin.agent.forgetButton')}
               </Button>
+              {/* Said only beside a saved credential, since there is nothing stored to describe before that. */}
+              <p className="basis-full text-xs leading-relaxed text-muted-foreground">{t('admin.agent.storageNote')}</p>
             </div>
           )
         : null}
 
       {/* Hidden once one is saved, since an empty box beside a saved value
           says nothing about what typing in it would do. */}
-      <div className={`flex items-center gap-1.5 ${status.credential && !replacing ? 'hidden' : ''}`}>
+      <div className={cn('flex flex-wrap items-center gap-2', status.credential && !replacing && 'hidden')}>
         <Input
           type="password"
           value={draft}
@@ -137,12 +151,12 @@ function AgentCredentialFields({ agent }: { agent: AgentSummary }) {
           placeholder={agent.credentialCommand
             ? t('admin.agent.placeholderCommand', { command: agent.credentialCommand })
             : t('admin.agent.placeholder')}
-          className="h-7 max-w-md flex-1 text-2xs"
+          className="h-9 min-w-48 max-w-md flex-1 text-xs md:text-xs"
         />
         <Button
           size="sm"
-          variant="ghost"
-          className="h-7 gap-1 text-2xs [&_svg]:size-3"
+          variant="outline"
+          className="h-9 text-xs [&_svg]:size-3.5"
           disabled={draft.trim().length === 0 || save.isPending}
           onClick={() => save.mutate()}
         >
@@ -161,7 +175,7 @@ function AgentCredentialFields({ agent }: { agent: AgentSummary }) {
  * which lands mid clause and reads as though the sentence changed direction.
  * Each sentence is its own block instead, so a break falls at a full stop wherever one still has to happen.
  */
-function Sentences({ text, className }: { text: string, className: string }) {
+function Sentences({ text, className }: { text: string, className?: string }) {
   return (
     <p className={className}>
       {text.split(SENTENCE_END).filter(Boolean).map(sentence => (
@@ -179,7 +193,8 @@ function Sentences({ text, className }: { text: string, className: string }) {
 function SourceLine({ status }: { status: AgentCredentialStatus }) {
   const { t } = useTranslation()
   return (
-    <p className={`text-xs ${SOURCE_TONE[status.source]}`}>
+    <p className="flex items-center gap-1.5 text-xs text-foreground">
+      <span aria-hidden className={cn('size-2 shrink-0 rounded-full', statusDot(SOURCE_STATUS[status.source]))} />
       {t(`admin.agent.source.${status.source}`)}
     </p>
   )

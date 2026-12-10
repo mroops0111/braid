@@ -1,16 +1,72 @@
 import type { ReactorCheckpoint, ReactorCycle, ReactorCycleId, ReactorUnit } from '@braidhq/schema'
-import { Activity, AlertCircle, CheckCircle2, CircleDashed, Loader2 } from 'lucide-react'
+import type { TranslationKey } from '@/lib/i18n'
+import { Activity } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SectionTitle } from '@/components/DetailPanel'
 import { EmptyState } from '@/components/EmptyState'
-import { ListRow } from '@/components/ListRow'
+import { ListRow, ListRowMeta } from '@/components/ListRow'
+import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
-import { SurfaceLayout } from '@/components/SurfaceLayout'
+import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { useLocaleFormat } from '@/lib/i18n'
 import { useReactorCycle, useReactorCycles } from '@/lib/queries'
+import { COMPACT_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
+import { cn } from '@/lib/utils'
+import { RecordHeader } from './history/RecordHeader'
 
 interface ActivityPageProps {
   workspaceId: string
+}
+
+/**
+ * What a cycle came to, sorted into the status families every surface shares.
+ *
+ * A finished cycle with a failed unit is reported as failed rather than completed,
+ * since the reader opening this list is looking for what went wrong.
+ * A dropped cycle waits on a person to sync again, so it takes the attention family rather than danger.
+ */
+type CycleOutcome = 'running' | 'completed' | 'failed' | 'dropped'
+
+const OUTCOME_STATUS: Record<CycleOutcome, string> = {
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+  dropped: 'awaitingDecision',
+}
+
+const OUTCOME_LABEL: Record<CycleOutcome, TranslationKey> = {
+  running: 'history.activity.outcome.running',
+  completed: 'history.activity.outcome.completed',
+  failed: 'history.activity.outcome.failed',
+  dropped: 'history.activity.outcome.dropped',
+}
+
+// Units and the checkpoint share one vocabulary, so one table serves both.
+type StepStatus = ReactorUnit['status'] | ReactorCheckpoint['status']
+
+const STEP_STATUS: Record<StepStatus, string> = {
+  queued: 'draft',
+  skipped: 'draft',
+  running: 'running',
+  success: 'completed',
+  failure: 'failed',
+}
+
+const STEP_LABEL: Record<StepStatus, TranslationKey> = {
+  queued: 'history.activity.step.queued',
+  skipped: 'history.activity.step.skipped',
+  running: 'history.activity.step.running',
+  success: 'history.activity.step.success',
+  failure: 'history.activity.step.failure',
+}
+
+function outcomeOf(cycle: ReactorCycle): CycleOutcome {
+  if (cycle.status === 'throttled')
+    return 'dropped'
+  if (cycle.status !== 'completed')
+    return 'running'
+  return cycle.units.some(unit => unit.status === 'failure') ? 'failed' : 'completed'
 }
 
 /**
@@ -24,34 +80,43 @@ export function ActivityPage({ workspaceId }: ActivityPageProps) {
   const { t } = useTranslation()
   const list = useReactorCycles(workspaceId)
   const [selectedId, setSelectedId] = useState<ReactorCycleId | null>(null)
-  const passes = list.data?.items ?? []
-  const effectiveSelected = selectedId ?? passes[0]?.id ?? null
+  const cycles = list.data?.items ?? []
+  const effectiveSelected = selectedId ?? cycles[0]?.id ?? null
   const detail = useReactorCycle(workspaceId, effectiveSelected)
+  const settledEmpty = !list.isLoading && !list.error && cycles.length === 0
+  const compact = useMediaQuery(COMPACT_QUERY)
+  const [listHidden, setListHidden] = useState<boolean | null>(null)
+
+  // With nothing to list there is no list to show, so the page is the empty state alone,
+  // without a column standing empty beside it or a Show List control that would reveal only a blank.
+  if (settledEmpty) {
+    return (
+      <div className="flex h-full flex-col">
+        <EmptyState
+          icon={Activity}
+          title={t('history.activity.emptyTitle')}
+          description={t('history.activity.emptyDescription')}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full flex-col">
       <SurfaceLayout
-        listClassName="bg-card/30"
+        collapse={{ collapsed: listHidden ?? false, onToggle: setListHidden, showLabel: t('common.showList') }}
         list={(
           <>
-            <SurfaceBand title={t('history.activity.reactorPasses')} />
-            {list.isLoading && <p className="px-3 py-2 text-xs text-muted-foreground">{t('common.loading')}</p>}
-            {list.error && <p className="px-3 py-2 text-xs text-destructive">{t('history.activity.failedToLoad')}</p>}
-            {!list.isLoading && passes.length === 0 && (
-              <p className="px-3 py-3 text-xs text-muted-foreground">
-                {t('history.activity.emptyPrefix')}
-                {' '}
-                <code className="font-mono">reactor.enabled</code>
-                {' '}
-                {t('history.activity.emptyMiddle')}
-                {' '}
-                <code className="font-mono">PRODUCT.md</code>
-                {' '}
-                {t('history.activity.emptySuffix')}
-              </p>
-            )}
-            <ul className="flex-1 overflow-y-auto">
-              {passes.map(cycle => (
+            {/* The label as written rather than in the band's caps, which would set "Reactor" as an acronym. */}
+            <SurfaceBand
+              trailing={!compact && <CollapseListButton label={t('common.hideList')} onCollapse={() => setListHidden(true)} />}
+            >
+              <span className="truncate px-1 text-xs font-semibold text-foreground">{t('history.activity.reactorCycles')}</span>
+            </SurfaceBand>
+            {list.isLoading && <p className="px-4 py-3 text-xs text-muted-foreground">{t('common.loading')}</p>}
+            {list.error && <p className="px-4 py-3 text-xs text-danger-ink">{t('history.activity.failedToLoad')}</p>}
+            <ul className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+              {cycles.map(cycle => (
                 <CycleListItem
                   key={cycle.id}
                   cycle={cycle}
@@ -63,8 +128,8 @@ export function ActivityPage({ workspaceId }: ActivityPageProps) {
           </>
         )}
       >
-        <div className="flex flex-1 flex-col overflow-y-auto">
-          {!effectiveSelected && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {!effectiveSelected && !list.isLoading && (
             <EmptyState
               icon={Activity}
               title={t('history.activity.noCycleTitle')}
@@ -86,20 +151,22 @@ function CycleListItem({ cycle, selected, onSelect }: {
   const { t } = useTranslation()
   const { formatRelativeTime } = useLocaleFormat()
   const counts = useUnitCounts(cycle.units)
+  const outcome = outcomeOf(cycle)
   return (
-    <ListRow active={selected} onClick={onSelect} className="flex-col gap-1 text-xs">
-      <span className="flex items-center gap-2">
-        <CycleStatusIcon cycle={cycle} />
-        <span className="font-mono text-2xs text-foreground">{cycle.sourceId}</span>
-        <span className="ml-auto text-2xs text-muted-foreground">
-          {formatRelativeTime(cycle.startedAt)}
-        </span>
-      </span>
-      <span className="text-2xs text-muted-foreground">
-        {cycle.status === 'throttled'
-          ? (cycle.throttledReason ?? 'throttled')
-          : t('history.activity.cycleSummary', { success: counts.success, total: cycle.units.length, status: cycle.status })}
-      </span>
+    <ListRow active={selected} onClick={onSelect} className="flex-col items-start gap-1.5">
+      {/* Title first and its facts beneath, the shape every queue in Studio shares. */}
+      <span className="w-full truncate font-mono text-xs text-foreground">{cycle.sourceId}</span>
+      <ListRowMeta
+        parts={[
+          <StatusBadge key="outcome" status={OUTCOME_STATUS[outcome]} label={t(OUTCOME_LABEL[outcome])} className="shrink-0" />,
+          <span key="summary" className="min-w-0 truncate">
+            {outcome === 'dropped'
+              ? (cycle.throttledReason ?? t('history.activity.throttledCapReason'))
+              : t('history.activity.cycleSummary', { success: counts.success, total: cycle.units.length })}
+          </span>,
+        ]}
+        at={formatRelativeTime(cycle.startedAt)}
+      />
     </ListRow>
   )
 }
@@ -108,128 +175,107 @@ function CycleDetail({ cycle }: { cycle: ReactorCycle }) {
   const { t } = useTranslation()
   const { formatDateTime } = useLocaleFormat()
   const counts = useUnitCounts(cycle.units)
+  const outcome = outcomeOf(cycle)
   return (
-    <article className="flex flex-col gap-4 p-4">
-      <header className="space-y-1">
-        <div className="flex items-center gap-2">
-          <CycleStatusIcon cycle={cycle} />
-          <h2 className="font-medium text-foreground">
-            {t('history.activity.cycleTitle')}
-            {' '}
-            <span className="font-mono">{cycle.sourceId}</span>
-          </h2>
-        </div>
-        <p className="text-2xs text-muted-foreground">
-          {t('history.activity.startedAt')}
-          {' '}
-          {formatDateTime(cycle.startedAt)}
-          {cycle.completedAt && (
-            <>
-              {' · '}
-              {t('history.activity.finishedAt')}
+    <article className="flex min-h-0 flex-1 flex-col">
+      <RecordHeader
+        badges={<StatusBadge status={OUTCOME_STATUS[outcome]} label={t(OUTCOME_LABEL[outcome])} />}
+        title={t('history.activity.cycleTitle', { source: cycle.sourceId })}
+        subtitle={cycle.id}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+        <div className="max-w-3xl space-y-5 p-4">
+          <section className="space-y-1 text-xs text-muted-foreground">
+            <p>
+              {t('history.activity.startedAt')}
               {' '}
-              {formatDateTime(cycle.completedAt)}
-            </>
+              <span className="text-foreground">{formatDateTime(cycle.startedAt)}</span>
+              {cycle.completedAt && (
+                <>
+                  {' · '}
+                  {t('history.activity.finishedAt')}
+                  {' '}
+                  <span className="text-foreground">{formatDateTime(cycle.completedAt)}</span>
+                </>
+              )}
+            </p>
+            {cycle.units.length > 0 && (
+              <p>{t('history.activity.countsSummary', { success: counts.success, failure: counts.failure, running: counts.running, queued: counts.queued })}</p>
+            )}
+          </section>
+          {outcome === 'dropped' && (
+            <p className="rounded-md border border-attention-border bg-attention-muted px-3 py-2 text-xs text-attention-ink">
+              {t('history.activity.dropped', { reason: cycle.throttledReason ?? t('history.activity.throttledCapReason') })}
+            </p>
           )}
-        </p>
-        <p className="text-2xs text-muted-foreground">
-          {t('history.activity.countsSummary', { success: counts.success, failure: counts.failure, running: counts.running, queued: counts.queued })}
-        </p>
-      </header>
-      {cycle.status === 'throttled' && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-2xs text-foreground">
-          {t('history.activity.dropped', { reason: cycle.throttledReason ?? t('history.activity.throttledCapReason') })}
+          {cycle.units.length === 0 && outcome !== 'dropped' && (
+            <p className="text-xs text-muted-foreground">{t('history.activity.noUnitsDispatched')}</p>
+          )}
+          {cycle.units.length > 0 && (
+            <section className="space-y-2">
+              <SectionTitle>{t('history.activity.unitsTitle')}</SectionTitle>
+              <ol className="space-y-1">
+                {cycle.units.map((unit, idx) => (
+                  <StepRow
+                    key={`${unit.path}-${idx}`}
+                    status={unit.status}
+                    name={unit.path}
+                    index={idx + 1}
+                    startedAt={unit.startedAt}
+                    completedAt={unit.completedAt}
+                    error={unit.error}
+                  />
+                ))}
+              </ol>
+            </section>
+          )}
+          {cycle.checkpoint && (
+            <section className="space-y-2">
+              <SectionTitle>{t('history.activity.checkpointTitle')}</SectionTitle>
+              <ol>
+                <StepRow
+                  status={cycle.checkpoint.status}
+                  name={cycle.checkpoint.skillId}
+                  startedAt={cycle.checkpoint.startedAt}
+                  completedAt={cycle.checkpoint.completedAt}
+                  error={cycle.checkpoint.error}
+                />
+              </ol>
+            </section>
+          )}
         </div>
-      )}
-      {cycle.units.length === 0 && cycle.status !== 'throttled' && (
-        <p className="text-2xs text-muted-foreground">{t('history.activity.noUnitsDispatched')}</p>
-      )}
-      {cycle.units.length > 0 && (
-        <section>
-          <h3 className="mb-2 text-2xs font-medium uppercase tracking-wider text-muted-foreground">{t('history.activity.unitsTitle')}</h3>
-          <ol className="space-y-1">
-            {cycle.units.map((unit, idx) => (
-              <UnitRow key={`${unit.path}-${idx}`} unit={unit} index={idx + 1} />
-            ))}
-          </ol>
-        </section>
-      )}
-      {cycle.checkpoint && (
-        <section>
-          <h3 className="mb-2 text-2xs font-medium uppercase tracking-wider text-muted-foreground">{t('history.activity.checkpointTitle')}</h3>
-          <CheckpointRow checkpoint={cycle.checkpoint} />
-        </section>
-      )}
+      </div>
     </article>
   )
 }
 
-function UnitRow({ unit, index }: { unit: ReactorUnit, index: number }) {
+/** One unit, or the checkpoint, as a row whose mark carries its status family and whose label says it in words. */
+function StepRow({ status, name, index, startedAt, completedAt, error }: {
+  status: StepStatus
+  name: string
+  index?: number
+  startedAt: string | undefined
+  completedAt: string | undefined
+  error: string | undefined
+}) {
   const { t } = useTranslation()
+  const timing = startedAt && completedAt
+    ? t('history.activity.seconds', { count: secondsBetween(startedAt, completedAt) })
+    : null
   return (
-    <li className="flex items-center gap-2 rounded-md border border-border/60 px-2 py-1 text-2xs">
-      <UnitStatusIcon status={unit.status} />
-      <span className="font-mono text-foreground">
-        {index}
-        .
-      </span>
-      <span className="truncate font-mono">{unit.path}</span>
-      <span className="ml-auto text-2xs text-muted-foreground">
-        {unit.startedAt && unit.completedAt
-          ? `${secondsBetween(unit.startedAt, unit.completedAt)}s`
-          : unit.startedAt ? t('history.activity.runningInline') : ''}
-      </span>
+    <li className="rounded-md border border-border bg-card px-3 py-2 text-xs">
+      <div className="flex min-w-0 items-center gap-2">
+        <span aria-hidden className={cn('size-2 shrink-0 rounded-full', statusDot(STEP_STATUS[status]))} />
+        {index !== undefined && <span className="shrink-0 text-2xs text-muted-foreground">{index}</span>}
+        <span className="min-w-0 flex-1 truncate font-mono text-foreground" title={name}>{name}</span>
+        <span className="shrink-0 text-2xs text-muted-foreground">
+          {t(STEP_LABEL[status])}
+          {timing && ` · ${timing}`}
+        </span>
+      </div>
+      {error && <p className="mt-1 break-words pl-4 text-xs text-danger-ink">{error}</p>}
     </li>
   )
-}
-
-function CheckpointRow({ checkpoint }: { checkpoint: ReactorCheckpoint }) {
-  const { t } = useTranslation()
-  return (
-    <div className="flex items-center gap-2 rounded-md border border-border/60 px-2 py-1 text-2xs">
-      <CheckpointStatusIcon status={checkpoint.status} />
-      <span className="font-mono text-foreground">{checkpoint.skillId}</span>
-      <span className="ml-auto text-2xs text-muted-foreground">
-        {checkpoint.startedAt && checkpoint.completedAt
-          ? `${secondsBetween(checkpoint.startedAt, checkpoint.completedAt)}s`
-          : checkpoint.startedAt ? t('history.activity.runningInline') : checkpoint.status}
-      </span>
-    </div>
-  )
-}
-
-function CycleStatusIcon({ cycle }: { cycle: ReactorCycle }) {
-  if (cycle.status === 'throttled')
-    return <AlertCircle className="size-3 text-amber-600 dark:text-amber-400" />
-  if (cycle.status === 'completed') {
-    const failures = cycle.units.filter(u => u.status === 'failure').length
-    if (failures > 0)
-      return <AlertCircle className="size-3 text-amber-600 dark:text-amber-400" />
-    return <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
-  }
-  return <Loader2 className="size-3 animate-spin text-sky-600 dark:text-sky-400" />
-}
-
-function UnitStatusIcon({ status }: { status: ReactorUnit['status'] }) {
-  if (status === 'success')
-    return <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
-  if (status === 'failure')
-    return <AlertCircle className="size-3 text-rose-600 dark:text-rose-400" />
-  if (status === 'running')
-    return <Loader2 className="size-3 animate-spin text-sky-600 dark:text-sky-400" />
-  return <CircleDashed className="size-3 text-muted-foreground" />
-}
-
-function CheckpointStatusIcon({ status }: { status: ReactorCheckpoint['status'] }) {
-  if (status === 'success')
-    return <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
-  if (status === 'failure')
-    return <AlertCircle className="size-3 text-rose-600 dark:text-rose-400" />
-  if (status === 'running')
-    return <Loader2 className="size-3 animate-spin text-sky-600 dark:text-sky-400" />
-  if (status === 'skipped')
-    return <CircleDashed className="size-3 text-muted-foreground" />
-  return <CircleDashed className="size-3 text-muted-foreground" />
 }
 
 function useUnitCounts(units: readonly ReactorUnit[]): {

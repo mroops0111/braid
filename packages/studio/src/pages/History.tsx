@@ -1,14 +1,21 @@
-import type { ChangeKind, CommitKind, CommitMeta, CommitSha, EdgeId, FileDiff, ModelDiffEnvelope, NodeId, TagMeta } from '@braidhq/schema'
+import type { ChangeKind, CommitKind, CommitMeta, CommitSha, EdgeId, EdgeTypeId, FileDiff, ModelDiffEnvelope, NodeId, NodeTypeId, TagMeta } from '@braidhq/schema'
+import type { TFunction } from 'i18next'
+import type { RefObject } from 'react'
 import type { GraphDataSource } from '@/components/graph/GraphDataSource'
 import type { TranslationKey } from '@/lib/i18n'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, Check, GitCommit, History, Plus, RotateCcw, Tag, Trash2, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeftRight, Check, History, Info, Plus, RotateCcw, Tag, Trash2, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SectionTitle } from '@/components/DetailPanel'
 import { EmptyState } from '@/components/EmptyState'
-import { GraphCanvas } from '@/components/graph/GraphCanvas'
-import { ListRow } from '@/components/ListRow'
+import { narrowToChangesWithRemoved } from '@/components/graph/GraphDataSource'
+import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
+import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
+import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
+import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
 import { NodeReferenceTag } from '@/components/references/ReferenceTag'
+import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { Badge } from '@/components/ui/badge'
@@ -20,9 +27,15 @@ import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
 import { asEdgeId, asNodeId } from '@/lib/brands'
 import { useLocaleFormat } from '@/lib/i18n'
-import { queryKeys, useCommitModelDiff, useHistory, useHistoryCommit, useHistoryTags } from '@/lib/queries'
+import { isOverlayOpen } from '@/lib/keyboard'
+import { queryKeys, useCommitModelDiff, useHistory, useHistoryCommit, useHistoryTags, useModelSnapshot } from '@/lib/queries'
+import { COMPACT_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
+import { RecordFact, RecordHeader } from './history/RecordHeader'
+
+/** Tailwind's `xl`, where a commit's effect has room for its map beside the list. */
+const WIDE_QUERY = '(min-width: 1280px)'
 
 interface HistoryPageProps {
   workspaceId: string
@@ -45,45 +58,140 @@ const KIND_LABEL_KEY: Record<CommitKind, TranslationKey> = {
   'batch-archive': 'history.kind.archive',
 }
 
-const KIND_TONE: Record<CommitKind, string> = {
-  'proposal-submit': 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300',
-  'proposal-apply': 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  'proposal-reject': 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300',
-  'clarification-submit': 'border-sky-500/30 bg-sky-500/5 text-sky-700 dark:text-sky-300',
-  'clarification-answer': 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  'clarification-apply': 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  'clarification-defer': 'border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-300',
-  'clarification-skip': 'border-zinc-400/40 bg-zinc-400/10 text-zinc-600 dark:text-zinc-400',
-  'config': 'border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300',
-  'restore': 'border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300',
-  'snapshot': 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300',
-  'initial': 'border-zinc-400/40 bg-zinc-400/10 text-zinc-600 dark:text-zinc-400',
-  'batch-archive': 'border-zinc-500/40 bg-zinc-500/10 text-zinc-700 dark:text-zinc-300',
+/**
+ * The same kinds as a sentence naming who decided, which is what History is for.
+ * A git subject such as "applied proposal-0ff6…" says it in English with the id as the object,
+ * whatever the reader's language.
+ */
+// What the commit did, in the reader's language, set above the raw git subject.
+const KIND_MESSAGE_KEY: Record<CommitKind, TranslationKey> = {
+  'proposal-submit': 'history.messageLabel.propose',
+  'proposal-apply': 'history.messageLabel.apply',
+  'proposal-reject': 'history.messageLabel.reject',
+  'clarification-submit': 'history.messageLabel.ask',
+  'clarification-answer': 'history.messageLabel.answer',
+  'clarification-apply': 'history.messageLabel.closed',
+  'clarification-defer': 'history.messageLabel.defer',
+  'clarification-skip': 'history.messageLabel.skip',
+  'config': 'history.messageLabel.config',
+  'restore': 'history.messageLabel.restore',
+  'snapshot': 'history.messageLabel.snapshot',
+  'initial': 'history.messageLabel.initial',
+  'batch-archive': 'history.messageLabel.archive',
+}
+
+const KIND_DECISION_KEY: Record<CommitKind, TranslationKey> = {
+  'proposal-submit': 'history.decision.propose',
+  'proposal-apply': 'history.decision.apply',
+  'proposal-reject': 'history.decision.reject',
+  'clarification-submit': 'history.decision.ask',
+  'clarification-answer': 'history.decision.answer',
+  'clarification-apply': 'history.decision.closed',
+  'clarification-defer': 'history.decision.defer',
+  'clarification-skip': 'history.decision.skip',
+  'config': 'history.decision.config',
+  'restore': 'history.decision.restore',
+  'snapshot': 'history.decision.snapshot',
+  'initial': 'history.decision.initial',
+  'batch-archive': 'history.decision.archive',
+}
+
+/**
+ * Each kind as the status it leaves behind, so it wears that status's family from `StatusBadge`.
+ * Applied and closed are settled,
+ * rejected is danger, a submission is pending, and a question or a deferral still waits on a person.
+ * Housekeeping commits change no decision and stay neutral.
+ */
+const KIND_STATUS: Record<CommitKind, string> = {
+  'proposal-submit': 'pending',
+  'proposal-apply': 'applied',
+  'proposal-reject': 'rejected',
+  'clarification-submit': 'awaitingDecision',
+  'clarification-answer': 'pending',
+  'clarification-apply': 'completed',
+  'clarification-defer': 'awaitingDecision',
+  'clarification-skip': 'draft',
+  'config': 'draft',
+  'restore': 'draft',
+  'snapshot': 'draft',
+  'initial': 'draft',
+  'batch-archive': 'draft',
+}
+
+function decisionOf(t: TFunction, commit: CommitMeta): string {
+  return t(KIND_DECISION_KEY[commit.message.kind], { who: authorOf(t, commit) })
+}
+
+/**
+ * Who made a commit, in words a reader recognises.
+ *
+ * Braid's own services commit as `braid-skill`, `braid-batch` and the like, under a `braid.local` address.
+ * They are the workspace rather than a person, so they read as the same system label the Inbox gives them.
+ */
+function authorOf(t: TFunction, commit: CommitMeta): string {
+  const { name, email } = commit.author
+  return /^braid-[\w-]+@braid\.local$/.test(email) ? t('history.bySystem') : name
+}
+
+/** What the decision was about, as the identifier a reader can look up. */
+function targetOf(commit: CommitMeta): string | null {
+  const { message } = commit
+  return message.proposalId ?? message.clarificationId ?? message.sourceId ?? (message.revertedTo ? message.revertedTo.slice(0, 12) : null)
 }
 
 export function HistoryPage({ workspaceId }: HistoryPageProps) {
   const { t } = useTranslation()
-  const { data, isLoading } = useHistory(workspaceId)
+  const { data, isLoading, isPending, error, refetch, isFetching } = useHistory(workspaceId)
   const { data: tags } = useHistoryTags(workspaceId)
   const [selectedSha, setSelectedSha] = useState<CommitSha | null>(null)
   const [compareSha, setCompareSha] = useState<CommitSha | null>(null)
   const [pickingCompare, setPickingCompare] = useState(false)
   const [listOpen, setListOpen] = useState(true)
+  const [revealList, setRevealList] = useState(0)
+  const palette = usePalette(workspaceId)
+  const compact = useMediaQuery(COMPACT_QUERY)
 
   const commits = data?.items ?? []
   const tagsBySha = groupTagsBySha(tags?.items ?? [])
 
-  // Mirror Proposals / Clarification: land the reviewer on the most recent row.
+  // Like Proposals and Clarification, the reviewer lands on the most recent row.
   useEffect(() => {
     if (selectedSha || isLoading || commits.length === 0)
       return
     setSelectedSha(commits[0]!.sha)
   }, [commits, isLoading, selectedSha])
 
+  // Picking the other end of a comparison is the innermost thing open, so Esc puts it away before anything around it.
+  // Captured on the window so an outer handler, such as a peek or the shell, does not take the key first.
+  // A shown comparison is the next thing in, so once picking is done Esc leaves compare and returns to the single commit.
+  // A dialog or menu open over the page owns Esc itself, so the key is left to it.
+  useEffect(() => {
+    if (!pickingCompare && !compareSha)
+      return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented)
+        return
+      if (!pickingCompare && isOverlayOpen())
+        return
+      event.stopPropagation()
+      if (pickingCompare) {
+        setPickingCompare(false)
+      }
+      else {
+        setCompareSha(null)
+        setListOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [pickingCompare, compareSha])
+
   const handleRowClick = (sha: CommitSha): void => {
     if (pickingCompare && sha !== selectedSha) {
       setCompareSha(sha)
       setPickingCompare(false)
+      // The comparison needs the canvas wide, so the commit list steps aside until the reader leaves compare.
+      setListOpen(false)
       return
     }
     // Re-selecting the primary exits compare mode so the diff can't drift.
@@ -95,140 +203,166 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
   const exitCompare = (): void => {
     setCompareSha(null)
     setPickingCompare(false)
+    setListOpen(true)
   }
 
+  const selectedCommit = commits.find(commit => commit.sha === selectedSha)
+
   return (
-    <div className="flex h-full flex-col">
-      <SurfaceLayout
-        collapse={{ collapsed: !listOpen, onToggle: next => setListOpen(!next), showLabel: t('common.showList') }}
-        list={(
-          <>
-            <SurfaceBand
-              title={t('shell.surfaces.history')}
-              trailing={(
-                <>
-                  {/* In the band rather than above the list, because a banner
-                      inserted over the commits pushes every row down the
-                      moment a reader starts choosing one. */}
-                  {pickingCompare && (
-                    <>
-                      <span className="flex items-center gap-1 truncate text-2xs text-muted-foreground">
-                        <ArrowLeftRight className="size-3 shrink-0" />
-                        {t('history.compareBanner')}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="[&_svg]:size-3"
-                        title={t('common.cancel')}
-                        aria-label={t('common.cancel')}
-                        onClick={() => setPickingCompare(false)}
-                      >
-                        <X />
-                      </Button>
-                    </>
-                  )}
-                  <CollapseListButton label={t('common.hideList')} onCollapse={() => setListOpen(false)} />
-                </>
-              )}
-            />
-            {isLoading
-              ? <div className="p-4 text-sm text-muted-foreground">{t('common.loading')}</div>
-              : commits.length === 0
-                ? null
-                : (
-                    <ul className="flex-1 overflow-y-auto scrollbar-thin">
-                      {commits.map(commit => (
-                        <CommitRow
-                          key={commit.sha}
-                          commit={commit}
-                          tags={tagsBySha.get(commit.sha) ?? []}
-                          active={selectedSha === commit.sha}
-                          compareActive={compareSha === commit.sha}
-                          dimmed={pickingCompare && commit.sha === selectedSha}
-                          onSelect={() => handleRowClick(commit.sha)}
-                        />
-                      ))}
-                    </ul>
-                  )}
-          </>
-        )}
-      >
-        <div className="flex-1 overflow-hidden">
-          {selectedSha && compareSha
-            ? (
-                <CompareDetail
-                  workspaceId={workspaceId}
-                  selectedSha={selectedSha}
-                  compareSha={compareSha}
-                  commits={commits}
-                  onExit={exitCompare}
-                  key={`${selectedSha}:${compareSha}`}
-                />
-              )
-            : selectedSha
+    // The palette is provided once here, so every type mark in a commit's effect reads as the map's legend does.
+    <PaletteProvider value={palette}>
+      <div className="flex h-full flex-col">
+        <SurfaceLayout
+          collapse={{ collapsed: !listOpen, onToggle: next => setListOpen(!next), showLabel: t('common.showList') }}
+          {...(revealList > 0 ? { revealKey: revealList } : {})}
+          list={(
+            <>
+              <SurfaceBand
+                title={t('shell.surfaces.history')}
+                trailing={(
+                  <>
+                    {/* In the band rather than above the list, because a banner
+                        inserted over the commits pushes every row down the
+                        moment a reader starts choosing one. */}
+                    {pickingCompare && (
+                      <>
+                        <span className="flex items-center gap-1 truncate text-xs text-info-ink">
+                          <ArrowLeftRight className="size-3.5 shrink-0" />
+                          {t('history.compareBanner')}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="[&_svg]:size-3.5"
+                          title={t('common.cancel')}
+                          aria-label={t('common.cancel')}
+                          onClick={() => setPickingCompare(false)}
+                        >
+                          <X />
+                        </Button>
+                      </>
+                    )}
+                    {/* A stacked window puts the list away with its own Close, so a second control here would do nothing. */}
+                    {!compact && <CollapseListButton label={t('common.hideList')} onCollapse={() => setListOpen(false)} />}
+                  </>
+                )}
+              />
+              {isLoading
+                ? <div className="px-4 py-3 text-xs text-muted-foreground">{t('common.loading')}</div>
+                : commits.length === 0
+                  ? null
+                  : (
+                      <ul className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+                        {commits.map(commit => (
+                          <CommitRow
+                            key={commit.sha}
+                            commit={commit}
+                            tags={tagsBySha.get(commit.sha) ?? []}
+                            active={compareSha ? compareSha === commit.sha : selectedSha === commit.sha}
+                            compareActive={compareSha === commit.sha}
+                            base={(pickingCompare || compareSha !== null) && commit.sha === selectedSha}
+                            onSelect={() => handleRowClick(commit.sha)}
+                          />
+                        ))}
+                      </ul>
+                    )}
+            </>
+          )}
+        >
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {selectedSha && compareSha
               ? (
-                  <CommitDetail
+                  <CompareDetail
                     workspaceId={workspaceId}
-                    sha={selectedSha}
-                    tags={tagsBySha.get(selectedSha) ?? []}
-                    onStartCompare={() => setPickingCompare(true)}
-                    key={selectedSha}
+                    selectedSha={selectedSha}
+                    compareSha={compareSha}
+                    commits={commits}
+                    onExit={exitCompare}
+                    key={`${selectedSha}:${compareSha}`}
                   />
                 )
-              : commits.length === 0
-                ? <EmptyState icon={History} title={t('history.empty.noCommitsTitle')} description={t('history.empty.noCommitsDescription')} />
-                : <EmptyState icon={History} title={t('history.empty.pickTitle')} description={t('history.empty.pickDescription')} />}
-        </div>
-      </SurfaceLayout>
-    </div>
+              : selectedSha
+                ? (
+                    <CommitDetail
+                      workspaceId={workspaceId}
+                      sha={selectedSha}
+                      listed={selectedCommit}
+                      tags={tagsBySha.get(selectedSha) ?? []}
+                      onStartCompare={() => {
+                        setPickingCompare(true)
+                        // The pick happens in the list, which a narrow window keeps put away.
+                        setListOpen(true)
+                        setRevealList(count => count + 1)
+                      }}
+                      key={selectedSha}
+                    />
+                  )
+                // Nothing while the list is still on its way,
+                // since "No commits yet" would be a claim it cannot make yet.
+                // Pending covers a retry waiting on a hidden tab too, when the list is no more known than while loading.
+                : isPending
+                  ? null
+                  : error
+                    // A failed fetch is not an empty History, so it says so and offers the fetch again.
+                    ? (
+                        <EmptyState
+                          icon={History}
+                          title={t('history.empty.failedTitle')}
+                          description={error instanceof Error ? error.message : t('history.empty.failedDescription')}
+                          action={(
+                            <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}>
+                              <RotateCcw className="size-3.5" />
+                              {t('common.retry')}
+                            </Button>
+                          )}
+                        />
+                      )
+                    : commits.length === 0
+                      ? <EmptyState icon={History} title={t('history.empty.noCommitsTitle')} description={t('history.empty.noCommitsDescription')} />
+                      : <EmptyState icon={History} title={t('history.empty.pickTitle')} description={t('history.empty.pickDescription')} />}
+          </div>
+        </SurfaceLayout>
+      </div>
+    </PaletteProvider>
   )
 }
 
-function CommitRow({ commit, tags, active, compareActive, dimmed, onSelect }: {
+function CommitRow({ commit, tags, active, compareActive, base, onSelect }: {
   commit: CommitMeta
   tags: readonly TagMeta[]
+  /** Boxed in ink: the selected commit, or the other end once a comparison is shown, since that is what the surface now reads. */
   active: boolean
   compareActive?: boolean
-  dimmed?: boolean
+  /** The commit a comparison is measured from, which stays at full contrast and says so in words rather than fading. */
+  base?: boolean
   onSelect: () => void
 }) {
   const { t } = useTranslation()
   const { formatRelativeTime } = useLocaleFormat()
+  const target = targetOf(commit)
   return (
     <ListRow
       active={active}
       onClick={onSelect}
-      className={cn(
-        'flex-col items-start gap-1',
-        compareActive && 'ring-2 ring-amber-500/60',
-        dimmed && 'opacity-50',
-      )}
+      className="flex-col items-start gap-1.5"
     >
-      <div className="flex w-full items-center gap-1.5">
-        <Badge variant="outline" className={cn('shrink-0 text-2xs uppercase', KIND_TONE[commit.message.kind])}>
-          {t(KIND_LABEL_KEY[commit.message.kind])}
-        </Badge>
-        {compareActive && (
-          <Badge variant="outline" className="shrink-0 border-amber-500/40 bg-amber-500/10 text-2xs uppercase text-amber-700 dark:text-amber-300">
-            {t('history.compareBadge')}
-          </Badge>
-        )}
-        <span className="ml-auto truncate font-mono text-2xs text-muted-foreground">
-          {commit.sha.slice(0, 7)}
-        </span>
-      </div>
-      <div className="break-words text-xs text-foreground/90">{commit.message.subject}</div>
-      <div className="flex w-full items-center gap-1.5 text-2xs text-muted-foreground">
-        <span>{commit.author.name}</span>
-        <span>·</span>
-        <span>{formatRelativeTime(commit.committedAt)}</span>
-      </div>
+      {/* Title first and its facts beneath, the shape every queue in Studio shares. */}
+      <ListRowTitle>{decisionOf(t, commit)}</ListRowTitle>
+      <ListRowMeta
+        parts={[
+          <StatusBadge key="kind" status={KIND_STATUS[commit.message.kind]} label={t(KIND_LABEL_KEY[commit.message.kind])} className="shrink-0" />,
+          base && <Badge key="base" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.baseBadge')}</Badge>,
+          compareActive && <Badge key="compare" variant="outline" className="shrink-0 text-2xs font-semibold text-foreground">{t('history.compareBadge')}</Badge>,
+          target && <span key="target" className="min-w-0 truncate font-mono">{target}</span>,
+          commit.stats && <StatsInline key="stats" className="shrink-0" stats={commit.stats} />,
+        ]}
+        at={formatRelativeTime(commit.committedAt)}
+      />
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {tags.map(tag => (
-            <span key={tag.name} className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-2xs text-primary">
-              <Tag className="size-2.5" />
+            <span key={tag.name} className="inline-flex items-center gap-1 rounded-sm border border-border bg-muted px-1.5 py-0.5 text-2xs text-foreground">
+              <Tag className="size-3.5" />
               {tag.name}
             </span>
           ))}
@@ -238,9 +372,36 @@ function CommitRow({ commit, tags, active, compareActive, dimmed, onSelect }: {
   )
 }
 
-function CommitDetail({ workspaceId, sha, tags, onStartCompare }: {
+/**
+ * The counts a commit carries on itself, when the server stamped them,
+ * so the list hints at an effect without fetching one per row.
+ */
+function StatsInline({ stats, className }: { stats: NonNullable<CommitMeta['stats']>, className?: string }) {
+  const { t } = useTranslation()
+  return (
+    <span className={cn('flex items-center gap-2 tabular-nums', className)}>
+      <span>
+        {t('history.effect.nodes')}
+        {' '}
+        <span className="text-success-ink">{`+${stats.nodesAdded}`}</span>
+        {' '}
+        <span className="text-danger-ink">{`−${stats.nodesRemoved}`}</span>
+      </span>
+      <span>
+        {t('history.effect.edges')}
+        {' '}
+        <span className="text-success-ink">{`+${stats.edgesAdded}`}</span>
+        {' '}
+        <span className="text-danger-ink">{`−${stats.edgesRemoved}`}</span>
+      </span>
+    </span>
+  )
+}
+
+function CommitDetail({ workspaceId, sha, listed, tags, onStartCompare }: {
   workspaceId: string
   sha: CommitSha
+  listed: CommitMeta | undefined
   tags: readonly TagMeta[]
   onStartCompare: () => void
 }) {
@@ -251,92 +412,104 @@ function CommitDetail({ workspaceId, sha, tags, onStartCompare }: {
   const [tagDialogOpen, setTagDialogOpen] = useState(false)
   const canWriteHistory = useWorkspacePolicy(workspaceId).can('history.write')
 
-  if (isLoading || !data) {
-    return <div className="p-4 text-sm text-muted-foreground">{t('history.loadingCommit')}</div>
+  // The list already holds who, when, and what, so the header can stand while the files are fetched.
+  const commit = data ?? listed
+  if (!commit) {
+    return isLoading
+      ? <div className="p-4 text-xs text-muted-foreground">{t('history.loadingCommit')}</div>
+      : null
   }
 
+  const { message } = commit
+  const decision = decisionOf(t, commit)
+
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <GitCommit className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate font-mono text-sm text-foreground">{sha.slice(0, 12)}</span>
-          <span className={cn('rounded border px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wider', KIND_TONE[data.message.kind])}>
-            {t(KIND_LABEL_KEY[data.message.kind])}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={onStartCompare}>
-            <ArrowLeftRight className="size-3.5" />
-            {t('history.actions.compare')}
-          </Button>
-          {canWriteHistory && (
-            <>
-              <Button size="sm" variant="outline" onClick={() => setTagDialogOpen(true)}>
-                <Tag className="size-3.5" />
-                {t('history.actions.tagButton')}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setRestoreOpen(true)}>
-                <RotateCcw className="size-3.5" />
-                {t('history.actions.restore')}
-              </Button>
-            </>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <RecordHeader
+        badges={<StatusBadge status={KIND_STATUS[message.kind]} label={t(KIND_LABEL_KEY[message.kind])} />}
+        title={decision}
+        subtitle={sha.slice(0, 12)}
+        actions={(
+          <>
+            <Button size="sm" variant="outline" onClick={onStartCompare}>
+              <ArrowLeftRight className="size-3.5" />
+              {t('history.actions.compare')}
+            </Button>
+            {canWriteHistory && (
+              <>
+                <Button size="sm" variant="outline" onClick={() => setTagDialogOpen(true)}>
+                  <Tag className="size-3.5" />
+                  {t('history.actions.tagButton')}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setRestoreOpen(true)}>
+                  <RotateCcw className="size-3.5" />
+                  {t('history.actions.restore')}
+                </Button>
+              </>
+            )}
+          </>
+        )}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+        {/* Held to a reading width, so a wide window does not stretch a name and its type mark a screen apart.
+            Only the effect's map, beside its list, uses the width past it. */}
+        <div className="space-y-6 p-4">
+          <section className="max-w-3xl space-y-2">
+            <SectionTitle>{t('history.sections.decision')}</SectionTitle>
+            <dl className="space-y-1.5">
+              <RecordFact label={t('history.fact.who')}>{authorOf(t, commit)}</RecordFact>
+              <RecordFact label={t('history.fact.when')}>{formatDateTime(commit.committedAt)}</RecordFact>
+              {message.proposalId && <RecordFact label={t('history.fact.proposal')}><span className="font-mono">{message.proposalId}</span></RecordFact>}
+              {message.clarificationId && <RecordFact label={t('history.fact.clarification')}><span className="font-mono">{message.clarificationId}</span></RecordFact>}
+              {message.sourceId && <RecordFact label={t('history.fact.source')}><span className="font-mono">{message.sourceId}</span></RecordFact>}
+              {message.revertedFrom && <RecordFact label={t('history.fact.revertedFrom')}><span className="font-mono">{message.revertedFrom.slice(0, 12)}</span></RecordFact>}
+              {message.revertedTo && <RecordFact label={t('history.fact.revertedTo')}><span className="font-mono">{message.revertedTo.slice(0, 12)}</span></RecordFact>}
+              <RecordFact label={t('history.fact.message')}>
+                {/* The git subject is always English, so it sits under the translated label as the raw record.
+                    It is a sentence rather than an id, so it is set as muted prose, not in mono. */}
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span>{t(KIND_MESSAGE_KEY[message.kind])}</span>
+                  <span className="break-words text-xs text-muted-foreground">{message.subject}</span>
+                </span>
+              </RecordFact>
+            </dl>
+          </section>
+
+          <CommitEffect workspaceId={workspaceId} sha={sha} parent={commit.parents[0] ?? null} />
+
+          {tags.length > 0 && (
+            <section className="max-w-3xl space-y-2">
+              <SectionTitle>{t('history.sections.tags')}</SectionTitle>
+              <ul className="space-y-1">
+                {tags.map(tag => (
+                  <TagRow key={tag.name} workspaceId={workspaceId} tag={tag} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {data && (
+            <section className="max-w-3xl space-y-2">
+              <SectionTitle>{t('history.sections.filesChanged', { count: data.diff.length })}</SectionTitle>
+              {data.diff.length === 0
+                ? <p className="text-xs text-muted-foreground">{t('history.noFileChanges')}</p>
+                : (
+                    <ul className="space-y-1">
+                      {data.diff.map(file => (
+                        <FileDiffRow key={file.path} file={file} />
+                      ))}
+                    </ul>
+                  )}
+            </section>
           )}
         </div>
-      </header>
-      <div className="flex-1 space-y-4 overflow-y-auto p-4 scrollbar-thin">
-        <section>
-          <div className="text-sm font-medium text-foreground">{data.message.subject}</div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            {data.author.name}
-            {' · '}
-            {formatDateTime(data.committedAt)}
-          </div>
-        </section>
-
-        {tags.length > 0 && (
-          <section>
-            <SectionHeader title={t('history.sections.tags')} />
-            <ul className="mt-2 space-y-1">
-              {tags.map(tag => (
-                <TagRow key={tag.name} workspaceId={workspaceId} tag={tag} />
-              ))}
-            </ul>
-          </section>
-        )}
-
-        <section>
-          <SectionHeader title={t('history.sections.trailers')} />
-          <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-xs">
-            <TrailerRow label={t('history.trailer.kind')} value={data.message.kind} />
-            <TrailerRow label={t('history.trailer.author')} value={data.message.userId} />
-            {data.message.proposalId && <TrailerRow label={t('history.trailer.proposal')} value={data.message.proposalId} mono />}
-            {data.message.clarificationId && <TrailerRow label={t('history.trailer.clarification')} value={data.message.clarificationId} mono />}
-            {data.message.sourceId && <TrailerRow label={t('history.trailer.source')} value={data.message.sourceId} mono />}
-            {data.message.revertedFrom && <TrailerRow label={t('history.trailer.revertedFrom')} value={data.message.revertedFrom.slice(0, 12)} mono />}
-            {data.message.revertedTo && <TrailerRow label={t('history.trailer.revertedTo')} value={data.message.revertedTo.slice(0, 12)} mono />}
-          </dl>
-        </section>
-
-        <section>
-          <SectionHeader title={t('history.sections.filesChanged', { count: data.diff.length })} />
-          {data.diff.length === 0
-            ? <p className="mt-2 text-2xs text-muted-foreground">{t('history.noFileChanges')}</p>
-            : (
-                <ul className="mt-2 space-y-1">
-                  {data.diff.map(file => (
-                    <FileDiffRow key={file.path} file={file} />
-                  ))}
-                </ul>
-              )}
-        </section>
       </div>
       <RestoreDialog
         open={restoreOpen}
         onOpenChange={setRestoreOpen}
         workspaceId={workspaceId}
         sha={sha}
-        subject={data.message.subject}
+        subject={decision}
       />
       <TagDialog
         open={tagDialogOpen}
@@ -346,6 +519,80 @@ function CommitDetail({ workspaceId, sha, tags, onStartCompare }: {
       />
     </div>
   )
+}
+
+/**
+ * What the commit did to the graph, read off the graph diff against its parent.
+ *
+ * The same diff the compare view already asks for, between this commit and the one before it,
+ * so a decision is shown with its effect without any new endpoint.
+ */
+function CommitEffect({ workspaceId, sha, parent }: { workspaceId: string, sha: CommitSha, parent: CommitSha | null }) {
+  const { t } = useTranslation()
+  const { data, isLoading, error } = useCommitModelDiff(workspaceId, parent, sha)
+  const groups = useMemo(() => buildDiffGroups(data ?? null), [data])
+  const empty = data != null && groups.every(group => group.entries.length === 0)
+  // The map beside the list is the same slice compare draws, with the same marks, and only where there is room for both.
+  const wide = useMediaQuery(WIDE_QUERY)
+  const full = useMemo(() => envelopeToSource(data ?? null, isLoading), [data, isLoading])
+  const changes = useMemo(() => ({ removed: { nodes: data?.removed.nodes ?? [], edges: data?.removed.edges ?? [] } }), [data])
+  const source = useMemo(() => narrowToChangesWithRemoved(full, changes.removed.edges), [full, changes])
+  const drawable = wide && data != null && !empty && (source.nodes.length > 0 || changes.removed.nodes.length > 0)
+  const frameHeight = useVisibleHeight(drawable)
+  const frameRef = frameHeight.ref
+
+  return (
+    <section className="flex flex-col gap-6 xl:flex-row xl:items-start">
+      <div className="max-w-3xl min-w-0 flex-1 space-y-3">
+        <div className="flex items-baseline gap-3">
+          <SectionTitle>{t('history.sections.effect')}</SectionTitle>
+          <DiffStatsInline groups={groups} />
+        </div>
+        {parent === null && <p className="text-xs text-muted-foreground">{t('history.effect.noParent')}</p>}
+        {parent !== null && isLoading && <p className="text-xs text-muted-foreground">{t('history.loadingDiff')}</p>}
+        {error && <p className="text-xs text-danger-ink">{t('history.failedToLoadDiff')}</p>}
+        {empty && <p className="text-xs text-muted-foreground">{t('history.effect.none')}</p>}
+        {data && !empty && <DiffGroups workspaceId={workspaceId} groups={groups} />}
+      </div>
+      {drawable && (
+        // Held in view beside a long list, at a fixed height the slice is fitted into, with its own pan and zoom.
+        <div ref={frameRef} style={frameHeight.height ? { height: frameHeight.height } : undefined} className="sticky top-4 h-[calc(100dvh-14rem)] min-h-80 min-w-0 flex-1 rounded-md border border-border p-3">
+          <SubgraphMap workspaceId={workspaceId} source={source} emphasizeAdded changes={changes} framed />
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The least a framed map is drawn at, below which its zoom controls would crowd the slice. */
+const MIN_FRAME_HEIGHT = 320
+
+/**
+ * The height that keeps a box whole in the pane it scrolls in, measured where it first lands.
+ * The map beside a commit's effect sits under the decision, so a box sized to the window ran past the pane's bottom,
+ * taking its zoom controls and half the fitted slice out of view.
+ */
+function useVisibleHeight(active: boolean): { ref: RefObject<HTMLDivElement | null>, height: number | null } {
+  const ref = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!active || !box)
+      return
+    const measure = (): void => {
+      let pane: HTMLElement | null = box.parentElement
+      while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY))
+        pane = pane.parentElement
+      const bottom = Math.min(pane?.getBoundingClientRect().bottom ?? window.innerHeight, window.innerHeight)
+      // Measured from where the box lands before any scroll, so a pane already scrolled does not shrink it.
+      const top = box.getBoundingClientRect().top + (pane?.scrollTop ?? 0)
+      setHeight(Math.max(MIN_FRAME_HEIGHT, Math.round(bottom - top - 16)))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [active])
+  return { ref, height }
 }
 
 function CompareDetail({ workspaceId, selectedSha, compareSha, commits, onExit }: {
@@ -360,33 +607,48 @@ function CompareDetail({ workspaceId, selectedSha, compareSha, commits, onExit }
   const { data, isLoading, error } = useCommitModelDiff(workspaceId, from, to)
 
   const groups = useMemo(() => buildDiffGroups(data ?? null), [data])
-  const source = useMemo(() => envelopeToSource(data ?? null, isLoading), [data, isLoading])
+  const full = useMemo(() => envelopeToSource(data ?? null, isLoading), [data, isLoading])
+  // What the later commit no longer has comes with the diff, so removals are drawn too.
+  const changes = useMemo(() => ({ removed: { nodes: data?.removed.nodes ?? [], edges: data?.removed.edges ?? [] } }), [data])
+  // Narrowed to the change and its neighbours, so the fit opens on the change at a readable size.
+  const source = useMemo(() => narrowToChangesWithRemoved(full, changes.removed.edges), [full, changes])
 
+  // A compare whose changes leave nothing to draw, such as one that only removes edges between removed nodes' absent ends,
+  // gives the space to the list of changes.
+  const hasChanges = full.diff !== undefined && (full.diff.nodes.size > 0 || full.diff.edges.size > 0)
+  const removalsOnly = hasChanges && source.nodes.length === 0 && changes.removed.nodes.length === 0
   const fromCommit = commits.find(c => c.sha === from)
   const toCommit = commits.find(c => c.sha === to)
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <CompareHeader from={from} to={to} groups={groups} onExit={onExit} />
       <CompareSubjectBar fromCommit={fromCommit} toCommit={toCommit} />
-      <div className="flex flex-1 overflow-hidden">
+      {/* Side by side where there is room, and the list of changes under the canvas on a narrow window,
+          where a fixed-width column beside it would leave the canvas a sliver.
+          With only removals there is no canvas, so the notice is a bar over a list that fills the pane at every width. */}
+      <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', !removalsOnly && 'xl:flex-row')}>
         {error
           ? (
-              <div className="flex h-full flex-1 items-center justify-center p-6 text-center text-sm text-destructive">
+              <div className="flex h-full flex-1 items-center justify-center p-6 text-center text-sm text-danger-ink">
                 {error instanceof Error ? error.message : t('history.failedToLoadDiff')}
               </div>
             )
           : (
               <>
-                <div className="flex-1 overflow-hidden">
-                  <GraphCanvas
-                    workspaceId={workspaceId}
-                    source={source}
-                    dimUnchanged
-                    emphasizeAdded
-                  />
-                </div>
-                <DiffSummary groups={groups} hasEnvelope={data != null} isLoading={isLoading} />
+                {removalsOnly
+                  ? (
+                      <p role="status" className="flex shrink-0 items-center gap-1.5 border-b border-info-border bg-info-muted px-4 py-2 text-xs text-info-ink">
+                        <Info className="size-3.5 shrink-0" aria-hidden />
+                        <span className="min-w-0 truncate">{t('graph.removalsOnly')}</span>
+                      </p>
+                    )
+                  : (
+                      <div className="min-h-0 flex-1 p-4">
+                        <SubgraphMap workspaceId={workspaceId} source={source} emphasizeAdded changes={changes} framed />
+                      </div>
+                    )}
+                <DiffSummary workspaceId={workspaceId} groups={groups} hasEnvelope={data != null} isLoading={isLoading} fill={removalsOnly} />
               </>
             )}
       </div>
@@ -402,11 +664,11 @@ function CompareHeader({ from, to, groups, onExit }: {
 }) {
   const { t } = useTranslation()
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-      <div className="flex min-w-0 items-center gap-2 text-sm">
+    <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-rule px-4 py-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <ArrowLeftRight className="size-4 shrink-0 text-muted-foreground" />
         <span className="font-mono text-xs text-muted-foreground">{from.slice(0, 7)}</span>
-        <span className="text-muted-foreground">→</span>
+        <span aria-hidden className="text-muted-foreground">→</span>
         <span className="font-mono text-xs text-foreground">{to.slice(0, 7)}</span>
         <DiffStatsInline groups={groups} />
       </div>
@@ -424,13 +686,12 @@ function CompareSubjectBar({ fromCommit, toCommit }: {
 }) {
   const { t } = useTranslation()
   return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-border bg-muted/30 px-4 py-2 text-2xs text-muted-foreground">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
       {fromCommit && toCommit
         ? (
             <>
-              <SubjectChip label={t('history.fromLabel')} subject={fromCommit.message.subject} />
-              <span>·</span>
-              <SubjectChip label={t('history.toLabel')} subject={toCommit.message.subject} />
+              <SubjectChip label={t('history.fromLabel')} subject={decisionOf(t, fromCommit)} />
+              <SubjectChip label={t('history.toLabel')} subject={decisionOf(t, toCommit)} />
             </>
           )
         : <span>{t('history.loadingCommitMetadata')}</span>}
@@ -441,12 +702,9 @@ function CompareSubjectBar({ fromCommit, toCommit }: {
 function SubjectChip({ label, subject }: { label: string, subject: string }) {
   return (
     <span>
-      <span className="text-muted-foreground/70">
-        {label}
-        :
-      </span>
+      <span className="text-muted-foreground">{label}</span>
       {' '}
-      <span className="text-foreground/90">{subject}</span>
+      <span className="text-foreground">{subject}</span>
     </span>
   )
 }
@@ -456,34 +714,18 @@ function DiffStatsInline({ groups }: { groups: readonly DiffGroupModel[] }) {
   if (counts.total === 0)
     return null
   return (
-    <span className="ml-3 text-xs text-muted-foreground">
-      {counts.added > 0 && (
-        <span className="text-emerald-600 dark:text-emerald-400">
-          +
-          {counts.added}
-        </span>
-      )}
-      {counts.added > 0 && counts.removed > 0 && ' '}
-      {counts.removed > 0 && (
-        <span className="text-rose-600 dark:text-rose-400">
-          −
-          {counts.removed}
-        </span>
-      )}
-      {counts.updated > 0 && (
-        <>
-          {' '}
-          <span className="text-amber-600 dark:text-amber-400">
-            ~
-            {counts.updated}
-          </span>
-        </>
-      )}
+    <span className="flex items-center gap-1.5 text-xs font-semibold tabular-nums">
+      {counts.added > 0 && <span className="text-success-ink">{`+${counts.added}`}</span>}
+      {counts.updated > 0 && <span className="text-info-ink">{`~${counts.updated}`}</span>}
+      {counts.removed > 0 && <span className="text-danger-ink">{`−${counts.removed}`}</span>}
     </span>
   )
 }
 
-function DiffSummary({ groups, hasEnvelope, isLoading }: {
+function DiffSummary({ workspaceId, groups, hasEnvelope, isLoading, fill = false }: {
+  /** Takes the whole pane, when a removal-only compare leaves the canvas nothing to show. */
+  fill?: boolean
+  workspaceId: string
   groups: readonly DiffGroupModel[]
   hasEnvelope: boolean
   isLoading: boolean
@@ -491,16 +733,12 @@ function DiffSummary({ groups, hasEnvelope, isLoading }: {
   const { t } = useTranslation()
   const empty = hasEnvelope && groups.every(g => g.entries.length === 0)
   return (
-    <aside className="flex h-full w-96 shrink-0 flex-col border-l border-border bg-card/40">
-      <div className="flex h-9 shrink-0 items-center border-b border-border px-3 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {t('history.changesTitle')}
-      </div>
-      <div className="flex-1 space-y-3 overflow-y-auto p-3 scrollbar-thin">
+    <aside className={cn('flex w-full flex-col bg-card', fill ? 'min-h-0 flex-1' : 'max-h-[45%] shrink-0 border-t border-rule xl:h-full xl:max-h-none xl:w-96 xl:border-l xl:border-t-0')}>
+      <SurfaceBand title={t('history.changesTitle')} />
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 scrollbar-thin">
         {!hasEnvelope && isLoading && <p className="text-xs text-muted-foreground">{t('history.loadingDiff')}</p>}
         {empty && <p className="text-xs text-muted-foreground">{t('history.noChangesBetween')}</p>}
-        {hasEnvelope && !empty && groups.map(group => group.entries.length > 0 && (
-          <DiffGroup key={group.title} group={group} />
-        ))}
+        {hasEnvelope && !empty && <DiffGroups workspaceId={workspaceId} groups={groups} />}
       </div>
     </aside>
   )
@@ -519,48 +757,62 @@ interface DiffGroupModel {
   entries: readonly DiffEntry[]
 }
 
-const KIND_DOT: Record<ChangeKind, string> = {
-  added: 'bg-emerald-500',
-  updated: 'bg-amber-500',
-  removed: 'bg-rose-500',
+// Added is a settled gain, removed is a loss, and an update is information about something that stays.
+const CHANGE_STATUS: Record<ChangeKind, string> = {
+  added: 'applied',
+  updated: 'info',
+  removed: 'rejected',
 }
 
-const KIND_TEXT: Record<ChangeKind, string> = {
-  added: 'text-emerald-700 dark:text-emerald-300',
-  updated: 'text-amber-700 dark:text-amber-300',
-  removed: 'text-rose-700 dark:text-rose-300',
+function DiffGroups({ workspaceId, groups }: { workspaceId: string, groups: readonly DiffGroupModel[] }) {
+  const snapshot = useModelSnapshot(workspaceId)
+  // A node that is still in the graph opens in the peek, while one that has since gone is only named.
+  const present = useMemo(() => new Set((snapshot.data?.nodes ?? []).map(node => node.id as string)), [snapshot.data])
+  return (
+    <div className="space-y-4">
+      {groups.map(group => group.entries.length > 0 && (
+        <DiffGroup key={group.title} group={group} present={present} />
+      ))}
+    </div>
+  )
 }
 
-function DiffGroup({ group }: { group: DiffGroupModel }) {
+function DiffGroup({ group, present }: { group: DiffGroupModel, present: ReadonlySet<string> }) {
   const { t } = useTranslation()
   return (
-    <section>
-      <div className="flex items-center gap-1.5">
-        <span className={cn('size-1.5 rounded-full', KIND_DOT[group.kind])} />
-        <h4 className={cn('text-2xs font-semibold uppercase tracking-wider', KIND_TEXT[group.kind])}>
-          {t(group.title)}
-          <span className="ml-1 text-muted-foreground/70">
-            (
-            {group.entries.length}
-            )
-          </span>
-        </h4>
-      </div>
-      <ul className="mt-1.5 space-y-0.5">
+    <section className="space-y-1.5">
+      <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <span aria-hidden className={cn('size-2 shrink-0 rounded-full', statusDot(CHANGE_STATUS[group.kind]))} />
+        {t(group.title)}
+        <span className="font-medium tabular-nums text-muted-foreground">{group.entries.length}</span>
+      </h4>
+      <ul className="divide-y divide-border rounded-md border border-border bg-card">
         {group.entries.map(entry => (
-          <li key={entry.id} className="rounded-md px-1.5 py-1 text-xs hover:bg-muted/50">
-            <div className="flex items-center gap-1.5">
-              {/* A removed node no longer resolves, and the tag says so plainly. */}
-              {group.category === 'node' && <NodeReferenceTag nodeId={asNodeId(entry.id)} />}
-              <span className="truncate text-foreground/90">{entry.label}</span>
-              <span className="ml-auto shrink-0 rounded border border-border/60 bg-background/60 px-1 py-0.5 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-                {entry.type}
-              </span>
-            </div>
+          // Type mark then name on one line, the order the Inbox's change list and the detail panel's relation rows use.
+          <li key={entry.id} className="flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-xs">
+            {group.category === 'node'
+              ? <NodeTypeBadge type={entry.type as NodeTypeId} className="shrink-0" />
+              : <EdgeTypeMark type={entry.type as EdgeTypeId} />}
+            <span className="min-w-0 flex-1 truncate text-foreground">
+              {group.category === 'node' && present.has(entry.id)
+                ? <NodeReferenceTag nodeId={asNodeId(entry.id)} />
+                : entry.label}
+            </span>
           </li>
         ))}
       </ul>
     </section>
+  )
+}
+
+/** An edge type named the way `NodeTypeBadge` names a node type, a bar in its colour then its label in ink. */
+function EdgeTypeMark({ type }: { type: EdgeTypeId }) {
+  const palette = usePaletteContext()
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-2xs font-medium text-foreground [font-variant-caps:all-small-caps]">
+      <i aria-hidden className="h-[2px] w-3 shrink-0 rounded-full" style={{ background: palette.edgeColor(type) }} />
+      {palette.edgeLabel(type)}
+    </span>
   )
 }
 
@@ -579,12 +831,12 @@ function buildDiffGroups(envelope: ModelDiffEnvelope | null): DiffGroupModel[] {
 
   const nodeEntry = (id: string): DiffEntry => {
     const node = nodesById.get(asNodeId(id))
-    return { id, label: node?.name ?? id, type: node?.type ?? '?' }
+    return { id, label: node?.name ?? id, type: node?.type ?? '' }
   }
   const edgeEntry = (id: string): DiffEntry => {
     const edge = edgesById.get(asEdgeId(id))
     if (!edge)
-      return { id, label: id, type: '?' }
+      return { id, label: id, type: '' }
     const fromName = nodesById.get(edge.fromNodeId)?.name ?? edge.fromNodeId
     const toName = nodesById.get(edge.toNodeId)?.name ?? edge.toNodeId
     return { id, label: `${fromName} → ${toName}`, type: edge.type }
@@ -651,41 +903,32 @@ function indexById<T extends { id: K }, K extends string>(items: readonly T[]): 
   return out
 }
 
-function SectionHeader({ title }: { title: string }) {
-  return (
-    <h3 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
-  )
+// A file's change as a status family, so it reads like every other status, with its kind said in words.
+const FILE_STATUS: Record<FileDiff['status'], string> = {
+  added: 'applied',
+  removed: 'rejected',
+  renamed: 'info',
+  updated: 'draft',
 }
 
-function TrailerRow({ label, value, mono }: { label: string, value: string, mono?: boolean }) {
-  return (
-    <>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className={cn('text-foreground/90', mono && 'font-mono break-all')}>{value}</dd>
-    </>
-  )
+const FILE_LABEL: Record<FileDiff['status'], TranslationKey> = {
+  added: 'history.fileStatus.added',
+  removed: 'history.fileStatus.removed',
+  renamed: 'history.fileStatus.renamed',
+  updated: 'history.fileStatus.updated',
 }
 
 function FileDiffRow({ file }: { file: FileDiff }) {
   const { t } = useTranslation()
-  const badge = file.status === 'added'
-    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-    : file.status === 'removed'
-      ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-      : file.status === 'renamed'
-        ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-        : 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
   return (
-    <li className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2 py-1.5">
-      <span className={cn('rounded border px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wider', badge)}>
-        {file.status[0]}
-      </span>
-      <span className="truncate font-mono text-xs text-foreground/90">{file.path}</span>
+    <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border bg-card px-2.5 py-1.5">
+      <StatusBadge status={FILE_STATUS[file.status]} label={t(FILE_LABEL[file.status])} className="shrink-0" />
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{file.path}</span>
       {file.previousPath && (
-        <span className="ml-auto font-mono text-2xs text-muted-foreground">
+        <span className="w-full truncate text-2xs text-muted-foreground">
           {t('history.fromLabel')}
           {' '}
-          {file.previousPath}
+          <span className="font-mono">{file.previousPath}</span>
         </span>
       )}
     </li>
@@ -703,20 +946,22 @@ function TagRow({ workspaceId, tag }: { workspaceId: string, tag: TagMeta }) {
     },
   })
   return (
-    <li className="group/tag flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-xs">
-      <Tag className="size-3 shrink-0 text-primary" />
-      <span className="font-medium text-foreground">{tag.name}</span>
+    <li className="group/tag flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs">
+      <Tag className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="font-semibold text-foreground">{tag.name}</span>
       {tag.note && <span className="truncate text-muted-foreground">{tag.note}</span>}
       {canWrite && (
+        // Faded rather than removed until the row is pointed at, so a keyboard can still reach it,
+        // and always shown on a narrow window, where there is no pointer to hover with.
         <button
           type="button"
           onClick={() => remove.mutate()}
           disabled={remove.isPending}
           title={t('history.removeTagTooltip')}
           aria-label={t('history.removeTagTooltip')}
-          className="ml-auto hidden rounded p-0.5 text-muted-foreground/60 hover:bg-destructive/15 hover:text-destructive group-hover/tag:inline-flex"
+          className="ml-auto inline-flex rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-danger-muted hover:text-danger-ink focus-visible:opacity-100 group-hover/tag:opacity-100 max-md:opacity-100"
         >
-          <Trash2 className="size-3" />
+          <Trash2 className="size-3.5" />
         </button>
       )}
     </li>
@@ -744,16 +989,10 @@ function RestoreDialog({ open, onOpenChange, workspaceId, sha, subject }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('history.restore.title')}</DialogTitle>
-          <DialogDescription>
-            {t('history.restore.descriptionPrefix', { subject })}
-            {' '}
-            <code className="rounded bg-muted px-1 font-mono text-2xs">restore</code>
-            {' '}
-            {t('history.restore.descriptionSuffix')}
-          </DialogDescription>
+          <DialogDescription>{t('history.restore.description', { subject })}</DialogDescription>
         </DialogHeader>
         {restore.isError && (
-          <p className="text-xs text-destructive">
+          <p className="text-xs text-danger-ink">
             {restore.error instanceof Error ? restore.error.message : t('history.restore.failed')}
           </p>
         )}
@@ -819,7 +1058,7 @@ function TagDialog({ open, onOpenChange, workspaceId, sha }: {
             <Textarea id="tag-note" value={note} onChange={e => setNote(e.target.value)} rows={2} />
           </div>
           {create.isError && (
-            <p className="text-xs text-destructive">
+            <p className="text-xs text-danger-ink">
               {create.error instanceof Error ? create.error.message : t('history.tagDialog.failed')}
             </p>
           )}

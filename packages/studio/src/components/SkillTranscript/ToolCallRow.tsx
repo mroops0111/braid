@@ -18,15 +18,17 @@ export function ToolCallRow({ paired }: ToolCallRowProps) {
     <details
       className={cn(
         'group/row my-0.5 rounded border bg-background/50 open:bg-background/80',
-        isError ? 'border-red-500/40' : 'border-border/40',
+        isError ? 'border-danger-border' : 'border-border/40',
       )}
     >
       <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1 marker:hidden hover:bg-accent/40">
-        <ChevronRight className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-open/row:rotate-90" />
-        <span className={cn('font-medium', isError ? 'text-red-400' : 'text-amber-400')}>{call.tool}</span>
-        {compact && <span className="truncate text-muted-foreground/80">{compact}</span>}
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-open/row:rotate-90" />
+        {/* The tool name stays on one line and gives way only to its own ellipsis,
+            so a narrow transcript truncates the arguments first instead of breaking the name mid-word. */}
+        <span className={cn('max-w-[75%] shrink-0 truncate font-mono font-medium', isError ? 'text-danger-ink' : 'text-info-ink')}>{call.tool}</span>
+        {compact && <span className="min-w-0 truncate font-mono text-muted-foreground/80">{compact}</span>}
         {isError && (
-          <span className="ml-auto rounded bg-red-500/15 px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wider text-red-400">
+          <span className="ml-auto shrink-0 rounded bg-danger-muted px-1.5 py-0.5 text-2xs font-medium text-danger-ink">
             {t('transcript.toolCall.errorBadge')}
           </span>
         )}
@@ -35,7 +37,7 @@ export function ToolCallRow({ paired }: ToolCallRowProps) {
         {argsJson && (
           <>
             <SectionLabel>{t('transcript.toolCall.arguments')}</SectionLabel>
-            <pre className="overflow-x-auto text-2xs leading-relaxed text-muted-foreground">{argsJson}</pre>
+            <pre className="overflow-x-auto font-mono text-2xs leading-relaxed text-muted-foreground">{argsJson}</pre>
           </>
         )}
         {result && (
@@ -43,8 +45,8 @@ export function ToolCallRow({ paired }: ToolCallRowProps) {
             <SectionLabel className="mt-2">{isError ? t('transcript.toolCall.errorOutput') : t('transcript.toolCall.result')}</SectionLabel>
             <pre
               className={cn(
-                'overflow-x-auto whitespace-pre-wrap text-2xs leading-relaxed',
-                isError ? 'text-red-300' : 'text-muted-foreground',
+                'overflow-x-auto whitespace-pre-wrap font-mono text-2xs leading-relaxed',
+                isError ? 'text-danger-ink' : 'text-muted-foreground',
               )}
             >
               {result.output || t('transcript.toolCall.emptyOutput')}
@@ -58,7 +60,7 @@ export function ToolCallRow({ paired }: ToolCallRowProps) {
 
 function SectionLabel({ children, className }: { children: React.ReactNode, className?: string }) {
   return (
-    <div className={cn('text-2xs font-semibold uppercase tracking-wider text-muted-foreground/70', className)}>
+    <div className={cn('text-xs font-medium text-muted-foreground', className)}>
       {children}
     </div>
   )

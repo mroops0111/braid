@@ -1,13 +1,14 @@
 import type { Reference, ReferenceKind } from '@braidhq/schema'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { ResolvedReference } from '@/lib/references/ReferenceResolver'
 import { X } from 'lucide-react'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NODE_DETAIL_ASIDE_WIDTH } from '@/components/graph/styleTokens'
+import { NODE_DETAIL_ASIDE_WIDTH, SHEET_CLASS } from '@/components/graph/styleTokens'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useReferenceRegistry } from '@/lib/references/ReferenceRegistryContext'
+import { cn } from '@/lib/utils'
 
 export interface ReferencePeek {
   readonly open: (reference: Reference) => void
@@ -22,6 +23,11 @@ export function useReferencePeek(): ReferencePeek | null {
 }
 
 const PeekTargetContext = createContext<Reference | null>(null)
+
+/** What the peek shows, or null while it is shut, for a surface that gives up a column to make room for it. */
+export function usePeekTarget(): Reference | null {
+  return useContext(PeekTargetContext)
+}
 
 /**
  * Reads a reference in place, beside whatever surface the reader is on.
@@ -110,8 +116,12 @@ export function ReferencePeekAside() {
 
   return (
     <aside
-      className="flex shrink-0 flex-col overflow-hidden border-l border-border bg-card duration-150 animate-in slide-in-from-right-4"
-      style={{ width: NODE_DETAIL_ASIDE_WIDTH }}
+      // Under the workspace header, as the map's node drawer is, so the breadcrumb and the header's controls stay in reach.
+      // Beside the surface when there is room, laid over it below `xl`, so the answer it came from is not squeezed unreadable.
+      // Below `md` it takes the full width, as the drawer does, rather than leaving a sliver of the page beside it.
+      // The ink edge and shadow are the map drawer's, since this is the same node read from somewhere else.
+      className={cn(SHEET_CLASS, 'w-full shrink-0 overflow-hidden duration-150 animate-in slide-in-from-right-4 md:w-(--peek-w) max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-30 max-xl:shadow-sheet')}
+      style={{ '--peek-w': `${NODE_DETAIL_ASIDE_WIDTH}px` } as CSSProperties}
     >
       <div className="min-h-0 flex-1 overflow-hidden">
         {detail ?? <UnknownReferenceBody reference={reference} resolved={resolved} onClose={() => peek?.close()} />}
@@ -121,7 +131,7 @@ export function ReferencePeekAside() {
           <Button
             variant="outline"
             size="sm"
-            className="w-full justify-center [&_svg]:size-3"
+            className="w-full justify-center"
             onClick={() => {
               resolved.open?.()
               peek?.close()
@@ -158,9 +168,13 @@ function UnknownReferenceBody({ reference, resolved, onClose }: {
       >
         <X className="size-3.5" />
       </button>
-      <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">
-        {reference.kind}
-      </Badge>
+      {resolved?.badge
+        ? <div>{resolved.badge}</div>
+        : (
+            <Badge variant="outline" className="text-2xs text-muted-foreground">
+              {reference.kind}
+            </Badge>
+          )}
       <h2 className="text-sm font-semibold text-foreground">
         {resolved?.title ?? t('references.peek.missingTitle')}
       </h2>

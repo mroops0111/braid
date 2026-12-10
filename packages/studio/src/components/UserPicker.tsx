@@ -28,7 +28,7 @@ export function UserPicker() {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const { data: me, isLoading } = useMe()
-  const displayName = isLoading ? '…' : me?.displayName ?? 'unknown'
+  const displayName = isLoading ? '…' : me?.displayName ?? t('shell.userPicker.unknown')
 
   return (
     <>
@@ -138,7 +138,7 @@ function RenameDialog({
             }}
             placeholder={me?.displayName ?? ''}
           />
-          {error && <p className="text-2xs text-destructive">{error}</p>}
+          {error && <p className="text-xs text-destructive">{error}</p>}
         </div>
         <DialogFooter className="sm:justify-between">
           {signOutAvailable
@@ -158,7 +158,7 @@ function RenameDialog({
           <div className="flex gap-2">
             <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
             <Button size="sm" onClick={save} disabled={saving || !value.trim() || value.trim() === me?.displayName}>
-              {saving && <Loader2 className="mr-1 size-3 animate-spin" />}
+              {saving && <Loader2 className="mr-1 animate-spin" />}
               {saving ? t('common.saving') : t('common.save')}
             </Button>
           </div>

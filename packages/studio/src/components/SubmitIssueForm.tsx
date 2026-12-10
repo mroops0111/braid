@@ -77,7 +77,7 @@ export function SubmitIssueForm({ workspaceId, onSubmitted, onCancel }: SubmitIs
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
         <div>
           <div className="text-sm font-medium text-foreground">{t('sources.issueForm.title')}</div>
-          <div className="text-2xs text-muted-foreground">
+          <div className="text-xs text-muted-foreground">
             {t('sources.issueForm.subtitle')}
           </div>
         </div>
@@ -130,7 +130,7 @@ export function SubmitIssueForm({ workspaceId, onSubmitted, onCancel }: SubmitIs
             rows={3}
             maxLength={2000}
           />
-          <p className="text-2xs text-muted-foreground">{t('references.mention.triggerHint')}</p>
+          <p className="text-xs text-muted-foreground">{t('references.mention.triggerHint')}</p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_180px]">
@@ -163,7 +163,7 @@ export function SubmitIssueForm({ workspaceId, onSubmitted, onCancel }: SubmitIs
           </div>
         </div>
 
-        <p className="text-2xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t(`sources.issueForm.ambiguity.${ambiguityType}.hint`)}
         </p>
 

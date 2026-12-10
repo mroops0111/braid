@@ -1,12 +1,18 @@
-import type { EdgeId, NodeId } from '@braidhq/schema'
+import type { EdgeId, NodeId, NodeTypeId } from '@braidhq/schema'
 import type { GraphDataSource } from '@/components/graph/GraphDataSource'
 import type { GraphView } from '@/components/graph/GraphToolbar'
-import { useCallback, useState } from 'react'
-import { GraphCanvas } from '@/components/graph/GraphCanvas'
+import { Search } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { FocusToggle, ViewToggle } from '@/components/graph/GraphToolbar'
+import { FocusedMap } from '@/components/graph/map/FocusedMap'
+import { GraphMap } from '@/components/graph/map/GraphMap'
+import { useRegions } from '@/components/graph/map/useRegions'
 import { useFocusedSelection } from '@/components/graph/useFocusedSelection'
 import { optional } from '@/lib/optional'
-import { GraphTablePage } from './GraphTable'
+import { GraphTablePage, type TableScope } from './GraphTable'
+
+const NO_HIDDEN_TYPES: ReadonlySet<NodeTypeId> = new Set()
 
 export type { GraphView } from '@/components/graph/GraphToolbar'
 
@@ -19,7 +25,7 @@ export interface GraphSurfaceProps {
   source?: GraphDataSource
   /**
    * The surface is fully controlled.
-   * The parent owns `view`, `selectedNodeId`, `selectedEdgeId`, and `focusMode`,
+   * The parent owns `view`, `selectedNodeId`, `selectedEdgeId`, and `focusTarget`,
    * so a page-level toolbar or section header can drive them.
    * Node and edge selection are mutually exclusive, so setting one should clear the other in the parent's setter pair.
    */
@@ -28,30 +34,35 @@ export interface GraphSurfaceProps {
   onSelectNode: (id: NodeId | null) => void
   selectedEdgeId: EdgeId | null
   onSelectEdge: (id: EdgeId | null) => void
-  focusMode: boolean
+  /** The node Focus narrows both views to, from `useFocusedSelection`; null shows the whole graph. */
+  focusTarget: NodeId | null
   /**
    * Bumped by a caller that arrived from outside, such as a reference tag,
-   * to pan the canvas onto the current selection.
-   * A plain selection change cannot stand in for it, since a direct canvas click changes the same value,
+   * to pan the map onto the current selection.
+   * A plain selection change cannot stand in for it, since a direct click on the map changes the same value,
    * and auto-panning on those felt twitchy.
    */
   centerRequest?: number
-  /** Opens the command palette from the navigator. */
-  onOpenSearch?: () => void
-  /** Proposal preview only, with semantics as GraphCanvas defines them. */
-  dimUnchanged?: boolean
-  /** Proposal preview only, with semantics as GraphCanvas defines them. */
+  /** Table only: marks the nodes a proposal adds, when they are few enough to stand out. */
   emphasizeAdded?: boolean
-  /** Nodes somebody arrived to look at, with semantics as GraphCanvas defines them. */
+  /** Nodes somebody arrived to look at, marked in place on the map. */
   spotlightIds?: readonly NodeId[]
+  /** Set when somebody asked to see the drift, so the map opens its drift drawer on arrival. */
+  driftRequested?: boolean
+  /** Called once the map has opened the drawer, so the request is not repeated on the next visit. */
+  onDriftOpened?: () => void
   onStartBootstrap?: () => void
+  /** The map's open region and hidden types, shared with the table so both views show the same nodes. */
+  region?: NodeId | null
+  onRegionChange?: (region: NodeId | null) => void
+  hiddenTypes?: ReadonlySet<NodeTypeId>
+  onHiddenTypesChange?: (types: ReadonlySet<NodeTypeId>) => void
 }
 
 /**
- * Renders either the Canvas or the Table, for the same shared node, edge, focus, and diff-overlay state.
- * Consumed by the Graph page for a live snapshot, and by the Proposals preview for a diff source.
+ * Renders the Map or the Table, for the same shared node, edge, and focus state.
  * Toolbar placement is left to the consumer.
- * See {@link GraphSurfaceActions} for the canonical Focus and ViewToggle pair, when defaults suffice.
+ * See {@link GraphSurfaceActions} for the canonical view switch.
  */
 export function GraphSurface({
   workspaceId,
@@ -62,37 +73,71 @@ export function GraphSurface({
   onSelectNode,
   selectedEdgeId,
   onSelectEdge,
-  focusMode,
+  focusTarget,
   centerRequest,
-  onOpenSearch,
-  dimUnchanged,
   emphasizeAdded,
+  driftRequested,
+  onDriftOpened,
   onStartBootstrap,
+  region,
+  onRegionChange,
+  hiddenTypes,
+  onHiddenTypesChange,
 }: GraphSurfaceProps) {
-  if (view === 'visualization') {
-    return (
-      <GraphCanvas
-        workspaceId={workspaceId}
-        {...optional({ source, centerRequest, dimUnchanged, emphasizeAdded, onStartBootstrap, onOpenSearch, spotlightIds })}
-        selectedNodeId={selectedNodeId}
-        onSelectNode={onSelectNode}
-        selectedEdgeId={selectedEdgeId}
-        onSelectEdge={onSelectEdge}
-        focusMode={focusMode}
-      />
-    )
-  }
-  return (
+  const regions = useRegions(workspaceId)
+  // The table reads the live graph through the map's scope. A narrowed source is already its own scope.
+  // Focus draws from the whole graph, as the map does under it, so the region does not narrow it further.
+  const scope = useMemo<TableScope | undefined>(() => {
+    if (source || focusTarget || (!region && (hiddenTypes?.size ?? 0) === 0))
+      return undefined
+    const members = region ? new Set<NodeId>([region, ...(regions?.index.members.get(region) ?? [])]) : undefined
+    return {
+      ...(region ? { regionName: regions?.byId.get(region)?.name ?? region } : {}),
+      ...(members ? { memberIds: members } : {}),
+      hiddenTypes: hiddenTypes ?? NO_HIDDEN_TYPES,
+    }
+  }, [source, focusTarget, region, hiddenTypes, regions])
+  const table = (
     <GraphTablePage
       workspaceId={workspaceId}
       {...optional({ source, emphasizeAdded })}
+      {...(scope ? { scope } : {})}
+      {...(onRegionChange ? { onClearRegion: () => onRegionChange(null) } : {})}
+      {...(onHiddenTypesChange ? { onShowAllTypes: () => onHiddenTypesChange(NO_HIDDEN_TYPES) } : {})}
       selectedNodeId={selectedNodeId}
       onSelectNode={onSelectNode}
       selectedEdgeId={selectedEdgeId}
       onSelectEdge={onSelectEdge}
-      focusMode={focusMode}
+      focusTarget={focusTarget}
     />
   )
+  // The map reads the live model only, and a narrowed source is the Table's way of showing an arrival.
+  if (view === 'map' && !source && focusTarget) {
+    return (
+      <FocusedMap
+        workspaceId={workspaceId}
+        target={focusTarget}
+        selectedNodeId={selectedNodeId}
+        onSelectNode={onSelectNode}
+        selectedEdgeId={selectedEdgeId}
+        onSelectEdge={onSelectEdge}
+      />
+    )
+  }
+  if (view === 'map' && !source) {
+    return (
+      <GraphMap
+        workspaceId={workspaceId}
+        {...optional({ centerRequest, spotlightIds, driftRequested, onDriftOpened, onStartBootstrap, region, onRegionChange, hiddenTypes, onHiddenTypesChange })}
+        selectedNodeId={selectedNodeId}
+        onSelectNode={onSelectNode}
+        selectedEdgeId={selectedEdgeId}
+        onSelectEdge={onSelectEdge}
+        fallback={table}
+      />
+    )
+  }
+  return table
 }
 
 /**
@@ -105,11 +150,13 @@ export function GraphSurface({
 export interface GraphArrival {
   readonly origin: string
   readonly ids: readonly NodeId[]
+  /** The surface the reader came from, so the arrival bar can take them back to it. */
+  readonly from?: string
 }
 
 /** Hook bundling the shared state pages typically hoist for the surface. */
 
-export function useGraphSurfaceState(initialView: GraphView = 'visualization') {
+export function useGraphSurfaceState(initialView: GraphView = 'map') {
   const [view, setView] = useState<GraphView>(initialView)
   const selection = useFocusedSelection()
   // A counter, not a boolean, so two arrivals at the same node both pan.
@@ -122,6 +169,14 @@ export function useGraphSurfaceState(initialView: GraphView = 'visualization') {
   // and finding a ring among a thousand is work they did not ask for.
   // Widening is one press away once they want the context.
   const [narrowed, setNarrowed] = useState(true)
+  // A flag rather than a counter, cleared by the map once it has opened the drawer,
+  // since the map mounts afresh on every visit and a counter would reopen the drawer each time.
+  const [driftRequested, setDriftRequested] = useState(false)
+  const requestDrift = useCallback(() => setDriftRequested(true), [])
+  // The map's open region and the types its legend hides, held here so the table shows the same nodes.
+  const [mapRegion, setMapRegion] = useState<NodeId | null>(null)
+  const [hiddenTypes, setHiddenTypes] = useState<ReadonlySet<NodeTypeId>>(NO_HIDDEN_TYPES)
+  const clearDriftRequest = useCallback(() => setDriftRequested(false), [])
   const setArrival = useCallback((next: GraphArrival) => {
     setArrivalState(next)
     setNarrowed(true)
@@ -141,32 +196,57 @@ export function useGraphSurfaceState(initialView: GraphView = 'visualization') {
     clearArrival,
     narrowed,
     setNarrowed,
+    driftRequested,
+    requestDrift,
+    clearDriftRequest,
+    mapRegion,
+    setMapRegion,
+    hiddenTypes,
+    setHiddenTypes,
   }
 }
 
 /**
- * Canonical Focus and ViewToggle pair.
- * Focus stays here rather than in the canvas cluster,
- * since it is a mode and every control in that cluster fires once and returns.
- * It is disabled without a selection instead of hidden, so the toolbar keeps its width.
+ * The canonical view switch, with Focus beside it in both views:
+ * a node focused on the map opens the table narrowed to its neighbourhood.
  */
-export function GraphSurfaceActions({
-  view,
-  onViewChange,
-  selectedNodeId,
-  focusMode,
-  onFocusChange,
-}: {
+export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChange, hasSelection, onOpenSearch }: {
+  /** Opens the command palette, which finds nodes by name, the same from either view. */
+  onOpenSearch?: () => void
   view: GraphView
   onViewChange: (v: GraphView) => void
-  selectedNodeId: NodeId | null
   focusMode: boolean
   onFocusChange: (next: boolean) => void
+  hasSelection: boolean
 }) {
+  // Shared by both views, as it always was: a node picked and focused on the map opens the table narrowed to its neighbourhood.
   return (
-    <>
-      <FocusToggle active={focusMode} disabled={!selectedNodeId} onChange={onFocusChange} />
+    <div className="flex items-center gap-1.5 md:gap-2">
+      {onOpenSearch && <SearchNodesButton onOpen={onOpenSearch} />}
+      {/* An action on the selection, so it appears with one, as an editor's contextual tools do, rather than sitting greyed out. */}
+      {(hasSelection || focusMode) && <FocusToggle active={focusMode} disabled={!hasSelection && !focusMode} onChange={onFocusChange} />}
       <ViewToggle view={view} onChange={onViewChange} />
-    </>
+    </div>
+  )
+}
+
+/**
+ * Search, set in the header where a reader looks for it, shaped like the field it opens rather than a bare icon.
+ * The map and the table both search through the command palette, so they share this one control.
+ */
+function SearchNodesButton({ onOpen }: { onOpen: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-keyshortcuts="Meta+K"
+      aria-label={t('graph.toolbar.searchNodes')}
+      className="flex h-8 items-center gap-2 rounded-md border border-border bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-9 md:w-52"
+    >
+      <Search className="size-3.5 shrink-0" />
+      <span className="flex-1 truncate text-left max-md:sr-only">{t('graph.toolbar.searchNodesPlaceholder')}</span>
+      <kbd className="font-mono text-2xs max-md:hidden">⌘K</kbd>
+    </button>
   )
 }

@@ -4,6 +4,10 @@ import { SURFACES } from '@/components/CommandPalette'
 
 const SURFACE_VALUES: readonly Surface[] = SURFACES
 
+// Surface ids a url may still carry from before a rename, read as the surface they became,
+// so a bookmarked `#/ws/<id>/batch` keeps landing on Bootstrap.
+const RENAMED_SURFACES: ReadonlyMap<string, Surface> = new Map([['batch', 'bootstrap']])
+
 export interface UrlState {
   readonly workspaceId: string | null
   readonly surface: Surface | null
@@ -34,7 +38,7 @@ export function readUrl(): UrlState {
   if (parts[0] !== 'ws')
     return { workspaceId: null, surface: null }
   const workspaceId = parts[1] ?? null
-  const candidate = parts[2]
+  const candidate = parts[2] === undefined ? undefined : RENAMED_SURFACES.get(parts[2]) ?? parts[2]
   // 'settings' is not a workspace-scoped surface, so reject it here.
   // If someone hand-types #/ws/foo/settings, we drop them at workspace home rather than render a confused mix.
   const surface = candidate

@@ -1,7 +1,7 @@
 import type { SkillManifest, Workspace } from '@braidhq/schema'
 import type { Sparkles } from 'lucide-react'
 import type { Surface } from './CommandPalette'
-import { Boxes, FileText, GitGraph, Globe, Inbox, Laptop, Loader2, LogIn, MessageCircleQuestion, Network, PanelLeftClose, PanelLeftOpen, Plus, Settings } from 'lucide-react'
+import { Boxes, ChevronsUpDown, FileText, GitGraph, Globe, Inbox, Laptop, Loader2, LogIn, MessageCircleQuestion, Network, PanelLeftClose, PanelLeftOpen, Plus, Settings } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSurfaceReach } from '@/lib/landingSurface'
@@ -12,22 +12,21 @@ import { readStored, STORAGE_KEYS, writeStored } from '@/lib/storage'
 import { type RemoteSummary, type RemoteWorkspacesResult, useAllRemoteWorkspaces } from '@/lib/useRemoteWorkspaces'
 import { useRunningSkills } from '@/lib/useRun'
 import { cn } from '@/lib/utils'
-import { CreateWorkspaceWizard } from './CreateWorkspaceWizard'
 import { BraidLogo } from './icons/BraidLogo'
 import { ListRow } from './ListRow'
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 import { WorkspaceSwatch, WorkspaceSwatchWithPending } from './WorkspaceSwatch'
 
-// Server-stripe palette mirrors the workspace swatch palette, but with a stronger left-edge bar tone,
-// so it reads as identity even at 2-3px.
+// A named remote's stripe takes one of the `--remote-*` identity hues, strong enough to read at 2-3px.
 // Local always uses the muted token, so the embedded sidecar never competes with named remotes for attention.
 const REMOTE_STRIPE_PALETTE = [
-  'bg-sky-500',
-  'bg-emerald-500',
-  'bg-amber-500',
-  'bg-rose-500',
-  'bg-violet-500',
-  'bg-fuchsia-500',
+  'bg-remote-1',
+  'bg-remote-2',
+  'bg-remote-3',
+  'bg-remote-4',
+  'bg-remote-5',
+  'bg-remote-6',
 ] as const
 
 function remoteStripeClass(remote: RemoteSummary): string {
@@ -55,6 +54,14 @@ interface SidebarProps {
   onOpenDetails: (id: string) => void
   onGoHome: () => void
   onSelectSurface: (next: Surface) => void
+  /** Opens the add-workspace wizard, which App owns so a resize that reshapes the rail cannot unmount it. */
+  onAddWorkspace: () => void
+  /**
+   * `auto` follows the reader's own toggle.
+   * `collapsed` holds the icon rail on a narrow window, and `expanded` fills the drawer on a compact one,
+   * where the toggle is hidden because the width decides.
+   */
+  layout?: 'auto' | 'collapsed' | 'expanded'
 }
 
 export function Sidebar({
@@ -64,10 +71,14 @@ export function Sidebar({
   onOpenDetails,
   onGoHome,
   onSelectSurface,
+  onAddWorkspace,
+  layout = 'auto',
 }: SidebarProps) {
   const { t } = useTranslation()
-  const [wizardOpen, setWizardOpen] = useState(false)
-  const [collapsed, setCollapsedState] = useState<boolean>(readStoredCollapsed)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [storedCollapsed, setCollapsedState] = useState<boolean>(readStoredCollapsed)
+  const collapsed = layout === 'auto' ? storedCollapsed : layout === 'collapsed'
+  const forced = layout !== 'auto'
   const activeRemoteId = useActiveRemoteId()
   const remoteResults = useAllRemoteWorkspaces()
 
@@ -80,23 +91,30 @@ export function Sidebar({
     function onKey(e: KeyboardEvent): void {
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
         e.preventDefault()
-        setCollapsed(!collapsed)
+        setCollapsed(!storedCollapsed)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [collapsed])
+  }, [storedCollapsed])
 
   function selectWorkspace(remote: RemoteSummary, workspaceId: string): void {
     if (remote.id !== activeRemoteId)
       setActiveRemoteId(remote.id)
+    setSwitcherOpen(false)
     onSelect(workspaceId)
   }
 
   function openAddWorkspace(remote: RemoteSummary): void {
     if (remote.id !== activeRemoteId)
       setActiveRemoteId(remote.id)
-    setWizardOpen(true)
+    setSwitcherOpen(false)
+    onAddWorkspace()
+  }
+
+  function openDetails(workspaceId: string): void {
+    setSwitcherOpen(false)
+    onOpenDetails(workspaceId)
   }
 
   function startRemoteSignIn(remote: RemoteSummary): void {
@@ -105,28 +123,99 @@ export function Sidebar({
     void startSignIn(remote.url, remote.id)
   }
 
+  // The rail is a full navy field, the way a station's signage band is.
+  // The workspace list moved into a switcher at the top, so the rail reads as this workspace's line,
+  // and every workspace on every server is one click away rather than a second list competing with it.
   return (
     <aside
+      data-slot="sidebar"
       className={cn(
-        'flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground',
-        collapsed ? 'w-12' : 'w-60',
+        'flex shrink-0 flex-col bg-sidebar text-sidebar-foreground',
+        layout === 'expanded' ? 'h-full w-full' : collapsed ? 'w-14' : 'w-60',
       )}
     >
-      <div className={cn('flex h-11 shrink-0 items-center border-b border-sidebar-border', collapsed ? 'justify-center px-2' : 'justify-between px-4')}>
-        {collapsed
-          ? (
-              <SidebarIconButton onClick={() => setCollapsed(false)} title={t('shell.sidebar.expandTooltip')}>
-                <PanelLeftOpen className="size-3.5" />
-              </SidebarIconButton>
-            )
-          : (
-              <>
-                <BraidLogo className="h-5 w-auto shrink-0" />
-                <SidebarIconButton onClick={() => setCollapsed(true)} title={t('shell.sidebar.collapseTooltip')}>
-                  <PanelLeftClose className="size-3.5" />
-                </SidebarIconButton>
-              </>
-            )}
+      {/* A rail the width decides has no toggle to offer, and a wordmark crammed into 56px reads as noise, so the row is left out. */}
+      {!(forced && collapsed) && (
+        <div className={cn('flex h-13 shrink-0 items-center', collapsed ? 'justify-center px-2' : 'justify-between pl-4 pr-3')}>
+          {/* When the width decides the rail's shape, its own toggle would do nothing, so it is not offered. */}
+          {collapsed
+            ? (forced
+                ? <BraidLogo className="h-4 w-auto max-w-9 shrink-0 text-sidebar-accent-foreground" />
+                : (
+                    <SidebarIconButton onClick={() => setCollapsed(false)} title={t('shell.sidebar.expandTooltip')}>
+                      <PanelLeftOpen className="size-4" />
+                    </SidebarIconButton>
+                  ))
+            : (
+                <>
+                  <BraidLogo className="h-5 w-auto shrink-0 text-sidebar-accent-foreground" />
+                  {!forced && (
+                    <SidebarIconButton onClick={() => setCollapsed(true)} title={t('shell.sidebar.collapseTooltip')}>
+                      <PanelLeftClose className="size-4" />
+                    </SidebarIconButton>
+                  )}
+                </>
+              )}
+        </div>
+      )}
+
+      <div className={cn('shrink-0 pb-3', collapsed ? 'px-2' : 'px-2.5')}>
+        <Popover open={switcherOpen} onOpenChange={setSwitcherOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              title={t('shell.sidebar.switchWorkspace')}
+              aria-label={t('shell.sidebar.switchWorkspace')}
+              className={cn(
+                'flex w-full items-center gap-2.5 rounded-md bg-sidebar-accent py-2 text-sm font-semibold text-sidebar-accent-foreground transition-colors hover:bg-sidebar-border',
+                collapsed ? 'justify-center px-0' : 'px-2.5',
+              )}
+            >
+              {activeWorkspaceId
+                ? <WorkspaceSwatch workspaceId={activeWorkspaceId} size="sm" />
+                : <Plus className="size-4" />}
+              {!collapsed && (
+                <>
+                  <span className="min-w-0 flex-1 truncate text-left">{activeWorkspaceId ?? t('shell.sidebar.openWorkspace')}</span>
+                  <ChevronsUpDown className="size-3.5 shrink-0 text-sidebar-foreground" />
+                </>
+              )}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            side={collapsed ? 'right' : 'bottom'}
+            data-slot="sidebar"
+            className="max-h-[70vh] w-64 overflow-y-auto scrollbar-thin border-sidebar-border bg-sidebar px-2 pb-2 pt-1 text-sidebar-foreground"
+            // Opens on the workspace you are in rather than the first control, the create button,
+            // whose tooltip would cover the list and take the first Esc.
+            onOpenAutoFocus={(event) => {
+              const content = event.currentTarget
+              if (!(content instanceof HTMLElement))
+                return
+              const row = content.querySelector<HTMLElement>('[data-slot="list-row"][aria-current="true"]')
+                ?? content.querySelector<HTMLElement>('[data-slot="list-row"]')
+              if (!row)
+                return
+              event.preventDefault()
+              row.focus()
+            }}
+          >
+            {remoteResults.map(result => (
+              <RemoteSection
+                key={result.remote.id}
+                result={result}
+                showStripe={remoteResults.length > 1}
+                collapsed={false}
+                activeWorkspaceId={activeWorkspaceId}
+                activeRemoteId={activeRemoteId}
+                onSelectWorkspace={selectWorkspace}
+                onOpenDetails={openDetails}
+                onOpenAdd={openAddWorkspace}
+                onSignIn={startRemoteSignIn}
+              />
+            ))}
+          </PopoverContent>
+        </Popover>
       </div>
 
       {activeWorkspaceId && (
@@ -139,30 +228,13 @@ export function Sidebar({
         />
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin border-t border-sidebar-border px-2 pb-2 pt-1">
-        {remoteResults.map(result => (
-          <RemoteSection
-            key={result.remote.id}
-            result={result}
-            showStripe={remoteResults.length > 1}
-            collapsed={collapsed}
-            activeWorkspaceId={activeWorkspaceId}
-            activeRemoteId={activeRemoteId}
-            onSelectWorkspace={selectWorkspace}
-            onOpenDetails={onOpenDetails}
-            onOpenAdd={openAddWorkspace}
-            onSignIn={startRemoteSignIn}
-          />
-        ))}
-      </div>
+      <div className="min-h-0 flex-1" />
 
       <AccountSection
         activeSurface={activeSurface}
         collapsed={collapsed}
         onSelectSurface={onSelectSurface}
       />
-
-      <CreateWorkspaceWizard open={wizardOpen} onOpenChange={setWizardOpen} onCreated={onSelect} />
     </aside>
   )
 }
@@ -201,27 +273,31 @@ function RemoteSection({
       {!collapsed && (
         <div className="group/heading flex items-center justify-between px-2 pb-1">
           <div className="flex min-w-0 items-center gap-1.5">
-            <Icon className={cn('size-3 shrink-0', isActiveRemote ? 'text-sidebar-foreground/70' : 'text-sidebar-foreground/40')} />
+            <Icon className={cn('size-3.5 shrink-0', isActiveRemote ? 'text-sidebar-foreground/80' : 'text-sidebar-foreground/70')} />
             <span
               className={cn(
-                'truncate text-2xs font-semibold uppercase tracking-wider',
-                isActiveRemote ? 'text-sidebar-foreground/70' : 'text-sidebar-foreground/45',
+                'truncate text-xs font-medium',
+                isActiveRemote ? 'text-sidebar-foreground/80' : 'text-sidebar-foreground/70',
               )}
               title={remote.url}
             >
-              {remote.name}
+              {remote.isLocal ? t('admin.servers.localName') : remote.name}
             </span>
           </div>
           {state.kind === 'ok' && (
-            <button
-              type="button"
-              onClick={() => onOpenAdd(remote)}
-              title={t('shell.sidebar.openWorkspace')}
-              aria-label={t('shell.sidebar.openWorkspace')}
-              className="flex size-5 items-center justify-center rounded text-sidebar-foreground/40 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-            >
-              <Plus className="size-3.5" />
-            </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => onOpenAdd(remote)}
+                  aria-label={t('shell.sidebar.createWorkspace')}
+                  className="flex size-6 items-center justify-center rounded text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground pointer-coarse:size-9"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">{t('shell.sidebar.createWorkspace')}</TooltipContent>
+            </Tooltip>
           )}
         </div>
       )}
@@ -281,7 +357,7 @@ function RemoteContent({
     if (collapsed)
       return null
     return (
-      <div className="px-2 py-1 text-2xs text-sidebar-foreground/40">{t('common.loading')}</div>
+      <div className="px-2 py-1 text-xs text-sidebar-foreground/40">{t('common.loading')}</div>
     )
   }
 
@@ -322,7 +398,7 @@ function RemoteContent({
     if (collapsed)
       return null
     return (
-      <div className="px-2 py-1 text-2xs text-destructive" title={state.message}>
+      <div className="px-2 py-1 text-xs text-destructive" title={state.message}>
         {t('shell.sidebar.unreachable')}
       </div>
     )
@@ -338,20 +414,19 @@ function RemoteContent({
               <button
                 type="button"
                 onClick={() => onOpenAdd(remote)}
-                title={t('shell.sidebar.openWorkspaceOn', { name: remote.name })}
-                aria-label={t('shell.sidebar.openWorkspaceOn', { name: remote.name })}
+                aria-label={t('shell.sidebar.createWorkspaceOn', { name: remote.name })}
                 className="flex size-7 items-center justify-center rounded text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
               >
                 <Plus className="size-3.5" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right">{t('shell.sidebar.openWorkspaceOn', { name: remote.name })}</TooltipContent>
+            <TooltipContent side="right">{t('shell.sidebar.createWorkspaceOn', { name: remote.name })}</TooltipContent>
           </Tooltip>
         </div>
       )
     }
     return (
-      <div className="px-2 py-1 text-2xs text-sidebar-foreground/40">{t('shell.sidebar.noWorkspaceYet')}</div>
+      <div className="px-2 py-1 text-xs text-sidebar-foreground/40">{t('shell.sidebar.noWorkspaceYet')}</div>
     )
   }
 
@@ -377,14 +452,13 @@ function RemoteContent({
               <button
                 type="button"
                 onClick={() => onOpenAdd(remote)}
-                title={t('shell.sidebar.openWorkspaceOn', { name: remote.name })}
-                aria-label={t('shell.sidebar.openWorkspaceOn', { name: remote.name })}
+                aria-label={t('shell.sidebar.createWorkspaceOn', { name: remote.name })}
                 className="flex size-7 items-center justify-center rounded text-sidebar-foreground/40 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
               >
                 <Plus className="size-3.5" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right">{t('shell.sidebar.openWorkspaceOn', { name: remote.name })}</TooltipContent>
+            <TooltipContent side="right">{t('shell.sidebar.createWorkspaceOn', { name: remote.name })}</TooltipContent>
           </Tooltip>
         </li>
       )}
@@ -511,8 +585,8 @@ function HereSection({
   return (
     <div className={cn('shrink-0 px-2 pb-2', collapsed ? 'pt-1.5' : 'pt-2')}>
       {!collapsed && (
-        <div className="px-2 pb-1">
-          <span className="text-2xs font-semibold uppercase tracking-wider text-sidebar-foreground/50">{t('shell.sidebar.hereTitle')}</span>
+        <div className="px-2.5 pb-1.5">
+          <span className="text-xs font-medium text-sidebar-foreground/80">{t('shell.sidebar.hereTitle')}</span>
         </div>
       )}
       <ul className="space-y-px">
@@ -540,7 +614,8 @@ function HereSection({
             collapsed={collapsed}
             icon={Boxes}
             label={t('shell.surfaces.build')}
-            active={activeSurface === 'build'}
+            // Bootstrap runs belong to Build, so the rail keeps Build lit while one is open.
+            active={activeSurface === 'build' || activeSurface === 'bootstrap'}
             shortcut="G B"
             onClick={() => onSelectSurface('build')}
           />
@@ -573,7 +648,8 @@ function HereSection({
             collapsed={collapsed}
             icon={GitGraph}
             label={t('shell.surfaces.history')}
-            active={activeSurface === 'history'}
+            // Reactor activity is part of the record History keeps.
+            active={activeSurface === 'history' || activeSurface === 'activity'}
             shortcut="G H"
             onClick={() => onSelectSurface('history')}
           />
@@ -594,7 +670,7 @@ function AccountSection({
 }) {
   const { t } = useTranslation()
   return (
-    <div className={cn('shrink-0 border-t border-sidebar-border px-2 pb-2', collapsed ? 'pt-1.5' : 'pt-2')}>
+    <div className={cn('shrink-0 border-t border-sidebar-border px-2 pb-3', collapsed ? 'pt-2' : 'pt-3')}>
       <ul className="space-y-px">
         <HereRow
           collapsed={collapsed}
@@ -669,55 +745,52 @@ function HereRow({ collapsed, icon: Icon, label, active, count = 0, running = fa
   onClick: () => void
 }) {
   const { t } = useTranslation()
-  const collapsedTitle = [label, running ? t('shell.sidebar.running') : null, count > 0 ? `(${count})` : null, shortcut].filter(Boolean).join(' ')
+  // Shortcuts live in the tooltip and the command palette, the way Linear and GitHub carry them,
+  // so the rail never prints keys a reader who never uses them has to read past.
+  const withShortcut = shortcut ? `${label} (${shortcut})` : label
+  const collapsedTitle = [withShortcut, running ? t('shell.sidebar.running') : null, count > 0 ? `(${count})` : null].filter(Boolean).join(' ')
   return (
     <ListRow
       variant="sidebar"
       active={active}
       onClick={onClick}
-      {...(collapsed ? { title: collapsedTitle, className: 'justify-center px-0 py-1' } : {})}
+      title={withShortcut}
+      {...(collapsed ? { tooltip: collapsedTitle } : {})}
+      {...(collapsed ? { className: 'justify-center px-0 py-1' } : {})}
     >
       {collapsed
         ? (
             <div className="relative">
               <div className={cn(
                 'flex size-7 items-center justify-center rounded-md transition-colors',
-                active ? 'text-sidebar-foreground' : 'text-sidebar-foreground/70',
+                active ? 'text-sidebar-primary-foreground' : 'text-sidebar-foreground',
               )}
               >
-                <Icon className="size-3.5" />
+                <Icon className="size-4" />
               </div>
               {running
-                ? <Loader2 className="absolute -right-1 -top-1 size-2.5 animate-spin text-primary" />
+                ? <Loader2 className="absolute -right-1.5 -top-1.5 size-3.5 animate-spin text-info" />
                 : count > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-sidebar" />
+                  <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-sidebar-accent-foreground ring-2 ring-sidebar" />
                 )}
             </div>
           )
         : (
             <>
-              <div className="flex size-5 shrink-0 items-center justify-center text-sidebar-foreground/70">
+              <div className="flex size-5 shrink-0 items-center justify-center">
                 <Icon className="size-4" />
               </div>
               <span className="flex-1 truncate text-left font-medium">{label}</span>
               {running && (
-                <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-label={t('shell.sidebar.running')} />
+                <Loader2 className={cn('size-3.5 shrink-0 animate-spin', active ? 'text-sidebar-primary-foreground' : 'text-info')} aria-label={t('shell.sidebar.running')} />
               )}
               {count > 0 && (
                 <span
-                  className="rounded bg-sidebar-accent px-1.5 py-0.5 text-2xs font-medium text-sidebar-foreground/80"
+                  className="rounded-full border-[1.5px] border-current px-1.5 text-2xs font-semibold leading-4"
                   title={t('shell.sidebar.pendingCount', { count })}
                 >
                   {count}
                 </span>
-              )}
-              {shortcut && (
-                <kbd
-                  className="hidden rounded bg-sidebar-accent/40 px-1.5 py-0.5 text-2xs font-mono text-sidebar-foreground/50 group-hover:inline-flex"
-                  aria-hidden
-                >
-                  {shortcut}
-                </kbd>
               )}
             </>
           )}

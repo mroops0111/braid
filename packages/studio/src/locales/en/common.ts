@@ -1,4 +1,6 @@
 export const common = {
+  // The tabs a record with a run behind it offers: Basis in Inbox and Build, Transcript there and in Ask.
+  recordView: { basis: 'Basis', transcript: 'Transcript' },
   // Actions. Verbs that appear on buttons across the whole app.
   add: 'Add',
   save: 'Save',
@@ -28,8 +30,8 @@ export const common = {
   open: 'Open',
   dismiss: 'Dismiss',
   search: 'Search',
-  signIn: 'Sign In',
-  signOut: 'Sign Out',
+  signIn: 'Sign in',
+  signOut: 'Sign out',
   // Busy labels shown while an action is in flight.
   adding: 'Adding…',
   saving: 'Saving…',
@@ -43,13 +45,17 @@ export const common = {
   running: 'Running…',
   // Generic labels.
   name: 'Name',
+  descriptionField: {
+    label: 'Description (optional)',
+    placeholder: 'What is this about? Markdown supported.',
+    helper: 'Stored in PRODUCT.md and visible to skills at run time.',
+  },
   description: 'Description',
   role: 'Role',
   status: 'Status',
   type: 'Type',
   actions: 'Actions',
   none: 'None',
-  all: 'All',
   unknown: 'Unknown',
 }
 

@@ -1,13 +1,22 @@
-import type { CoverageBoard, CoverageCard, CoverageStage, CoverageState, Locale, ProposalId } from '@braidhq/schema'
+import type { CoverageBoard, CoverageCard, CoverageStage, GraphNode, Locale, NodeId, ProposalId } from '@braidhq/schema'
+import type { ReactNode } from 'react'
+import type { PipelineState } from './build/board'
 import { localize } from '@braidhq/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, ChevronRight, ClipboardCheck, ExternalLink, FileText, MessageCircleQuestion, Network, Play } from 'lucide-react'
+import { ArrowRight, ChevronRight, ClipboardCheck, ExternalLink, FileText, Layers, MessageCircleQuestion, Network, Play } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActionInputForm } from '@/components/ActionInputForm'
+import { HintText } from '@/components/blocks/HintText'
 import { RunBlocks } from '@/components/blocks/RunBlocks'
 import { DetailFact, DetailPanel, SectionTitle } from '@/components/DetailPanel'
 import { EmptyState } from '@/components/EmptyState'
+import { unacknowledgedDrifts } from '@/components/graph/drift'
+import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
+import { type Regions, useRegions } from '@/components/graph/map/useRegions'
+import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
+import { DOCKED_ASIDE_CLASS } from '@/components/graph/styleTokens'
+import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
 import { ListRow } from '@/components/ListRow'
 import { RunTranscript } from '@/components/RunTranscript'
 import { StatusBadge, statusDot, statusTone } from '@/components/StatusBadge'
@@ -19,6 +28,8 @@ import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { summariseActivity } from '@/lib/blocks/runActivity'
 import { useLocaleFormat } from '@/lib/i18n/datetime'
+import { isOverlayOpen } from '@/lib/keyboard'
+import { firstSentence } from '@/lib/prose'
 import { useBatchStatus, useCoverage, useSkills } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useGraphNavigation } from '@/lib/useGraphNavigation'
@@ -26,27 +37,27 @@ import { useRun } from '@/lib/useRun'
 import { useTabNavigation } from '@/lib/useTabNavigation'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
-
-/**
- * Groups are met in the order of how directly each can be acted on,
- * never in the precedence order, which answers a different question.
- * That one settles which state a document shows when several are true.
- *
- * Conflicts sit low despite mattering, because nothing here resolves one yet.
- * Placed above the groups a button does fix, they would bury those behind dozens of rows that only ask to be read.
- */
-const GROUPS: readonly CoverageState[] = [
-  'running',
-  'awaitingDecision',
-  'failed',
-  'sourceChanged',
-  'uncovered',
-  'conflicted',
-  'covered',
-]
+import { homeRegion, PIPELINE_GROUPS, pipelineState, regionsOf, runAllScope } from './build/board'
 
 /** Where running the per-unit step is the answer, so the group offers it. */
-const ACTIONABLE: ReadonlySet<CoverageState> = new Set<CoverageState>(['uncovered', 'sourceChanged', 'failed'])
+const ACTIONABLE: ReadonlySet<PipelineState> = new Set<PipelineState>(['uncovered', 'sourceChanged', 'failed'])
+
+/** What the board reads of the workspace's regions, the way the map reads them, so a region named here is the one the map opens. */
+type RegionLookup = Pick<Regions, 'index' | 'byId'>
+
+/** Before the graph and ontology arrive, no regions, so the board still lists by state. */
+const NO_REGIONS: RegionLookup = { index: indexRegions([], [], readHierarchy([])), byId: new Map<NodeId, GraphNode>() }
+
+type Grouping = 'state' | 'region'
+
+/** One heading on the board and the documents under it. */
+interface BoardGroup {
+  readonly key: string
+  readonly state?: PipelineState
+  /** Set when grouped by region. Null is the group of documents whose nodes land in no region. */
+  readonly region?: NodeId | null
+  readonly cards: readonly CoverageCard[]
+}
 
 /**
  * Every source document, and what the model has made of it.
@@ -60,20 +71,27 @@ const ACTIONABLE: ReadonlySet<CoverageState> = new Set<CoverageState>(['uncovere
  * Lanes of equal width would spend most of the board on empty groups,
  * and force a second scroll axis to reach the ones that are not.
  *
- * The groups are mechanical and hold for any ontology.
+ * The groups are the pipeline's states, which hold for any ontology.
+ * Drift is not one of them: it rides on the rows and the ribbon, and the map is where it is read as a whole.
+ * Grouping by region instead puts each document under the part of the domain it feeds most,
+ * read from the ontology's declared container type the same way the map draws its regions.
  * The steps across the top are the ontology's own, read from what it declared,
  * so swapping one changes the pipeline here and nothing else.
  */
 export function BuildPage({ workspaceId }: { workspaceId: string }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const coverage = useCoverage(workspaceId)
   const { data: skillsData } = useSkills(workspaceId)
   const policy = useWorkspacePolicy(workspaceId)
   const navigation = useTabNavigation()
+  const graph = useGraphNavigation()
+  const palette = usePalette(workspaceId)
+  const regions = useRegions(workspaceId) ?? NO_REGIONS
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [grouping, setGrouping] = useState<Grouping>('state')
 
   const board = coverage.data
-  const cards = board?.cards ?? []
+  const cards = useMemo(() => board?.cards ?? [], [board])
   const selected = cards.find(card => keyOf(card) === selectedKey) ?? null
   const unitStage = board?.stages.find(stage => !stage.global)
   // Permission belongs to the skill, and the manifest records who may run it,
@@ -92,12 +110,37 @@ export function BuildPage({ workspaceId }: { workspaceId: string }) {
     || activePlan?.status === 'deriving'
   const [covering, setCovering] = useState<readonly CoverageCard[] | null>(null)
 
-  const groups = useMemo(
-    () => GROUPS
-      .map(state => ({ state, cards: cards.filter(card => card.state === state) }))
-      .filter(group => group.cards.length > 0),
-    [cards],
+  // Only offered when the ontology declares regions, since without them every document would sit in one group.
+  const canGroupByRegion = regions.index.regions.length > 0
+  const byRegion = grouping === 'region' && canGroupByRegion
+
+  const groups = useMemo<BoardGroup[]>(() => {
+    if (!byRegion) {
+      return PIPELINE_GROUPS
+        .map(state => ({ key: state, state, cards: cards.filter(card => pipelineState(card) === state) }))
+        .filter(group => group.cards.length > 0)
+    }
+    const buckets = new Map<NodeId | null, CoverageCard[]>()
+    for (const card of cards) {
+      const home = homeRegion(card.nodeIds, regions.index, regions.byId)
+      const bucket = buckets.get(home)
+      if (bucket)
+        bucket.push(card)
+      else
+        buckets.set(home, [card])
+    }
+    // The largest regions first, and the documents that feed none last, since they are the ones the map cannot show.
+    return [...buckets.entries()]
+      .sort(([a, left], [b, right]) => (a === null) !== (b === null) ? (a === null ? 1 : -1) : right.length - left.length)
+      .map(([region, members]) => ({ key: region ?? '', region, cards: members }))
+  }, [byRegion, cards, regions])
+
+  // Drift is read on the map, where it sits on the nodes that carry it.
+  const driftNodeIds = useMemo(
+    () => [...regions.byId.values()].filter(node => unacknowledgedDrifts(node).length > 0).map(node => node.id),
+    [regions],
   )
+  const driftDocuments = cards.filter(card => card.driftIssueIds.length > 0).length
 
   if (coverage.isLoading)
     return <div className="p-5 text-xs text-muted-foreground">{t('build.loading')}</div>
@@ -113,55 +156,116 @@ export function BuildPage({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    // The height context the groups scroll inside.
-    // Without it the list lays out at its content height, and the surface clips it with no way down.
-    <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <StageStrip
-          board={board!}
-          workspaceId={workspaceId}
-          canRun={skillId => mayRun(skillId) && !busy}
-          busy={busy}
-          onOpenInbox={() => navigation?.openInbox()}
-        />
-        <CoverageRibbon cards={cards} busy={busy} selectedKey={selectedKey} onSelect={setSelectedKey} />
-        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-          {groups.map(group => (
-            <Group
-              key={group.state}
-              workspaceId={workspaceId}
-              state={group.state}
-              cards={group.cards}
-              stage={unitStage}
-              selectedKey={selectedKey}
-              onSelect={setSelectedKey}
-              onRunAll={unitStage && mayRunUnits && !busy && ACTIONABLE.has(group.state)
-                ? () => setCovering(group.cards)
-                : undefined}
-            />
-          ))}
+    <PaletteProvider value={palette}>
+      {/* The height context the groups scroll inside.
+          Without it the list lays out at its content height, and the surface clips it with no way down.
+          Relative, because below lg the detail pane lays over the board rather than squeezing it. */}
+      <div className="relative flex h-full min-h-0">
+        {/* Below md the steps stack and would leave the groups a sliver to scroll in,
+            so the whole column scrolls there, and the steps go up and away with the rest. */}
+        <div className="flex min-w-0 flex-1 flex-col scrollbar-thin max-md:overflow-y-auto">
+          <StageStrip
+            board={board!}
+            workspaceId={workspaceId}
+            canRun={skillId => mayRun(skillId) && !busy}
+            busy={busy}
+            onOpenInbox={() => navigation?.openInbox()}
+          />
+          <CoverageRibbon
+            cards={cards}
+            busy={busy}
+            selectedKey={selectedKey}
+            onSelect={setSelectedKey}
+            driftDocuments={driftDocuments}
+            tools={(
+              <>
+                {canGroupByRegion && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-pressed={byRegion}
+                    className={cn('max-md:h-9', byRegion && 'border-rule bg-accent text-accent-foreground')}
+                    onClick={() => setGrouping(byRegion ? 'state' : 'region')}
+                  >
+                    <Layers />
+                    {t('build.groupByRegion')}
+                  </Button>
+                )}
+                {graph && driftNodeIds.length > 0 && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="max-md:h-9"
+                    onClick={() => graph.openDrift()}
+                  >
+                    {t('build.seeDriftOnMap')}
+                    <ArrowRight />
+                  </Button>
+                )}
+              </>
+            )}
+          />
+          <div className="md:min-h-0 md:flex-1 scrollbar-thin md:overflow-y-auto">
+            {groups.map(group => (
+              <Group
+                key={`${grouping}:${group.key}`}
+                workspaceId={workspaceId}
+                heading={group.state
+                  ? <StatusBadge status={group.state} label={t(`build.state.${group.state}`)} className="max-w-full truncate" />
+                  : <RegionHeading region={group.region ?? null} regions={regions} />}
+                defaultOpen={group.state !== 'covered'}
+                cards={group.cards}
+                showState={byRegion}
+                selectedKey={selectedKey}
+                onSelect={setSelectedKey}
+                {...(group.state && unitStage && mayRunUnits && !busy && ACTIONABLE.has(group.state) && runAllScope(group.cards).length > 0
+                  ? {
+                      runAll: {
+                        label: t(group.state === 'uncovered' ? 'build.runGroup' : 'build.rerunGroup', { skill: stageLabel(unitStage, i18n.language) }),
+                        onRun: () => setCovering(runAllScope(group.cards)),
+                      },
+                    }
+                  : {})}
+              />
+            ))}
+          </div>
         </div>
+        {covering && (
+          <CoverDialog
+            workspaceId={workspaceId}
+            cards={covering}
+            stepLabel={stageLabel(unitStage, i18n.language)}
+            onClose={() => setCovering(null)}
+          />
+        )}
+        {selected && (
+          <CardDetail
+            key={keyOf(selected)}
+            workspaceId={workspaceId}
+            card={selected}
+            stage={unitStage}
+            stages={board?.stages ?? []}
+            regions={regions}
+            canRun={mayRunUnits && !busy}
+            onClose={() => setSelectedKey(null)}
+          />
+        )}
       </div>
-      {covering && (
-        <CoverDialog
-          workspaceId={workspaceId}
-          cards={covering}
-          skillId={unitStage!.skillId}
-          onClose={() => setCovering(null)}
-        />
-      )}
-      {selected && (
-        <CardDetail
-          key={keyOf(selected)}
-          workspaceId={workspaceId}
-          card={selected}
-          stage={unitStage}
-          stages={board?.stages ?? []}
-          canRun={mayRunUnits && !busy}
-          onClose={() => setSelectedKey(null)}
-        />
-      )}
-    </div>
+    </PaletteProvider>
+  )
+}
+
+/**
+ * A region group's heading, named as the map names the region.
+ * No type mark, since every region is the ontology's one container type and the mark would repeat on each heading.
+ */
+function RegionHeading({ region, regions }: { region: NodeId | null, regions: RegionLookup }) {
+  const { t } = useTranslation()
+  const node = region ? regions.byId.get(region) : undefined
+  return (
+    <span className="flex min-w-0 items-center">
+      <span className="truncate text-xs font-medium text-foreground">{node?.name ?? t('build.noRegion')}</span>
+    </span>
   )
 }
 
@@ -175,10 +279,11 @@ export function BuildPage({ workspaceId }: { workspaceId: string }) {
  * Applying without review is what makes a bootstrap fast, and it is also what puts unreviewed work in the graph,
  * so it is asked here rather than assumed either way.
  */
-function CoverDialog({ workspaceId, cards, skillId, onClose }: {
+function CoverDialog({ workspaceId, cards, stepLabel, onClose }: {
   workspaceId: string
   cards: readonly CoverageCard[]
-  skillId: string
+  /** The step as the ontology names it, since a skill id in a sentence is plumbing. */
+  stepLabel: string
   onClose: () => void
 }) {
   const { t } = useTranslation()
@@ -198,7 +303,7 @@ function CoverDialog({ workspaceId, cards, skillId, onClose }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('build.cover.title', { count: cards.length })}</DialogTitle>
-          <DialogDescription>{t('build.cover.description', { skill: skillId })}</DialogDescription>
+          <DialogDescription>{t('build.cover.description', { skill: stepLabel })}</DialogDescription>
         </DialogHeader>
         <label className="flex items-start gap-2 rounded-md border border-border p-3 text-xs">
           <input
@@ -209,7 +314,7 @@ function CoverDialog({ workspaceId, cards, skillId, onClose }: {
           />
           <span className="flex flex-col gap-0.5">
             <span className="font-medium text-foreground">{t('build.cover.autoApply')}</span>
-            <span className="text-2xs text-muted-foreground">{t('build.cover.autoApplyHint')}</span>
+            <span className="text-xs text-muted-foreground">{t('build.cover.autoApplyHint')}</span>
           </span>
         </label>
         {start.error !== null && (
@@ -264,22 +369,47 @@ function StageStrip({ board, workspaceId, canRun, busy, onOpenInbox }: {
   busy: boolean
   onOpenInbox: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const [open, setOpen] = useState(false)
   const inModel = board.cards.filter(card => card.nodeIds.length > 0).length
+  const waiting = board.stages.reduce((sum, stage) => sum + stage.proposalIds.length + stage.clarificationIds.length, 0)
+  const summary = board.stages
+    .map(stage => stage.global ? stageLabel(stage, i18n.language) : `${stageLabel(stage, i18n.language)} ${inModel} / ${board.cards.length}`)
+    .join(' · ')
 
   return (
-    <header className="flex shrink-0 items-stretch bg-sidebar">
-      {board.stages.map(stage => (
-        <StageCell
-          key={stage.skillId}
-          stage={stage}
-          workspaceId={workspaceId}
-          canRun={canRun(stage.skillId)}
-          busy={busy}
-          onOpenInbox={onOpenInbox}
-          standing={stage.global ? undefined : t('build.coveredOf', { done: inModel, total: board.cards.length })}
-        />
-      ))}
+    <header className="shrink-0 bg-secondary">
+      {/* Below md the stacked steps would take a phone's whole first screen before a single document shows,
+          so they fold into one line naming each step, and a tap opens them. */}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 w-full items-center gap-2 border-b border-border px-4 py-2 text-left md:hidden"
+      >
+        <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+        <span className="min-w-0 flex-1 truncate text-xs text-foreground">{summary}</span>
+        {waiting > 0 && (
+          <span className={cn('shrink-0 rounded-md border px-1.5 py-0.5 text-2xs font-medium', statusTone('awaitingDecision'))}>
+            {t('build.stageWaiting', { count: waiting })}
+          </span>
+        )}
+      </button>
+      {/* Side by side from md, where each step keeps a readable width.
+          Below it the steps stack, since three cells across a phone would crush their labels and hide their buttons. */}
+      <div className={cn('flex flex-col md:flex-row md:items-stretch', !open && 'max-md:hidden')}>
+        {board.stages.map(stage => (
+          <StageCell
+            key={stage.skillId}
+            stage={stage}
+            workspaceId={workspaceId}
+            canRun={canRun(stage.skillId)}
+            busy={busy}
+            onOpenInbox={onOpenInbox}
+            standing={stage.global ? undefined : t('build.coveredOf', { done: inModel, total: board.cards.length })}
+          />
+        ))}
+      </div>
     </header>
   )
 }
@@ -319,20 +449,26 @@ function StageCell({ stage, workspaceId, canRun, busy, onOpenInbox, standing }: 
         : t('build.stage.neverRun'))
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1 border-r border-border px-4 py-2.5 last:border-r-0">
+    <div className="flex min-w-0 flex-1 flex-col gap-1 border-b border-border px-4 py-2.5 last:border-b-0 md:border-b-0 md:border-r md:last:border-r-0">
       <div className="flex items-baseline gap-2">
-        <Badge variant="outline" className={cn('text-2xs uppercase tracking-wider', stage.global ? 'border-primary/40 text-primary' : 'text-muted-foreground')}>
-          {t(stage.global ? 'build.stage.graphWide' : 'build.stage.perDocument')}
-        </Badge>
+        <HintText hint={t(stage.global ? 'build.stage.graphWideHint' : 'build.stage.perDocumentHint')} className="shrink-0">
+          {/* The badge is its own box, which a hint's dotted underline does not reach into, so it carries the mark itself. */}
+          <Badge variant="outline" className={cn('text-2xs underline decoration-dotted underline-offset-2', stage.global ? 'border-primary/40 text-primary' : 'text-muted-foreground')}>
+            {t(stage.global ? 'build.stage.graphWide' : 'build.stage.perDocument')}
+          </Badge>
+        </HintText>
         <span className="truncate text-xs font-medium text-foreground">{stageLabel(stage, i18n.language)}</span>
       </div>
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{reason}</span>
+      {/* The status is kept whole, since a cut one such as "ran 3 months ago" loses the part that says what happened.
+          When the step's buttons do not fit beside it, they wrap under it instead. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="max-w-full shrink-0 grow text-xs text-muted-foreground [overflow-wrap:anywhere]">{reason}</span>
         {waiting > 0 && (
+          // Drawn at a badge's own height, with a touch pointer's 36px target added around it invisibly.
           <button
             type="button"
             onClick={onOpenInbox}
-            className={cn('shrink-0 rounded-md border px-1.5 py-0.5 text-2xs font-medium', statusTone('awaitingDecision'))}
+            className={cn('relative shrink-0 rounded-md border px-1.5 py-0.5 text-2xs font-medium pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-9 pointer-coarse:before:-translate-y-1/2', statusTone('awaitingDecision'))}
           >
             {t('build.stageWaiting', { count: waiting })}
           </button>
@@ -343,7 +479,7 @@ function StageCell({ stage, workspaceId, canRun, busy, onOpenInbox, standing }: 
               size="xs"
               variant="outline"
               disabled={idle || busy}
-              className="shrink-0 [&_svg]:size-2.5"
+              className="shrink-0 max-md:h-9"
               onClick={() => (inputs.length > 0
                 ? setAsking(true)
                 : void runStore.startUnit({ workspaceId, skillId: stage.skillId, unitPath: '' }))}
@@ -386,84 +522,112 @@ function StageCell({ stage, workspaceId, canRun, busy, onOpenInbox, standing }: 
  *
  * The corpus is the thing being digested, and a count says how far along that is without ever showing its shape.
  * This shows the shape in one line, the only place a running batch is watched moving rather than reported on.
+ *
+ * A segment's colour is its pipeline state and nothing else.
+ * Drift is a thin signal tick above the segment, laid over rather than mixed in,
+ * because a document carrying drift is still read, still in the model, and still where the pipeline left it.
  */
-function CoverageRibbon({ cards, busy, selectedKey, onSelect }: {
+function CoverageRibbon({ cards, busy, selectedKey, onSelect, driftDocuments, tools }: {
   cards: readonly CoverageCard[]
   busy: boolean
   selectedKey: string | null
   onSelect: (key: string) => void
+  driftDocuments: number
+  /** The board's own controls, set on the ribbon's legend line so the board has one header. */
+  tools: ReactNode
 }) {
   const { t } = useTranslation()
   const ordered = useMemo(
-    () => [...cards].sort((a, b) => GROUPS.indexOf(a.state) - GROUPS.indexOf(b.state)),
+    () => [...cards].sort((a, b) => PIPELINE_GROUPS.indexOf(pipelineState(a)) - PIPELINE_GROUPS.indexOf(pipelineState(b))),
     [cards],
   )
 
   return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-border bg-sidebar px-4 py-2.5">
-      <div className="flex min-w-0 flex-1 gap-px">
-        {ordered.map(card => (
-          <button
-            key={keyOf(card)}
-            type="button"
-            title={card.name}
-            aria-label={card.name}
-            onClick={() => onSelect(keyOf(card))}
-            className={cn(
-              'h-3.5 min-w-0 flex-1 rounded-xs transition-opacity duration-150 hover:opacity-70',
-              statusDot(card.state),
-              card.state === 'running' && 'animate-pulse',
-              keyOf(card) === selectedKey && 'ring-1 ring-foreground',
-            )}
-          />
-        ))}
+    <div className="flex shrink-0 flex-col gap-2 border-b border-border bg-secondary px-4 py-2.5">
+      <div className="flex min-w-0 gap-px">
+        {ordered.map((card) => {
+          const state = pipelineState(card)
+          const drift = card.driftIssueIds.length
+          const label = [card.name, t(`build.state.${state}`), ...(drift > 0 ? [t('build.drifts', { count: drift })] : [])].join(' · ')
+          return (
+            <button
+              key={keyOf(card)}
+              type="button"
+              title={label}
+              aria-label={label}
+              onClick={() => onSelect(keyOf(card))}
+              className="group flex min-w-0 flex-1 flex-col gap-px"
+            >
+              <span aria-hidden className={cn('h-1 w-full rounded-xs', drift > 0 && 'bg-signal')} />
+              <span
+                aria-hidden
+                className={cn(
+                  'h-3.5 w-full rounded-xs transition-opacity duration-150 group-hover:opacity-70',
+                  statusDot(state),
+                  state === 'running' && 'animate-pulse',
+                  keyOf(card) === selectedKey && 'ring-1 ring-foreground',
+                )}
+              />
+            </button>
+          )
+        })}
       </div>
-      <span className="shrink-0 text-2xs text-muted-foreground">
-        {busy ? t('build.busy') : t('build.documents', { count: cards.length })}
-      </span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <span className="text-2xs text-muted-foreground">
+          {busy ? t('build.busy') : t('build.documents', { count: cards.length })}
+        </span>
+        {driftDocuments > 0 && (
+          <span className="inline-flex items-center gap-1.5 text-2xs text-muted-foreground">
+            <span aria-hidden className="h-1 w-3 shrink-0 rounded-xs bg-signal ring-1 ring-signal-border" />
+            {t('build.driftDocuments', { count: driftDocuments })}
+          </span>
+        )}
+        <span className="ml-auto flex flex-wrap items-center gap-2">{tools}</span>
+      </div>
     </div>
   )
 }
 
 /**
- * One state, and the documents in it.
+ * One group, and the documents in it.
  *
- * The heading carries the state's colour so the rows do not have to, and it is where a bulk action belongs,
+ * Grouped by state, the heading wears the state's badge, the same one the detail pane and every other surface give that status,
+ * so the board reads as a map keyed in one legend.
+ * It carries the colour so the rows do not have to, and it is where a bulk action belongs,
  * because covering a group is one batch rather than a row of buttons.
+ * Grouped by region, the heading names the region and each row carries its own state as a dot instead.
  * Settled documents start folded, since a reader opens this to find what is still asking for something.
  */
-function Group({ workspaceId, state, cards, stage, selectedKey, onSelect, onRunAll }: {
+function Group({ workspaceId, heading, defaultOpen, cards, showState, selectedKey, onSelect, runAll }: {
   workspaceId: string
-  state: CoverageState
+  heading: ReactNode
+  defaultOpen: boolean
   cards: readonly CoverageCard[]
-  stage: CoverageStage | undefined
+  showState: boolean
   selectedKey: string | null
   onSelect: (key: string) => void
-  onRunAll?: (() => void) | undefined
+  runAll?: { label: string, onRun: () => void } | undefined
 }) {
-  const { t, i18n } = useTranslation()
-  const [open, setOpen] = useState(state !== 'covered')
+  const [open, setOpen] = useState(defaultOpen)
 
   return (
     <section>
-      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border/60 bg-card/80 px-4 py-2 backdrop-blur">
+      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card px-4 py-0.5">
         <button
           type="button"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          className="flex min-w-0 items-center gap-2 text-left"
+          className="flex min-h-9 min-w-0 items-center gap-2 rounded-md text-left"
         >
-          <ChevronRight className={cn('size-3 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
-          <span className={cn('size-2 shrink-0 rounded-full', statusDot(state))} />
-          <h2 className="truncate text-2xs font-semibold uppercase tracking-wider text-foreground">
-            {t(`build.state.${state}`)}
-          </h2>
-          <span className="font-mono text-2xs text-muted-foreground">{cards.length}</span>
+          <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+          <h2 className="min-w-0">{heading}</h2>
+          <span className="text-2xs text-muted-foreground">{cards.length}</span>
         </button>
-        {onRunAll && (
-          <Button size="xs" variant="outline" className="ml-auto [&_svg]:size-2.5" onClick={onRunAll}>
+        {runAll && (
+          // A batch run is the costliest action on the page, so it is offered plainly rather than as the loudest button.
+          <Button size="xs" variant="outline" className="ml-auto max-md:h-9" onClick={runAll.onRun}>
             <Play />
-            {t(state === 'uncovered' ? 'build.runGroup' : 'build.rerunGroup', { skill: stageLabel(stage, i18n.language) })}
+            {runAll.label}
           </Button>
         )}
       </header>
@@ -474,6 +638,7 @@ function Group({ workspaceId, state, cards, stage, selectedKey, onSelect, onRunA
               key={keyOf(card)}
               workspaceId={workspaceId}
               card={card}
+              showState={showState}
               active={keyOf(card) === selectedKey}
               onClick={() => onSelect(keyOf(card))}
             />
@@ -506,16 +671,40 @@ function LiveLine({ workspaceId, runId }: { workspaceId: string, runId: string }
 
   return (
     <span className="flex items-baseline gap-2">
-      <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
         {activity.narration ?? t('build.starting')}
       </span>
       {(reads > 0 || activity.blocks > 0) && (
-        <span className="shrink-0 font-mono text-2xs text-muted-foreground/70">
+        <span className="shrink-0 text-2xs text-muted-foreground">
           {t('build.liveCounts', { reads, blocks: activity.blocks })}
         </span>
       )}
     </span>
   )
+}
+
+const BARE_EXIT = /^Run exited with code \d+\.?$/
+
+/**
+ * Why the last run on this row failed, in its first sentence.
+ *
+ * The run already carries its error, so the row says it rather than sending a reader into the transcript to tell one failure from another.
+ * Until the run has loaded, or when it ended with no message, the exit code is the reason on hand.
+ */
+function FailLine({ workspaceId, runId, exitCode }: { workspaceId: string, runId: string, exitCode: number | undefined }) {
+  const { t } = useTranslation()
+  const run = useRun(workspaceId, runId)
+
+  useEffect(() => {
+    runStore.loadRun(workspaceId, runId, 'build')
+  }, [workspaceId, runId])
+
+  // The runner's own message for a bare exit says no more than the code on the card, and says it in English only.
+  const said = run?.error && !BARE_EXIT.test(run.error) ? firstSentence(run.error) : ''
+  const reason = said || (exitCode !== undefined ? t('build.exitCode', { code: exitCode }) : '')
+  if (!reason)
+    return null
+  return <span className="line-clamp-2 text-xs text-danger-ink [overflow-wrap:anywhere]">{reason}</span>
 }
 
 /**
@@ -528,46 +717,65 @@ function LiveLine({ workspaceId, runId }: { workspaceId: string, runId: string }
  * One line, until a run is reading it.
  * The counts sit right so the eye can run down them, and the two that nearly every document has are given fixed widths,
  * so that column holds still while the rest varies.
+ * Below md there is no room for a column beside the name, so the counts drop under it and lose their fixed widths,
+ * which would only leave gaps there.
+ *
+ * Each count wears its own family, so the eye finds what is waiting without reading every row.
+ * Drift is the map's drift mark, a signal dot, since yellow text would not be legible.
  */
-function Row({ workspaceId, card, active, onClick }: {
+function Row({ workspaceId, card, showState, active, onClick }: {
   workspaceId: string
   card: CoverageCard
+  /** Set when the group heading names a region, so the row has to say its own state. */
+  showState: boolean
   active: boolean
   onClick: () => void
 }) {
   const { t } = useTranslation()
   const { formatRelativeTimeShort } = useLocaleFormat()
+  const state = pipelineState(card)
 
   return (
     <ListRow active={active} onClick={onClick} className="flex-col gap-1">
-      <span className="flex w-full items-center gap-3">
-        <span className="min-w-0 flex-1 truncate text-xs leading-snug text-foreground">{card.name}</span>
-        <span className="flex shrink-0 items-center gap-3 whitespace-nowrap font-mono text-2xs text-muted-foreground">
-          <span className="w-24 truncate text-right text-muted-foreground/70">{card.sourceId}</span>
-          {card.driftIssueIds.length > 0 && <span>{t('build.drifts', { count: card.driftIssueIds.length })}</span>}
-          {card.proposalIds.length > 0 && <span>{t('build.proposals', { count: card.proposalIds.length })}</span>}
-          {card.clarificationIds.length > 0 && <span>{t('build.questions', { count: card.clarificationIds.length })}</span>}
-          <span className="w-16 text-right">
+      <span className="flex w-full flex-col gap-1 md:flex-row md:items-center md:gap-3">
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          {showState && (
+            <span role="img" aria-label={t(`build.state.${state}`)} className={cn('size-2 shrink-0 translate-y-px rounded-full', statusDot(state))} />
+          )}
+          <span className="min-w-0 flex-1 break-words text-xs leading-snug text-foreground max-md:line-clamp-2 md:truncate">{card.name}</span>
+        </span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap text-2xs text-muted-foreground md:shrink-0 md:flex-nowrap">
+          <span className="truncate font-mono md:w-24 md:text-right">{card.sourceId}</span>
+          {/* One fixed slot for what is waiting, drawn even when empty from md up,
+              so a row with drift or questions does not push its source column out of line with the rest. */}
+          <span className="flex items-center gap-x-3 max-md:flex-wrap max-md:empty:hidden md:w-48 md:justify-end">
+            {card.driftIssueIds.length > 0 && (
+              <span className="inline-flex items-center gap-1 text-foreground">
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-signal ring-1 ring-signal-border" />
+                {t('build.drifts', { count: card.driftIssueIds.length })}
+              </span>
+            )}
+            {card.proposalIds.length > 0 && <span className="text-attention-ink">{t('build.proposals', { count: card.proposalIds.length })}</span>}
+            {card.clarificationIds.length > 0 && <span className="text-attention-ink">{t('build.questions', { count: card.clarificationIds.length })}</span>}
+          </span>
+          <span className="max-md:empty:hidden md:w-16 md:text-right">
             {card.nodeIds.length > 0 ? t('build.nodes', { count: card.nodeIds.length }) : ''}
           </span>
-          <span className="w-16 text-right">
+          <span className="max-md:empty:hidden md:w-16 md:text-right">
             {card.lastRun ? formatRelativeTimeShort(card.lastRun.startedAt) : ''}
           </span>
         </span>
       </span>
-      {card.state === 'running' && card.lastRun && (
+      {state === 'running' && card.lastRun && (
         <LiveLine workspaceId={workspaceId} runId={card.lastRun.runId} />
+      )}
+      {state === 'failed' && card.lastRun && (
+        <FailLine workspaceId={workspaceId} runId={card.lastRun.runId} exitCode={card.lastRun.exitCode} />
       )}
     </ListRow>
   )
 }
 
-/**
- * One document's standing, and the reasoning that produced it.
- *
- * Deciding happens in the Inbox, so what waits here is named and linked rather than reviewed twice.
- * What this pane adds is the run's own blocks, the only place the working behind a card can be read.
- */
 /**
  * One document's standing, and the record of how it got there.
  *
@@ -576,11 +784,12 @@ function Row({ workspaceId, card, active, onClick }: {
  * What this pane adds is the document's own slice of the graph,
  * and the run that last read it, the two things with no other home.
  */
-function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
+function CardDetail({ workspaceId, card, stage, stages, regions, canRun, onClose }: {
   workspaceId: string
   card: CoverageCard
   stage: CoverageStage | undefined
   stages: readonly CoverageStage[]
+  regions: RegionLookup
   canRun: boolean
   onClose: () => void
 }) {
@@ -589,31 +798,51 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
   const { formatRelativeTime } = useLocaleFormat()
   const navigation = useTabNavigation()
   const graph = useGraphNavigation()
-  const [view, setView] = useState<'facts' | 'reasoning' | typeof TRANSCRIPT_VIEW>('facts')
+  const [view, setView] = useState<'overview' | 'basis' | typeof TRANSCRIPT_VIEW>('overview')
   const run = useRun(workspaceId, card.lastRun?.runId ?? null)
   const events = run?.events ?? []
   // Worth a line only where the ontology has more than one per-document step.
   // With one, it says the same thing on every card, which is nothing.
   const showStage = stages.filter(item => !item.global).length > 1
   const waiting = card.proposalIds.length + card.clarificationIds.length
+  const state = pipelineState(card)
+  const fed = useMemo(() => regionsOf(card.nodeIds, regions.index, regions.byId), [card.nodeIds, regions])
+
+  // Esc puts the pane away, after any dialog or menu open above it has taken its own Esc.
+  // Those are still mounted when the key reaches the window, so their presence says the key was theirs.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented)
+        return
+      if (isOverlayOpen())
+        return
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
 
   return (
-    <aside className="flex w-96 shrink-0 flex-col border-l border-border bg-card/40">
+    // Beside the board from xl. Below it lays over the board from the right, so opening it never squeezes the rows,
+    // and below md it takes the full width, with its close control as the way back.
+    <aside className={DOCKED_ASIDE_CLASS}>
       <DetailPanel
         title={card.name}
         onClose={onClose}
-        badges={<StatusBadge status={card.state} label={t(`build.state.${card.state}`)} />}
+        badges={<StatusBadge status={state} label={t(`build.state.${state}`)} />}
         subtitle={<SourceLink workspaceId={workspaceId} card={card} />}
         {...(stage && canRun
           ? {
               actions: (
+                // Outlined, since running it again re-reads the whole document and is the costliest thing on the pane.
+                // A document never read keeps the filled button, because reading it is plainly the next step.
                 <Button
                   size="sm"
-                  className="[&_svg]:size-3"
+                  variant={state === 'uncovered' ? 'default' : 'outline'}
                   onClick={() => void runStore.startUnit({ workspaceId, skillId: stage.skillId, unitPath: card.path })}
                 >
                   <Play />
-                  {t(card.state === 'uncovered' ? 'build.runUnit' : 'build.rerunUnit', { skill: stageLabel(stage, language) })}
+                  {t(state === 'uncovered' ? 'build.runUnit' : 'build.rerunUnit', { skill: stageLabel(stage, language) })}
                 </Button>
               ),
             }
@@ -621,11 +850,11 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
         views={(
           <Tabs value={view} onValueChange={next => setView(next as typeof view)}>
             <TabsList variant="line">
-              <TabsTrigger value="facts">{t('build.view.facts')}</TabsTrigger>
-              <TabsTrigger value="reasoning">{t('build.view.reasoning')}</TabsTrigger>
+              <TabsTrigger value="overview">{t('build.view.overview')}</TabsTrigger>
+              <TabsTrigger value="basis">{t('common.recordView.basis')}</TabsTrigger>
               <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
-                {t('ask.view.transcript')}
-                {events.length > 0 && <span className="font-mono text-muted-foreground/60">{events.length}</span>}
+                {t('common.recordView.transcript')}
+                {events.length > 0 && <span className="text-muted-foreground">{events.length}</span>}
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -635,7 +864,7 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
           ? (
               <RunTranscript workspaceId={workspaceId} runId={card.lastRun?.runId} />
             )
-          : view === 'reasoning'
+          : view === 'basis'
             ? (
                 <RunBlocks
                   workspaceId={workspaceId}
@@ -658,9 +887,9 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
                             onClick={() => navigation?.focusProposal(proposalId as ProposalId)}
                             className="flex min-h-8 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
                           >
-                            <ClipboardCheck className="size-3 shrink-0 text-muted-foreground" />
-                            <span className="flex-1 truncate text-2xs text-foreground">{t('build.reviewChange')}</span>
-                            <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
+                            <ClipboardCheck className="size-3.5 shrink-0 text-muted-foreground" />
+                            <span className="flex-1 truncate text-xs text-foreground">{t('build.reviewChange')}</span>
+                            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
                           </button>
                         ))}
                         {card.clarificationIds.length > 0 && (
@@ -669,11 +898,11 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
                             onClick={() => navigation?.openInbox()}
                             className="flex min-h-8 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
                           >
-                            <MessageCircleQuestion className="size-3 shrink-0 text-muted-foreground" />
-                            <span className="flex-1 truncate text-2xs text-foreground">
+                            <MessageCircleQuestion className="size-3.5 shrink-0 text-muted-foreground" />
+                            <span className="flex-1 truncate text-xs text-foreground">
                               {t('build.answerQuestions', { count: card.clarificationIds.length })}
                             </span>
-                            <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
+                            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
                           </button>
                         )}
                       </div>
@@ -683,16 +912,49 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
                   <section>
                     <SectionTitle>{t('build.inModel')}</SectionTitle>
                     <div className="mt-1 flex flex-col gap-1.5">
-                      <DetailFact label={t('build.fact.nodes')} value={String(card.nodeIds.length)} />
+                      {card.nodeIds.length === 0 && <DetailFact label={t('build.fact.nodes')} value="0" />}
                       {card.incorporatedSha && (
-                        <DetailFact label={t('build.fact.incorporated')} value={card.incorporatedSha.slice(0, 12)} />
+                        <DetailFact label={t('build.fact.incorporated')} value={<span className="font-mono">{card.incorporatedSha.slice(0, 12)}</span>} />
                       )}
                       {card.driftIssueIds.length > 0 && (
-                        <p className="pt-0.5 text-2xs text-orange-600 dark:text-orange-400">
-                          {t('build.conflictsHint', { count: card.driftIssueIds.length })}
+                        <p className="flex items-center gap-1.5 pt-0.5 text-xs text-foreground">
+                          <span aria-hidden className="size-2 shrink-0 rounded-full bg-signal ring-1 ring-signal-border" />
+                          {t('build.driftHint', { count: card.driftIssueIds.length })}
                         </p>
                       )}
                     </div>
+                    {fed.length > 0 && (
+                      // Where in the domain this document lands, region by region, so its nodes read as a place rather than a count.
+                      // Each opens the map at that region with this document's nodes marked.
+                      <ul className="mt-2 flex flex-col gap-1">
+                        {fed.map((entry) => {
+                          const name = entry.region ? (regions.byId.get(entry.region)?.name ?? entry.region) : t('build.noRegion')
+                          return (
+                            <li key={entry.region ?? ''}>
+                              <button
+                                type="button"
+                                onClick={() => graph?.focusNodes(entry.nodeIds, card.name)}
+                                className="flex min-h-9 w-full flex-col gap-1 rounded-md border border-border px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                              >
+                                <span className="flex w-full items-baseline gap-2">
+                                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{name}</span>
+                                  <span className="shrink-0 text-2xs text-muted-foreground">{t('build.nodes', { count: entry.nodeIds.length })}</span>
+                                  <ArrowRight className="size-3.5 shrink-0 translate-y-0.5 self-center text-muted-foreground" />
+                                </span>
+                                <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+                                  {entry.types.map(({ type, count }) => (
+                                    <span key={type} className="inline-flex items-center gap-1">
+                                      <NodeTypeBadge type={type} />
+                                      <span className="text-2xs text-muted-foreground">{count}</span>
+                                    </span>
+                                  ))}
+                                </span>
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
                     {card.nodeIds.length > 0 && (
                       // Opened on the graph surface rather than drawn here.
                       // A slice this size is unreadable in a side panel,
@@ -702,11 +964,11 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
                         onClick={() => graph?.focusNodes(card.nodeIds, card.name)}
                         className="mt-2 flex min-h-8 w-full items-center gap-2 rounded-md border border-border px-2 py-1.5 text-left transition-colors hover:bg-accent"
                       >
-                        <Network className="size-3 shrink-0 text-muted-foreground" />
-                        <span className="flex-1 truncate text-2xs text-foreground">
+                        <Network className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="flex-1 truncate text-xs text-foreground">
                           {t('build.openInGraph', { count: card.nodeIds.length })}
                         </span>
-                        <ArrowRight className="size-3 shrink-0 text-muted-foreground" />
+                        <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" />
                       </button>
                     )}
                   </section>
@@ -724,8 +986,8 @@ function CardDetail({ workspaceId, card, stage, stages, canRun, onClose }: {
                               })}
                             />
                           )
-                        : <p className="text-2xs text-muted-foreground">{t('build.neverRead')}</p>}
-                      {card.sha && <DetailFact label={t('build.fact.observed')} value={card.sha.slice(0, 12)} />}
+                        : <p className="text-xs text-muted-foreground">{t('build.neverRead')}</p>}
+                      {card.sha && <DetailFact label={t('build.fact.observed')} value={<span className="font-mono">{card.sha.slice(0, 12)}</span>} />}
                       {showStage && card.stage && (
                         <DetailFact label={t('build.fact.stage')} value={stageLabel(stages.find(item => item.skillId === card.stage), language)} />
                       )}
@@ -761,7 +1023,7 @@ function SourceLink({ workspaceId, card }: { workspaceId: string, card: Coverage
       className="inline-flex items-baseline gap-1 hover:text-foreground hover:underline"
     >
       {label}
-      <ExternalLink className="size-2.5 shrink-0 translate-y-0.5" />
+      <ExternalLink className="size-3.5 shrink-0 translate-y-0.5" />
     </a>
   )
 }
