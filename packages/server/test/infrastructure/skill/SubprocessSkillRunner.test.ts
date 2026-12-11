@@ -6,8 +6,7 @@ import { ClaudeCodeAgentBinding } from '@braidhq/agent-claude-code'
 import {
   type AgentBinding,
   ConflictError,
-  ProposalDraft,
-  ProposalDraftStore,
+  type RunDraftCleanup,
   ServiceUnavailableError,
   SkillManifest,
   type SkillRegistry,
@@ -15,7 +14,7 @@ import {
   type Workspace,
   type WorkspaceEventBus,
 } from '@braidhq/core'
-import { ProposalChange, ProposalId, UserId } from '@braidhq/schema'
+import { ProposalId, UserId } from '@braidhq/schema'
 import { T0 } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { FsRunRepository } from '../../../src/infrastructure/skill/FsRunRepository.js'
@@ -43,7 +42,7 @@ interface BuildRunnerInput {
   readonly category?: SkillCategory
   readonly forms?: readonly OutputForm[]
   readonly calls?: readonly RenderCallName[]
-  readonly proposalDraftStore?: ProposalDraftStore
+  readonly draftCleanup?: RunDraftCleanup
 }
 
 interface BuiltRunner {
@@ -78,7 +77,7 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.clock ? { clock: input.clock } : {}),
     ...(input.coreGateway ? { coreGateway: input.coreGateway } : {}),
     ...(input.resolveSourceRoles ? { resolveSourceRoles: input.resolveSourceRoles } : {}),
-    ...(input.proposalDraftStore ? { proposalDraftStore: input.proposalDraftStore } : {}),
+    ...(input.draftCleanup ? { draftCleanup: input.draftCleanup } : {}),
   })
   const workspace = makeWorkspace({ rootPath: input.rootPath })
   return { runner, workspace, invocations, skillRegistry, runRepository, endAll }
@@ -145,6 +144,22 @@ async function collectRunEvents(
     const sub = runner.subscribe(runId, (event) => {
       events.push(event)
       if (event.type === 'completed' || event.type === 'error') {
+        sub.unsubscribe()
+        queueMicrotask(resolve)
+      }
+    })
+  })
+  return { runId, events }
+}
+
+/** Every event of one run, through its completion, errors included. */
+async function collectUntilCompleted(runner: SkillRunnerPort, workspace: Workspace): Promise<{ runId: SkillRunId, events: SkillEvent[] }> {
+  const runId = await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
+  const events: SkillEvent[] = []
+  await new Promise<void>((resolve) => {
+    const sub = runner.subscribe(runId, (event) => {
+      events.push(event)
+      if (event.type === 'completed') {
         sub.unsubscribe()
         queueMicrotask(resolve)
       }
@@ -295,34 +310,27 @@ describe('SubprocessSkillRunner', () => {
 
   // A draft is work nobody has seen, and the run was the only one who could finish it.
   // Ending quietly would read as a run that had nothing to propose.
-  it('discards a draft its run left unsubmitted, and says so before the run completes', async () => {
-    const rootPath = await makeWorkspaceRoot()
-    const proposalDraftStore = new ProposalDraftStore()
-    const { runner, workspace, endAll } = await buildRunner({
-      rootPath,
-      sequence: [{ stdoutLines: [], exitCode: 0, hold: true }],
-      proposalDraftStore,
-    })
-    const runId = await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
-    const draft = ProposalDraft.open({ id: ProposalId.parse('proposal-left'), workspaceId: workspace.id, owner: { runId }, fields: { rationale: 'Never submitted.' } })
-    proposalDraftStore.save(draft.put([ProposalChange.parse({ operation: 'removeNode', nodeId: 'n-1' })]).draft)
+  it('says a draft its run left unsubmitted was discarded, before the run completes', async () => {
+    const left: Array<{ id: ProposalId, changeCount: number }> = [
+      { id: ProposalId.parse('proposal-left'), changeCount: 1 },
+      { id: ProposalId.parse('proposal-empty'), changeCount: 0 },
+    ]
+    const asked: SkillRunId[] = []
+    const draftCleanup: RunDraftCleanup = {
+      discardRun: async (runId) => {
+        asked.push(runId)
+        return left.splice(0)
+      },
+    }
+    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), draftCleanup })
 
-    const events: SkillEvent[] = []
-    await new Promise<void>((resolve) => {
-      const sub = runner.subscribe(runId, (event) => {
-        events.push(event)
-        if (event.type === 'completed') {
-          sub.unsubscribe()
-          queueMicrotask(resolve)
-        }
-      })
-      endAll()
-    })
+    const { runId, events } = await collectUntilCompleted(runner, workspace)
 
-    const tail = events.slice(-2)
-    expect(tail.map(event => event.type)).toEqual(['error', 'completed'])
-    expect(tail[0]).toMatchObject({ message: expect.stringContaining('proposal-left') })
-    expect(proposalDraftStore.discardRun(runId)).toEqual([])
+    const errors = events.filter(event => event.type === 'error')
+    expect(events.at(-1)?.type).toBe('completed')
+    // An empty draft lost nothing, so only the one that held a change is reported.
+    expect(errors).toEqual([expect.objectContaining({ message: expect.stringContaining('"proposal-left", which held 1 change.') })])
+    expect(asked[0]).toBe(runId)
   })
 
   it('forwards non-zero subprocess exit code into the completed event', async () => {

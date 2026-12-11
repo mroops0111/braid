@@ -7,7 +7,7 @@ import type {
   EmbeddingRepository,
   ModelRepository,
   ModelSerializer,
-  ProposalDraftStore,
+  ProposalDraftRepository,
   ProposalRepository,
   ReactorCycleRepository,
   RunRepository,
@@ -23,7 +23,6 @@ import type {
   WorkspaceBootstrapService,
   WorkspaceEventBus,
   WorkspaceHistory,
-
   WorkspaceRepository,
 } from '@braidhq/core'
 import type { AbsolutePath, OntologyId, WorkspaceId } from '@braidhq/schema'
@@ -71,6 +70,7 @@ import {
 import {
   InMemoryClarificationRepository,
   InMemoryModelRepository,
+  InMemoryProposalDraftRepository,
   InMemoryProposalRepository,
   InMemoryReactorCycleRepository,
   InMemorySourceSyncStateRepository,
@@ -250,11 +250,7 @@ export interface ComposeOptions {
    * Wired where skills run, absent in a composition that has none.
    */
   readonly outputGate?: RunOutputGate
-  /**
-   * Where drafts are held, shared with the skill runner so a run's drafts go when the run ends.
-   * Absent, the draft service holds its own, which suits a composition with no runner.
-   */
-  readonly proposalDraftStore?: ProposalDraftStore
+  readonly proposalDraftRepository?: ProposalDraftRepository
   /**
    * Credentials this composition accepts, beyond the sessions Braid issues.
    * A running skill's own token is one,
@@ -409,10 +405,10 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
   })
   const proposalDraftService = new ProposalDraftService({
     hitlService,
+    draftRepository: options.proposalDraftRepository ?? new InMemoryProposalDraftRepository(),
     modelRepository,
     modelValidationService,
     workspaceService,
-    ...(options.proposalDraftStore ? { store: options.proposalDraftStore } : {}),
   })
 
   const historyService = options.history && options.bootstrap

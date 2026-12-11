@@ -40,7 +40,7 @@ export const ConflictResponse = {
 
 /** What a marked operation may say about the tool it becomes. */
 interface McpToolOverride {
-  /** Shown to the model instead of the operation's `summary`. */
+  /** Shown to the model instead of the operation's `summary` and `description`. */
   readonly description?: string
   /** JSONata that trims the response down to what a model should see. */
   readonly response?: string

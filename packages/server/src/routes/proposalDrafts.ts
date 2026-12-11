@@ -1,20 +1,21 @@
-import type { DraftOwner, ProposalDraftService } from '@braidhq/core'
-import type { Context } from 'hono'
+import type { DraftAuthor, ProposalDraftService } from '@braidhq/core'
+import type { Context, MiddlewareHandler } from 'hono'
 import type { RunOutputGate } from '../infrastructure/skill/RunOutputGate.js'
 import {
   Proposal,
   ProposalDraft,
   ProposalDraftChanges,
+  ProposalDraftCreate,
   ProposalDraftDrop,
-  ProposalDraftOpen,
-  ProposalDraftUpdate,
+  ProposalDraftPatch,
   ProposalDraftWrite,
   ProposalId,
 } from '@braidhq/schema'
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi'
 import { getSkillRunId, getUserId } from '../middleware/auth.js'
+import { requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { ConflictResponse, forRuns, NotFoundResponse, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { ForbiddenResponse, forRuns, NotFoundResponse, ProblemJsonResponseContent, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 
 export interface ProposalDraftsRouterDeps {
   proposalDraftService: ProposalDraftService
@@ -26,7 +27,8 @@ export interface ProposalDraftsRouterDeps {
 }
 
 const DraftIdParam = WorkspaceIdParam.extend({
-  draftId: ProposalId.openapi({ param: { name: 'draftId', in: 'path' } }),
+  draftId: ProposalId.describe('The draft, as `draftProposal` returned its id. Gone once submitted or discarded, and when the run that opened it ends.')
+    .openapi({ param: { name: 'draftId', in: 'path' } }),
 })
 
 const DraftResponse = {
@@ -35,28 +37,36 @@ const DraftResponse = {
 }
 
 const WriteResponse = {
-  description: 'What the draft holds after the write, with the issues found on the changes it touched.',
+  description: 'What the draft holds after the write, with what validation finds on the changes it touched.',
   content: { 'application/json': { schema: ProposalDraftWrite } },
 }
 
-// Every route is a run writing its own output, carried by its run token, so none sits behind the gate a person passes.
-// A person may draft too, and the draft is then theirs alone.
+const RefusedWriteResponse = {
+  description: 'The write would leave an edge without one of its ends, or the changes break a rule of their own, such as one target changed twice in one call. Nothing was written.',
+  content: ProblemJsonResponseContent,
+}
+
+const AlreadyOpenResponse = {
+  description: 'This caller already has a draft open in the workspace, or the run may not file a proposal. The message says which.',
+  content: ProblemJsonResponseContent,
+}
 
 const draftProposalRoute = createRoute(forRuns({
   method: 'post',
   path: '/',
   operationId: 'draftProposal',
-  summary: 'Open a draft proposal with its proposal-level fields. Changes are put into it afterwards, and nobody reviews it until it is submitted.',
-  description: 'One draft per run. The draft lasts as long as the run that opened it, and is discarded if the run ends without submitting it.',
+  summary: 'Open a draft proposal with its proposal-level fields.',
+  description: 'Changes are put into it afterwards, and nobody reviews it until it is submitted. A run holds one draft, and the draft is discarded if the run ends without submitting it.',
   tags: ['proposals'],
   request: {
     params: WorkspaceIdParam,
-    body: { content: { 'application/json': { schema: ProposalDraftOpen } } },
+    body: { content: { 'application/json': { schema: ProposalDraftCreate } } },
   },
   responses: {
     201: DraftResponse,
     400: ValidationFailureResponse,
-    409: ConflictResponse,
+    403: ForbiddenResponse,
+    409: AlreadyOpenResponse,
   },
 }, ['build']))
 
@@ -64,7 +74,8 @@ const getProposalDraftRoute = createRoute(forRuns({
   method: 'get',
   path: '/{draftId}',
   operationId: 'getProposalDraft',
-  summary: 'Read a draft back, every change with its key. Needed only when the draft\'s contents are no longer at hand.',
+  summary: 'Read a draft back, every change with its key.',
+  description: 'Needed only when what the draft holds is no longer at hand.',
   tags: ['proposals'],
   request: { params: DraftIdParam },
   responses: {
@@ -73,15 +84,16 @@ const getProposalDraftRoute = createRoute(forRuns({
   },
 }, ['build']))
 
-const updateProposalRoute = createRoute(forRuns({
+const updateProposalDraftRoute = createRoute(forRuns({
   method: 'patch',
   path: '/{draftId}',
-  operationId: 'updateProposal',
-  summary: 'Change a draft\'s proposal-level fields, such as its rationale. Its changes are left as they are.',
+  operationId: 'updateProposalDraft',
+  summary: 'Change a draft\'s proposal-level fields, such as its rationale.',
+  description: 'The changes it holds are left as they are.',
   tags: ['proposals'],
   request: {
     params: DraftIdParam,
-    body: { content: { 'application/json': { schema: ProposalDraftUpdate } } },
+    body: { content: { 'application/json': { schema: ProposalDraftPatch } } },
   },
   responses: {
     200: DraftResponse,
@@ -94,8 +106,12 @@ const putProposalChangesRoute = createRoute(forRuns({
   method: 'put',
   path: '/{draftId}/changes',
   operationId: 'putProposalChanges',
-  summary: 'Add changes to a draft, each replacing any change already held for the same node or edge. To correct one node, put that node again.',
-  description: 'The draft is checked against the live graph after the write, and the write is refused whole, leaving the draft as it was, when anything would fail. So an edge goes in the same call as a new node it needs. Warnings do not refuse a write. They come back with it.',
+  summary: 'Put changes into a draft, each held under the node or edge it targets.',
+  description: [
+    'To correct one node or edge, put it again.',
+    'A write that would leave an edge without one of its ends is refused whole, so a new node and the edges that need it go in one call.',
+    'Anything else validation finds, error or warning, is kept with the draft and reported on the changes it concerns. An error blocks submitting until a later put fixes it.',
+  ].join(' '),
   tags: ['proposals'],
   request: {
     params: DraftIdParam,
@@ -103,7 +119,7 @@ const putProposalChangesRoute = createRoute(forRuns({
   },
   responses: {
     200: WriteResponse,
-    400: ValidationFailureResponse,
+    400: RefusedWriteResponse,
     404: NotFoundResponse,
   },
 }, ['build']))
@@ -112,8 +128,8 @@ const dropProposalChangesRoute = createRoute(forRuns({
   method: 'post',
   path: '/{draftId}/changes/drop',
   operationId: 'dropProposalChanges',
-  summary: 'Take changes out of a draft by key. A node and the edges that need it are taken out in one call.',
-  description: 'Refused whole, leaving the draft as it was, when the draft would then fail validation, such as an edge left pointing at a node no longer added.',
+  summary: 'Take changes out of a draft by key.',
+  description: 'A node and the edges that need it are taken out in one call, since a drop that would leave an edge without one of its ends is refused whole.',
   tags: ['proposals'],
   request: {
     params: DraftIdParam,
@@ -121,17 +137,17 @@ const dropProposalChangesRoute = createRoute(forRuns({
   },
   responses: {
     200: WriteResponse,
-    400: ValidationFailureResponse,
+    400: RefusedWriteResponse,
     404: NotFoundResponse,
   },
 }, ['build']))
 
-const submitProposalRoute = createRoute(forRuns({
+const submitProposalDraftRoute = createRoute(forRuns({
   method: 'post',
   path: '/{draftId}/submit',
-  operationId: 'submitProposal',
-  summary: 'Submit a draft for review. It becomes a pending proposal under the same id, and the draft is gone.',
-  description: 'Nothing in the graph changes here. A person applies every operation in the proposal or none.',
+  operationId: 'submitProposalDraft',
+  summary: 'Submit a draft for review, as a pending proposal under the same id. The draft is gone afterwards.',
+  description: 'Refused while validation still finds an error in the draft. Nothing in the graph changes here, since a person applies every operation in the proposal or none.',
   tags: ['proposals'],
   request: { params: DraftIdParam },
   responses: {
@@ -141,20 +157,49 @@ const submitProposalRoute = createRoute(forRuns({
     },
     400: ValidationFailureResponse,
     404: NotFoundResponse,
-    409: ConflictResponse,
+    409: {
+      description: 'The run may not file a proposal now, such as one that already filed one or is waiting on its own question.',
+      content: ProblemJsonResponseContent,
+    },
   },
 }, ['build']))
+
+const discardProposalDraftRoute = createRoute(forRuns({
+  method: 'delete',
+  path: '/{draftId}',
+  operationId: 'discardProposalDraft',
+  summary: 'Throw a draft away without submitting it.',
+  description: 'For a run that decides to ask a question or stop instead of proposing, so its run does not end holding unsubmitted work.',
+  tags: ['proposals'],
+  request: { params: DraftIdParam },
+  responses: {
+    204: { description: 'The draft is gone.' },
+    404: NotFoundResponse,
+  },
+}, ['build']))
+
+/**
+ * A person files a proposal only with the right to settle one.
+ *
+ * A run is let through, since starting it already passed `skill.run` for its skill.
+ */
+const handoffWrite = requirePermission('handoff.write')
+const personMayDraft: MiddlewareHandler = async (context, next) => {
+  if (getSkillRunId(context))
+    return next()
+  return handoffWrite(context, next)
+}
 
 export function createProposalDraftsRouter(deps: ProposalDraftsRouterDeps): OpenAPIHono {
   const router = new OpenAPIHono()
   const drafts = deps.proposalDraftService
+  router.use('*', personMayDraft)
 
   router.openapi(draftProposalRoute, async (context) => {
-    const skillRunId = getSkillRunId(context)
-    deps.outputGate?.assertMayPropose(skillRunId)
+    deps.outputGate?.assertMayPropose(getSkillRunId(context))
     const draft = await drafts.open({
       workspaceId: getWorkspaceId(context),
-      owner: ownerOf(context),
+      author: authorOf(context),
       fields: context.req.valid('json'),
     })
     return context.json(draft, 201)
@@ -162,38 +207,45 @@ export function createProposalDraftsRouter(deps: ProposalDraftsRouterDeps): Open
 
   router.openapi(getProposalDraftRoute, async (context) => {
     const { draftId } = context.req.valid('param')
-    return context.json(drafts.get(getWorkspaceId(context), draftId, ownerOf(context)), 200)
+    return context.json(await drafts.get(getWorkspaceId(context), draftId, authorOf(context)), 200)
   })
 
-  router.openapi(updateProposalRoute, async (context) => {
+  router.openapi(updateProposalDraftRoute, async (context) => {
     const { draftId } = context.req.valid('param')
-    return context.json(await drafts.update(getWorkspaceId(context), draftId, ownerOf(context), context.req.valid('json')), 200)
+    return context.json(await drafts.update(getWorkspaceId(context), draftId, authorOf(context), context.req.valid('json')), 200)
   })
 
   router.openapi(putProposalChangesRoute, async (context) => {
     const { draftId } = context.req.valid('param')
     const { changes } = context.req.valid('json')
-    return context.json(await drafts.put(getWorkspaceId(context), draftId, ownerOf(context), changes), 200)
+    return context.json(await drafts.put(getWorkspaceId(context), draftId, authorOf(context), changes), 200)
   })
 
   router.openapi(dropProposalChangesRoute, async (context) => {
     const { draftId } = context.req.valid('param')
     const { keys } = context.req.valid('json')
-    return context.json(await drafts.drop(getWorkspaceId(context), draftId, ownerOf(context), keys), 200)
+    return context.json(await drafts.drop(getWorkspaceId(context), draftId, authorOf(context), keys), 200)
   })
 
-  router.openapi(submitProposalRoute, async (context) => {
+  router.openapi(submitProposalDraftRoute, async (context) => {
     const { draftId } = context.req.valid('param')
     deps.outputGate?.assertMayPropose(getSkillRunId(context))
-    const proposal = await drafts.submit(getWorkspaceId(context), draftId, ownerOf(context), getUserId(context))
+    const proposal = await drafts.submit(getWorkspaceId(context), draftId, authorOf(context))
     return context.json(proposal.toData(), 201)
+  })
+
+  router.openapi(discardProposalDraftRoute, async (context) => {
+    const { draftId } = context.req.valid('param')
+    await drafts.discard(getWorkspaceId(context), draftId, authorOf(context))
+    return context.body(null, 204)
   })
 
   return router
 }
 
-/** A run owns what it drafts, and a person what they draft when no run is calling. */
-function ownerOf(context: Context): DraftOwner {
+/** A run acts for the person who started it, and a person with no run acts for themselves. */
+function authorOf(context: Context): DraftAuthor {
   const runId = getSkillRunId(context)
-  return runId ? { runId } : { userId: getUserId(context) }
+  const userId = getUserId(context)
+  return runId ? { kind: 'run', runId, userId } : { kind: 'person', userId }
 }

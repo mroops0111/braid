@@ -1,4 +1,4 @@
-import type { AgentPlugin, OntologyPlugin, SourceLoaderPlugin, StoragePlugin, ViewGeneratorPlugin } from '@braidhq/core'
+import type { AgentPlugin, OntologyPlugin, RunDraftCleanup, SourceLoaderPlugin, StoragePlugin, ViewGeneratorPlugin } from '@braidhq/core'
 import type { AbsolutePath, AgentBindingDescriptor, AgentEffort, OntologyId, OutputForm, RenderCallName, SkillCategory, StorageKind, WorkspaceId } from '@braidhq/schema'
 import type { AppDependencies } from './composeApp.js'
 import type { LoginProvider } from './infrastructure/auth/LoginProvider.js'
@@ -12,7 +12,6 @@ import {
   builtinSkillsRoot,
   NotFoundError,
   PluginRegistry,
-  ProposalDraftStore,
   ValidationError,
   WorkspaceBootstrapService,
 } from '@braidhq/core'
@@ -368,8 +367,9 @@ export async function composeFsAppWithRegistry(
   // Attended runs are held to one outcome.
   // A batch that applies its own output opts out per run, since it wants the proposal and the doubt recorded both.
   const outputGate = new RunOutputGate()
-  // Drafts are written through the API and cleared by the runner when their run ends, so both hold the one store.
-  const proposalDraftStore = new ProposalDraftStore()
+  // The draft service is built inside composeApp, after the runner that clears a run's drafts when the run ends,
+  // so the runner reaches it through this binding, set once composeApp returns.
+  let proposalDrafts: RunDraftCleanup | undefined
   const accessTokenVerifiers = [
     runTokens,
     ...(oidcIssuer
@@ -530,7 +530,7 @@ export async function composeFsAppWithRegistry(
   const skillRunner = new SubprocessSkillRunner({
     runTokens,
     outputGate,
-    proposalDraftStore,
+    draftCleanup: { discardRun: async runId => proposalDrafts?.discardRun(runId) ?? [] },
     skillRegistry,
     buildAgentBinding: descriptor => pluginRegistry.requireAgentPlugin(descriptor.kind).createBinding(descriptor),
     defaultAgent,
@@ -572,7 +572,6 @@ export async function composeFsAppWithRegistry(
   const workspacesRoot = join(braidHome, 'workspaces') as AbsolutePath
   const userDirectory = new UserDirectoryFromRegistry(userRegistry)
   const deps = composeApp({
-    proposalDraftStore,
     workspaceRepository,
     proposalRepository,
     clarificationRepository,
@@ -604,6 +603,7 @@ export async function composeFsAppWithRegistry(
     userDirectory,
     authMode,
   })
+  proposalDrafts = deps.proposalDraftService
 
   // Boot, part two, reconcile workspaces, register then boot each.
   // Pick up workspaces on disk but not in the registry,

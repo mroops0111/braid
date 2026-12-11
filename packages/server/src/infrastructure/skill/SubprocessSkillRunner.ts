@@ -1,6 +1,6 @@
 import type {
   AgentBinding,
-  ProposalDraftStore,
+  RunDraftCleanup,
   RunRepository,
   SkillEventListener,
   SkillManifest,
@@ -97,10 +97,10 @@ export interface SubprocessSkillRunnerDeps {
    */
   readonly outputGate?: RunOutputGate
   /**
-   * Where proposal drafts are held, so a run's unsubmitted drafts go when the run ends.
+   * Clears a run's unsubmitted proposal drafts when the run ends.
    * Absent where nothing drafts, such as a composition without the draft routes.
    */
-  readonly proposalDraftStore?: ProposalDraftStore
+  readonly draftCleanup?: RunDraftCleanup
   /**
    * Optional pub/sub for workspace-scoped notifications.
    * Studio uses it to invalidate run and proposal lists live, without polling.
@@ -559,11 +559,13 @@ export class SubprocessSkillRunner implements SkillRunner {
         }
         if (event.type === 'completed') {
           // Said before the completion, so the run reads as one that failed to hand its work over.
-          for (const draft of this.deps.proposalDraftStore?.discardRun(input.runId) ?? []) {
+          // An empty draft lost nothing, so it goes without a word.
+          const discarded = await this.deps.draftCleanup?.discardRun(input.runId) ?? []
+          for (const draft of discarded.filter(left => left.changeCount > 0)) {
             sawError = true
             await this.emit(input.workspace, input.runId, SkillEventSchema.parse({
               type: 'error',
-              message: `The run ended without submitting draft "${draft.id}", which held ${draft.changeCount} changes. The draft was discarded, so none of it reached review.`,
+              message: `The run ended without submitting or discarding draft "${draft.id}", which held ${draft.changeCount} ${draft.changeCount === 1 ? 'change' : 'changes'}. None of it reached review.`,
               at: event.at,
             }))
           }
@@ -583,6 +585,8 @@ export class SubprocessSkillRunner implements SkillRunner {
       this.deps.agentCredentials?.release(input.runId)
       this.deps.runTokens?.revoke(input.runId)
       this.deps.outputGate?.close(input.runId)
+      // A run that never reached its completion still leaves no draft behind. Reporting it happened above, if it could.
+      await this.deps.draftCleanup?.discardRun(input.runId).catch(() => {})
       this.deps.eventBus?.publish({
         type: 'run.completed',
         workspaceId: input.workspace.id,
