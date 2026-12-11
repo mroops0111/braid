@@ -19,7 +19,7 @@ import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
 import { PageSentinel } from '@/components/PageSentinel'
 import { ReferenceLabel } from '@/components/references/ReferenceLabel'
 import { RunTranscript } from '@/components/RunTranscript'
-import { SurfaceBand } from '@/components/SurfaceBand'
+import { PageCount, SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -236,6 +236,8 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
                   <TabsTrigger value="proposals" className="flex-none px-1.5">{t('inbox.filter.proposals', { count: proposalCount })}</TabsTrigger>
                 </TabsList>
               </Tabs>
+              {/* The tabs already give the total, so the band adds how much of it is in hand only while some is not. */}
+              {!queue.isLoading && queue.items.length < queue.total && <PageCount loaded={queue.items.length} total={queue.total} />}
             </SurfaceBand>
             <PaletteProvider value={palette}>
               <ul ref={listRef} aria-keyshortcuts="j k" className="flex-1 overflow-y-auto scrollbar-thin">
