@@ -3,6 +3,7 @@ import type {
   ClarificationId,
   ExternalReference,
   GraphOperation,
+  ProposalCreate,
   Proposal as ProposalData,
   ProposalId,
   ProposalStatus,
@@ -14,6 +15,12 @@ import type {
   WorkspaceId,
 } from '@braidhq/schema'
 import { ConflictError } from '../errors.js'
+
+/** What a proposal is filed with. `id` is a draft's, when the proposal was written as one first. */
+export type ProposalSubmission = ProposalCreate & { readonly submitterId?: UserId, readonly id?: ProposalId }
+
+/** Why a proposal with no skill behind it is refused, worded once for every place that checks. */
+export const UNNAMED_SKILL = 'A proposal must name the skill that produced it in `generatedBy`, or be filed by a run that does.'
 
 export class Proposal {
   constructor(private readonly data: ProposalData) {}

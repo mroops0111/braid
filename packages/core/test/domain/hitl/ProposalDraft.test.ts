@@ -67,11 +67,6 @@ describe('ProposalDraft', () => {
       .toThrow(/more than once/)
   })
 
-  it('refuses an addition without an id, which nothing could name afterwards', () => {
-    expect(() => openDraft().put([change({ operation: 'addNode', payload: { type: 'aggregate', name: 'Order' } })]))
-      .toThrow(/carries its own `id`/)
-  })
-
   it('leaves the draft it was called on unchanged', () => {
     const empty = openDraft()
     empty.put([addOrder])
@@ -103,12 +98,31 @@ describe('ProposalDraft', () => {
     expect(next.edges.map(edge => edge.id).sort()).toEqual(['e-moved', 'e-new'])
   })
 
-  it('names an edge it changes that ends at a node it removes, which removing the node would silently take away', () => {
+  it('names an edge it adds that ends at a node it removes, which removing the node would silently take away', () => {
     const { draft } = openDraft().put([
       change({ operation: 'removeNode', nodeId: 'n-x' }),
       change({ operation: 'addEdge', payload: { id: 'e-1', type: 'contains', fromNodeId: 'n-a', toNodeId: 'n-x' } }),
     ])
-    expect(draft.integrityIssues()).toEqual([expect.objectContaining({ code: 'draft.edge-to-removed-node', edgeId: 'e-1' })])
+    expect(draft.integrityIssues({ nodes: [], edges: [] })).toEqual([expect.objectContaining({ code: 'draft.edge-to-removed-node', edgeId: 'e-1' })])
+  })
+
+  // The update leaves its ends as they are, so the end it keeps is the one the graph holds.
+  it('names an edge it updates in place when the draft removes a node the edge already ends at', () => {
+    const snapshot = { nodes: [makeNode('n-a'), makeNode('n-b')], edges: [makeEdge('e-1', 'n-a', 'n-b')] }
+    const { draft } = openDraft().put([
+      change({ operation: 'updateEdge', edgeId: 'e-1', patch: { type: 'dependsOn' } }),
+      change({ operation: 'removeNode', nodeId: 'n-a' }),
+    ])
+    expect(draft.integrityIssues(snapshot)).toEqual([expect.objectContaining({ edgeId: 'e-1', message: expect.stringContaining('"n-a"') })])
+  })
+
+  it('lets an edge update move the edge off a node the draft removes', () => {
+    const snapshot = { nodes: [makeNode('n-a'), makeNode('n-b'), makeNode('n-c')], edges: [makeEdge('e-1', 'n-a', 'n-b')] }
+    const { draft } = openDraft().put([
+      change({ operation: 'updateEdge', edgeId: 'e-1', patch: { fromNodeId: 'n-c' } }),
+      change({ operation: 'removeNode', nodeId: 'n-a' }),
+    ])
+    expect(draft.integrityIssues(snapshot)).toEqual([])
   })
 
   it('changes proposal-level fields and keeps the rest', () => {

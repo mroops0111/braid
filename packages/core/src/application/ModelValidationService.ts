@@ -69,7 +69,7 @@ export class ModelValidationService {
    * The structural floor beneath the content rules `validateOperations` adds,
    * for a change still being written, which may break content rules while it is incomplete but never the graph's shape.
    */
-  checkIntegrity(snapshot: ModelSnapshot, operations: readonly GraphOperation[]): ValidationIssue[] {
+  integrityIssues(snapshot: ModelSnapshot, operations: readonly GraphOperation[]): ValidationIssue[] {
     const preview = previewOperations(snapshot, operations)
     if ('failure' in preview)
       return [preview.failure]

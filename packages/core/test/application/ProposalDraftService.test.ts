@@ -122,12 +122,38 @@ describe('ProposalDraftService', () => {
     expect((await drafts.put(workspaceId, draftId, author, [addNode('n-order')])).issues).toEqual([])
   })
 
-  it('reports what a drop newly causes, though the drop names no node left in the draft', async () => {
+  // An error the graph already held blocks the submit, so the caller hears of it before getting there.
+  it('reports an error the graph already held on the first write, and not again after', async () => {
+    const { drafts, workspaceId, draftId, modelRepository } = await setup()
+    await modelRepository.applyOperations(workspaceId, [change({ operation: 'addNode', payload: { id: 'n-bare-in-graph', type: 'aggregate', name: 'Bare' } })])
+    const first = await drafts.put(workspaceId, draftId, author, [addNode('n-order')])
+    expect(first.issues).toEqual([expect.objectContaining({ nodeId: 'n-bare-in-graph', severity: 'error' })])
+    expect((await drafts.put(workspaceId, draftId, author, [addNode('n-line')])).issues).toEqual([])
+  })
+
+  it('reports nothing for a drop that causes nothing new', async () => {
     const { drafts, workspaceId, draftId } = await setup()
     await drafts.put(workspaceId, draftId, author, [addNode('n-bare', {})])
-    // The second evidence-less node is the same kind of issue on a new node, so the drop of the first reports nothing new.
-    const written = await drafts.drop(workspaceId, draftId, author, ['node:n-bare'])
-    expect(written).toMatchObject({ keys: ['node:n-bare'], changeCount: 0, issues: [] })
+    expect(await drafts.drop(workspaceId, draftId, author, ['node:n-bare'])).toEqual({ id: draftId, keys: ['node:n-bare'], changeCount: 0, issues: [] })
+  })
+
+  it('opens one draft when one author opens two at once', async () => {
+    const { drafts, workspaceId } = await setup()
+    const other: DraftAuthor = { kind: 'run', runId: 'skill-run-7' as SkillRunId, userId: 'u-1' as UserId }
+    const results = await Promise.allSettled([
+      drafts.open({ workspaceId, author: other, fields }),
+      drafts.open({ workspaceId, author: other, fields }),
+    ])
+    expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+  })
+
+  it('refuses to keep an edge update the removal of one of its nodes would silently undo', async () => {
+    const { drafts, workspaceId, draftId, modelRepository } = await setup()
+    await modelRepository.applyOperations(workspaceId, [addNode('n-a'), addNode('n-b'), addEdge('e-1', 'n-a', 'n-b')])
+    await expect(drafts.put(workspaceId, draftId, author, [
+      change({ operation: 'updateEdge', edgeId: 'e-1', patch: { type: 'dependsOn' } }),
+      change({ operation: 'removeNode', nodeId: 'n-a' }),
+    ])).rejects.toThrow(/draft.edge-to-removed-node/)
   })
 
   it('hides a draft from anyone but its owner', async () => {
@@ -175,7 +201,7 @@ describe('ProposalDraftService', () => {
     expect((await drafts.get(workspaceId, draftId, author)).changes).toHaveLength(2)
   })
 
-  it('discards only the drafts of the run that ended, and says how much each held', async () => {
+  it('discards only the drafts of the run that ended, and names those that held changes', async () => {
     const { drafts, workspaceId, draftId } = await setup()
     const other: DraftAuthor = { kind: 'run', runId: 'skill-run-2' as SkillRunId, userId: 'u-1' as UserId }
     const kept = await drafts.open({ workspaceId, author: other, fields })

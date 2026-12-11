@@ -182,10 +182,20 @@ export type ProposalFilter = z.infer<typeof ProposalFilter>
  * and a bulk arm would put several targets under one key.
  */
 export const ProposalChange = z.discriminatedUnion('operation', [
-  addNodeOperation,
+  z.object({
+    operation: z.literal('addNode').describe('Add one node, for something the graph does not hold yet.'),
+    payload: GraphNodeCreate.extend({
+      id: NodeId.describe('Id of the new node. Later changes and drops in the draft name it by this, and putting the same id again replaces it.'),
+    }),
+  }).openapi('AddNodeChange'),
   updateNodeOperation,
   removeNodeOperation,
-  addEdgeOperation,
+  z.object({
+    operation: z.literal('addEdge').describe('Add one relationship between two nodes.'),
+    payload: GraphEdgeCreate.extend({
+      id: EdgeId.describe('Id of the new edge. Later changes and drops in the draft name it by this, and putting the same id again replaces it.'),
+    }),
+  }).openapi('AddEdgeChange'),
   updateEdgeOperation,
   removeEdgeOperation,
 ]).describe('One change to one node or one edge. `operation` says which kind, and the rest of the fields belong to that kind.').openapi('ProposalChange')
@@ -208,8 +218,7 @@ export type ProposalDraftPatch = z.infer<typeof ProposalDraftPatch>
 export const ProposalDraftChanges = z.object({
   changes: z.array(ProposalChange).min(1).describe([
     'The changes to put, at most one per node or edge in one call.',
-    'A node or edge being added carries its own `id`, which is what later changes and drops name it by.',
-    'An update to a node or edge the draft already changes is merged into that change.',
+    'An update to a node or edge the draft already adds or updates is merged into that change, and one the draft removes is refused.',
     'Any other change replaces the one held for the same node or edge.',
     'A bulk operation is sent as its singular changes.',
   ].join(' ')),

@@ -6,7 +6,6 @@ import type {
   ClarificationId,
   CommitMessage,
   GraphOperation,
-  ProposalCreate,
   ProposalId,
   RunRecord,
   SkillRunId,
@@ -17,6 +16,7 @@ import type {
 import type { Clock } from '../domain/Clock.js'
 import type { WorkspaceHistory } from '../domain/history/WorkspaceHistory.js'
 import type { ClarificationRepository } from '../domain/hitl/ClarificationRepository.js'
+import type { ProposalSubmission } from '../domain/hitl/Proposal.js'
 import type { ProposalRepository } from '../domain/hitl/ProposalRepository.js'
 import type { RunSubmissionRule } from '../domain/hitl/runSubmission.js'
 import type { ModelRepository } from '../domain/model/ModelRepository.js'
@@ -32,7 +32,7 @@ import type { WorkspaceService } from './WorkspaceService.js'
 import { SourceId, UserId } from '@braidhq/schema'
 import { ConflictError, ValidationError } from '../domain/errors.js'
 import { Clarification } from '../domain/hitl/Clarification.js'
-import { Proposal } from '../domain/hitl/Proposal.js'
+import { Proposal, UNNAMED_SKILL } from '../domain/hitl/Proposal.js'
 import { clarificationSubmission, proposalSubmission } from '../domain/hitl/runSubmission.js'
 import { newClarificationCandidateId, newClarificationId, newProposalId } from '../domain/ids.js'
 import { runScope } from '../domain/skill/runScope.js'
@@ -172,13 +172,13 @@ export class HITLService {
   }
 
   /** `id` is the draft's, so the proposal keeps the id its writer already holds. */
-  async submitProposal(submission: ProposalCreate & { submitterId?: UserId, id?: ProposalId }): Promise<Proposal> {
+  async submitProposal(submission: ProposalSubmission): Promise<Proposal> {
     await this.assertRunMaySubmit(submission.workspaceId, submission.skillRunId, proposalSubmission)
     await this.assertOperationsValid(submission.workspaceId, submission.operations)
     const run = await this.runBehind(submission.workspaceId, submission.skillRunId)
     const generatedBy = run?.record.skillId ?? submission.generatedBy
     if (!generatedBy)
-      throw new ValidationError('A proposal must name the skill that produced it, or be filed by a run that does.')
+      throw new ValidationError(UNNAMED_SKILL)
     const generatedAt = this.deps.clock.now()
     const sourceUnits = await this.scopeOf(run)
     const submitter = submission.submitterId ? await this.userDirectory.resolve(submission.submitterId) : null
@@ -470,7 +470,7 @@ export class HITLService {
     const snapshot = await this.deps.modelRepository.load(workspaceId)
     const result = await this.deps.modelValidationService.validateOperations(snapshot, operations, workspace)
     if (!result.ok)
-      throw await this.refusal(workspaceId, result.issues)
+      throw await this.buildRefusal(workspaceId, result.issues)
   }
 
   /**
@@ -479,7 +479,7 @@ export class HITLService {
    * Names the pending proposal that would supply a node or edge the change says is missing,
    * since the usual cause is building on a proposal nobody has applied yet.
    */
-  async refusal(workspaceId: WorkspaceId, issues: readonly ValidationIssue[]): Promise<ValidationError> {
+  async buildRefusal(workspaceId: WorkspaceId, issues: readonly ValidationIssue[]): Promise<ValidationError> {
     const blame = await this.blameUnappliedProposal(workspaceId, issues)
     return new ValidationError(`${this.formatValidationErrors(issues)}${blame}`, issues)
   }

@@ -1,10 +1,10 @@
 import type {
   EdgeId,
   GraphOperation,
+  ModelSnapshot,
   NodeId,
   ProposalChange,
   ProposalChangeKey,
-  ProposalCreate,
   ProposalDraftCreate,
   ProposalDraft as ProposalDraftData,
   ProposalDraftPatch,
@@ -15,7 +15,9 @@ import type {
   ValidationIssue,
   WorkspaceId,
 } from '@braidhq/schema'
+import type { ProposalSubmission } from './Proposal.js'
 import { ValidationError } from '../errors.js'
+import { UNNAMED_SKILL } from './Proposal.js'
 
 /**
  * Who is writing a draft.
@@ -28,8 +30,8 @@ export type DraftAuthor
   = | { readonly kind: 'run', readonly runId: SkillRunId, readonly userId: UserId }
     | { readonly kind: 'person', readonly userId: UserId }
 
-/** What a proposal is filed with, taken from a finished draft. */
-export type DraftSubmission = Omit<ProposalCreate, 'workspaceId'> & { readonly id: ProposalId, readonly submitterId: UserId }
+/** What a proposal is filed with, taken from a finished draft, which always knows its id and who files it. */
+export type DraftSubmission = Omit<ProposalSubmission, 'workspaceId' | 'id' | 'submitterId'> & { readonly id: ProposalId, readonly submitterId: UserId }
 
 // The order operations are applied in. Additions come before what needs them, and node removals last.
 const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
@@ -41,13 +43,13 @@ const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
   removeNode: 5,
 }
 
-/** Whether two authors own the same drafts, which is the same run, or the same person writing without one. */
-export function sameDraftOwner(left: DraftAuthor, right: DraftAuthor): boolean {
-  switch (left.kind) {
+/** One string per owner, the same for every call by the same run, or by the same person writing without one. */
+export function draftOwnerKey(author: DraftAuthor): string {
+  switch (author.kind) {
     case 'run':
-      return right.kind === 'run' && right.runId === left.runId
+      return `run:${author.runId}`
     case 'person':
-      return right.kind === 'person' && right.userId === left.userId
+      return `person:${author.userId}`
   }
 }
 
@@ -58,7 +60,7 @@ export function runOf(author: DraftAuthor): SkillRunId | undefined {
 
 /** The key a change on this node or edge is held under. */
 export function changeKey(target: { readonly nodeId: NodeId } | { readonly edgeId: EdgeId }): ProposalChangeKey {
-  return ('nodeId' in target ? `node:${target.nodeId}` : `edge:${target.edgeId}`) as ProposalChangeKey
+  return 'nodeId' in target ? `node:${target.nodeId}` : `edge:${target.edgeId}`
 }
 
 /**
@@ -79,14 +81,14 @@ export class ProposalDraft {
   /** A run is known by its credential, so only a person writing without one names the skill. */
   static open(input: { id: ProposalId, workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): ProposalDraft {
     if (input.author.kind === 'person' && !input.fields.generatedBy)
-      throw new ValidationError('A draft opened without a run must name the skill it stands for in `generatedBy`.')
+      throw new ValidationError(UNNAMED_SKILL)
     return new ProposalDraft(input.id, input.workspaceId, input.author, input.fields, new Map())
   }
 
   get changeCount(): number { return this.changes.size }
 
   isOwnedBy(caller: DraftAuthor): boolean {
-    return sameDraftOwner(this.author, caller)
+    return draftOwnerKey(this.author) === draftOwnerKey(caller)
   }
 
   update(patch: ProposalDraftPatch): ProposalDraft {
@@ -100,7 +102,7 @@ export class ProposalDraft {
    * Any other change replaces what was held, so a caller corrects a node by sending it again.
    */
   put(changes: readonly ProposalChange[]): { draft: ProposalDraft, keys: ProposalChangeKey[] } {
-    const keys = changes.map(change => keyOf(requireId(change)))
+    const keys = changes.map(keyOf)
     const repeated = keys.filter((key, index) => keys.indexOf(key) !== index)
     if (repeated.length > 0)
       throw new ValidationError(`One call changes ${[...new Set(repeated)].join(', ')} more than once. Send one change per node or edge.`)
@@ -126,21 +128,22 @@ export class ProposalDraft {
   /**
    * Edges the draft adds or changes that end at a node it removes.
    *
-   * Removing a node takes its edges with it, so such an edge would be dropped without a word rather than filed.
+   * Removing a node takes its edges with it, so such an edge's change would be dropped without a word rather than filed.
+   * An update that leaves an end as it is keeps the end the graph holds, which is why the snapshot is needed.
    */
-  integrityIssues(): ValidationIssue[] {
+  integrityIssues(snapshot: ModelSnapshot): ValidationIssue[] {
     const held = [...this.changes.values()]
     const removed = new Set(held.flatMap(change => change.operation === 'removeNode' ? [change.nodeId] : []))
     return held.flatMap((change) => {
-      const edgeId = edgeIdOf(change)
-      const gone = endsOf(change).filter(end => removed.has(end))
-      if (!edgeId || gone.length === 0)
+      const edge = edgeEnds(change, snapshot)
+      const gone = edge?.ends.filter(end => removed.has(end)) ?? []
+      if (!edge || gone.length === 0)
         return []
       return [{
         code: 'draft.edge-to-removed-node' as ValidationCode,
         severity: 'error' as const,
-        message: `Edge "${edgeId}" ends at ${gone.map(id => `"${id}"`).join(', ')}, which this draft removes.`,
-        edgeId,
+        message: `Edge "${edge.edgeId}" ends at ${gone.map(id => `"${id}"`).join(', ')}, which this draft removes. Drop the edge's change, or the removal.`,
+        edgeId: edge.edgeId,
       }]
     })
   }
@@ -183,32 +186,15 @@ export class ProposalDraft {
   }
 }
 
-/** An addition must name its own id, so sending it again replaces it rather than adding a second. */
-function requireId(change: ProposalChange): ProposalChange {
-  switch (change.operation) {
-    case 'addNode':
-    case 'addEdge':
-      if (change.payload.id === undefined)
-        throw new ValidationError(`Every ${change.operation} in a draft carries its own \`id\`, so a later change or drop can name it.`)
-      return change
-    case 'updateNode':
-    case 'removeNode':
-    case 'updateEdge':
-    case 'removeEdge':
-      return change
-  }
-}
-
-/** Called only after `requireId`, so an addition always carries its id. */
 function keyOf(change: ProposalChange): ProposalChangeKey {
   switch (change.operation) {
     case 'addNode':
-      return changeKey({ nodeId: change.payload.id! })
+      return changeKey({ nodeId: change.payload.id })
     case 'updateNode':
     case 'removeNode':
       return changeKey({ nodeId: change.nodeId })
     case 'addEdge':
-      return changeKey({ edgeId: change.payload.id! })
+      return changeKey({ edgeId: change.payload.id })
     case 'updateEdge':
     case 'removeEdge':
       return changeKey({ edgeId: change.edgeId })
@@ -248,27 +234,16 @@ function withoutId<T extends { id?: unknown }>(patch: T): Omit<T, 'id'> {
   return rest
 }
 
-/** The nodes an edge change leaves pointing at, which is none for any other kind. */
-function endsOf(change: ProposalChange): NodeId[] {
+/** The edge a change adds or updates and the nodes it ends at afterwards, or nothing for any other kind of change. */
+function edgeEnds(change: ProposalChange, snapshot: ModelSnapshot): { edgeId: EdgeId, ends: NodeId[] } | undefined {
   switch (change.operation) {
     case 'addEdge':
-      return [change.payload.fromNodeId, change.payload.toNodeId]
-    case 'updateEdge':
-      return [change.patch.fromNodeId, change.patch.toNodeId].filter((end): end is NodeId => end !== undefined)
-    case 'addNode':
-    case 'updateNode':
-    case 'removeNode':
-    case 'removeEdge':
-      return []
-  }
-}
-
-function edgeIdOf(change: ProposalChange): EdgeId | undefined {
-  switch (change.operation) {
-    case 'addEdge':
-      return change.payload.id
-    case 'updateEdge':
-      return change.edgeId
+      return { edgeId: change.payload.id, ends: [change.payload.fromNodeId, change.payload.toNodeId] }
+    case 'updateEdge': {
+      const current = snapshot.edges.find(edge => edge.id === change.edgeId)
+      const ends = [change.patch.fromNodeId ?? current?.fromNodeId, change.patch.toNodeId ?? current?.toNodeId]
+      return { edgeId: change.edgeId, ends: ends.filter((end): end is NodeId => end !== undefined) }
+    }
     case 'addNode':
     case 'updateNode':
     case 'removeNode':

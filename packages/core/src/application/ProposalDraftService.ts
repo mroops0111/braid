@@ -18,20 +18,15 @@ import type { HITLService } from './HITLService.js'
 import type { ModelValidationService } from './ModelValidationService.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import { ConflictError, NotFoundError } from '../domain/errors.js'
-import { changeKey, ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
+import { changeKey, draftOwnerKey, ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
 import { proposalSubmission } from '../domain/hitl/runSubmission.js'
 import { newProposalId } from '../domain/ids.js'
 import { KeyedLock } from './KeyedLock.js'
 
-/** A draft a run left behind, named so the run can say what was lost. */
+/** A draft a run left holding changes, named so the run can say what was lost. */
 export interface DiscardedDraft {
   readonly id: ProposalId
   readonly changeCount: number
-}
-
-/** What a skill runner needs from drafts, which is to clear a run's when the run ends. */
-export interface RunDraftCleanup {
-  discardRun: (runId: SkillRunId) => Promise<readonly DiscardedDraft[]>
 }
 
 export interface ProposalDraftServiceDeps {
@@ -51,21 +46,25 @@ export interface ProposalDraftServiceDeps {
  * Drafts stay out of the proposal store, and so out of the review queue, the workspace history,
  * and every count of what a run has proposed, none of which should see work still being written.
  */
-export class ProposalDraftService implements RunDraftCleanup {
+export class ProposalDraftService {
   // Writes to one draft, and the discard at a run's end, take turns,
   // so none of them works from a draft another replaced.
   private readonly lock = new KeyedLock<ProposalId>()
+  // Opens by one author take turns, so two at once cannot both find nothing open and each save a draft.
+  private readonly openLock = new KeyedLock<string>()
 
   constructor(private readonly deps: ProposalDraftServiceDeps) {}
 
   async open(input: { workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): Promise<ProposalDraftData> {
     await this.deps.hitlService.assertRunMaySubmit(input.workspaceId, runOf(input.author), proposalSubmission)
-    const held = await this.deps.draftRepository.findOpen(input.workspaceId, input.author)
-    if (held)
-      throw new ConflictError(`Draft "${held.id}" is already open. Put changes into it, submit it, or discard it, rather than opening another.`)
-    const draft = ProposalDraft.open({ id: newProposalId(), ...input })
-    await this.deps.draftRepository.save(draft)
-    return draft.toData()
+    return this.openLock.run(`${input.workspaceId}|${draftOwnerKey(input.author)}`, async () => {
+      const held = await this.deps.draftRepository.findOpen(input.workspaceId, input.author)
+      if (held)
+        throw new ConflictError(`Draft "${held.id}" is already open. Put changes into it, submit it, or discard it, rather than opening another.`)
+      const draft = ProposalDraft.open({ id: newProposalId(), ...input })
+      await this.deps.draftRepository.save(draft)
+      return draft.toData()
+    })
   }
 
   async get(workspaceId: WorkspaceId, draftId: ProposalId, caller: DraftAuthor): Promise<ProposalDraftData> {
@@ -84,14 +83,15 @@ export class ProposalDraftService implements RunDraftCleanup {
     return this.lock.run(draftId, async () => {
       const current = await this.require(workspaceId, draftId, caller)
       const { draft, keys } = current.put(changes)
-      return this.write(current, draft, keys)
+      return this.write(current, draft, { keys, named: keys })
     })
   }
 
   async drop(workspaceId: WorkspaceId, draftId: ProposalId, caller: DraftAuthor, keys: readonly ProposalChangeKey[]): Promise<ProposalDraftWrite> {
     return this.lock.run(draftId, async () => {
       const current = await this.require(workspaceId, draftId, caller)
-      return this.write(current, current.drop(keys), keys)
+      // A drop names targets it takes out, so only what it newly causes is worth reporting.
+      return this.write(current, current.drop(keys), { keys, named: [] })
     })
   }
 
@@ -114,9 +114,10 @@ export class ProposalDraftService implements RunDraftCleanup {
   }
 
   /**
-   * Throws away every draft the run left, once any write still in flight on it has finished.
+   * Throws away every draft the run left, once any write still in flight on it has finished, and names those that held changes.
    *
    * A draft a submit in flight files is gone by the time this runs, so it is never reported as lost.
+   * An empty draft lost nothing, so it goes unreported.
    */
   async discardRun(runId: SkillRunId): Promise<readonly DiscardedDraft[]> {
     const owned = await this.deps.draftRepository.listByRun(runId)
@@ -125,7 +126,7 @@ export class ProposalDraftService implements RunDraftCleanup {
       if (!left)
         return undefined
       await this.deps.draftRepository.remove(left.id)
-      return { id: left.id, changeCount: left.changeCount }
+      return left.changeCount > 0 ? { id: left.id, changeCount: left.changeCount } : undefined
     })))
     return discarded.filter((draft): draft is DiscardedDraft => draft !== undefined)
   }
@@ -133,29 +134,30 @@ export class ProposalDraftService implements RunDraftCleanup {
   /**
    * Keeps `next` unless it breaks the graph's shape, and reports what validation finds on it.
    *
-   * The issues returned are the ones on the targets this call named, and any this call newly caused elsewhere.
-   * The rest were there before the call, and repeating them on every write would fill the caller's context.
+   * `keys` are what the response names, and `named` the targets whose issues are reported whatever they were before.
    */
-  private async write(current: ProposalDraft, next: ProposalDraft, touched: readonly ProposalChangeKey[]): Promise<ProposalDraftWrite> {
+  private async write(
+    current: ProposalDraft,
+    next: ProposalDraft,
+    call: { keys: readonly ProposalChangeKey[], named: readonly ProposalChangeKey[] },
+  ): Promise<ProposalDraftWrite> {
     const { workspaceId } = next
     const workspace = await this.deps.workspaceService.findById(workspaceId)
     const snapshot = await this.deps.modelRepository.load(workspaceId)
     const operations = next.toOperations()
-    const broken = [...next.integrityIssues(), ...this.deps.modelValidationService.checkIntegrity(snapshot, operations)]
+    const broken = [...next.integrityIssues(snapshot), ...this.deps.modelValidationService.integrityIssues(snapshot, operations)]
     if (broken.length > 0)
-      throw await this.deps.hitlService.refusal(workspaceId, broken)
+      throw await this.deps.hitlService.buildRefusal(workspaceId, broken)
     const [before, after] = await Promise.all([
       this.deps.modelValidationService.validateOperations(snapshot, current.toOperations(), workspace),
       this.deps.modelValidationService.validateOperations(snapshot, operations, workspace),
     ])
     await this.deps.draftRepository.save(next)
-    const named = new Set<string>(touched)
-    const known = new Set(before.issues.map(signature))
     return {
       id: next.id,
-      keys: [...touched],
+      keys: [...call.keys],
       changeCount: next.changeCount,
-      issues: after.issues.filter(issue => targets(issue).some(key => named.has(key)) || !known.has(signature(issue))),
+      issues: issuesWorthReporting({ before: before.issues, after: after.issues, named: call.named, firstWrite: current.changeCount === 0 }),
     }
   }
 
@@ -172,6 +174,28 @@ export class ProposalDraftService implements RunDraftCleanup {
   }
 }
 
+/**
+ * The issues a write reports, out of everything validation finds on the draft after it.
+ *
+ * Those on a target the call named, and those the call newly caused anywhere.
+ * An error the graph held before any change was put is reported on the draft's first write,
+ * since it blocks the submit, and the caller would otherwise meet it only there.
+ * Anything else was reported already, or was never the draft's doing, and repeating it on every write would fill the caller's context.
+ */
+export function issuesWorthReporting(input: {
+  before: readonly ValidationIssue[]
+  after: readonly ValidationIssue[]
+  named: readonly ProposalChangeKey[]
+  firstWrite: boolean
+}): ValidationIssue[] {
+  const named = new Set<ProposalChangeKey>(input.named)
+  const known = new Set(input.before.map(identity))
+  return input.after.filter(issue =>
+    targets(issue).some(key => named.has(key))
+    || !known.has(identity(issue))
+    || (input.firstWrite && issue.severity === 'error'))
+}
+
 /** The keys of the node and edge an issue is about. */
 function targets(issue: ValidationIssue): ProposalChangeKey[] {
   return [
@@ -180,6 +204,7 @@ function targets(issue: ValidationIssue): ProposalChangeKey[] {
   ]
 }
 
-function signature(issue: ValidationIssue): string {
-  return `${issue.code}|${issue.nodeId ?? ''}|${issue.edgeId ?? ''}|${issue.message}`
+/** What makes two issues the same one, leaving out the message, whose wording may carry a count that moves. */
+function identity(issue: ValidationIssue): string {
+  return [issue.code, issue.nodeId ?? '', issue.edgeId ?? '', issue.path ?? ''].join('|')
 }
