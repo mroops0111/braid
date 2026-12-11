@@ -34,10 +34,12 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
     }
     const invalidateProposals = (): void => {
       queryClient.invalidateQueries({ queryKey: queryKeys.proposals(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
       invalidateCoverage()
     }
     const invalidateClarification = (): void => {
       queryClient.invalidateQueries({ queryKey: queryKeys.clarifications(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
       invalidateCoverage()
     }
     const invalidateGraph = (): void => {

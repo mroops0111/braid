@@ -1,4 +1,4 @@
-import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, EmbeddingCoverage, FileDiff, GeneratedView, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, ProductManifestCreate, Proposal, ReactorCycle, ReactorCycleId, RunRecord, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
+import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxCounts, InboxItem, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
 import { getAuthToken } from './authToken.js'
 import { getCurrentUserId } from './currentUser.js'
 import { getTokenFor } from './remotes.js'
@@ -13,6 +13,25 @@ export function workspaceEventsUrl(workspaceId: string): string {
 }
 
 export interface ItemList<T> { items: T[] }
+
+/** One page of a longer list, with how many matched in all. */
+export interface Page<T> { items: T[], total: number }
+
+/** The page of the queue the Inbox reads, with how many of each kind wait. */
+export interface InboxPage extends Page<InboxItem> {
+  counts: InboxCounts
+}
+
+/** Query parameters with the unset ones left out. */
+function queryString(params: Record<string, string | number | boolean | undefined>): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '' && value !== false)
+      search.set(key, String(value))
+  }
+  const query = search.toString()
+  return query ? `?${query}` : ''
+}
 
 export interface Invite {
   email: string
@@ -373,8 +392,8 @@ export const api = {
   getCoverageBoard: (workspaceId: string) =>
     fetchJson<CoverageBoard>(`/workspaces/${workspaceId}/coverage`),
 
-  listReactorCycles: (workspaceId: string) =>
-    fetchJson<{ items: ReactorCycle[] }>(`/workspaces/${workspaceId}/reactor-cycles`),
+  listReactorCycles: (workspaceId: string, page: { offset?: number, limit?: number } = {}) =>
+    fetchJson<Page<ReactorCycle>>(`/workspaces/${workspaceId}/reactor-cycles${queryString(page)}`),
   getReactorCycle: (workspaceId: string, cycleId: ReactorCycleId) =>
     fetchJson<ReactorCycle>(`/workspaces/${workspaceId}/reactor-cycles/${cycleId}`),
 
@@ -413,15 +432,12 @@ export const api = {
   getOntologies: () =>
     fetchJson<OntologyListResponse>(`/ontologies`),
 
-  // The full view, since the queue places each proposal on the map from its operations.
-  listProposals: (workspaceId: string, status?: string, showAll?: boolean) => {
-    const params = new URLSearchParams({ view: 'full' })
-    if (status)
-      params.set('status', status)
-    if (showAll)
-      params.set('showAll', 'true')
-    return fetchJson<ItemList<Proposal>>(`/workspaces/${workspaceId}/proposals?${params.toString()}`)
-  },
+  listProposals: (workspaceId: string, filter: { status?: string, skillRunId?: string, showAll?: boolean, offset?: number, limit?: number } = {}) =>
+    fetchJson<Page<ProposalSummary>>(`/workspaces/${workspaceId}/proposals${queryString(filter)}`),
+  getProposal: (workspaceId: string, proposalId: string) =>
+    fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}`),
+  listInbox: (workspaceId: string, filter: { kind?: 'clarifications' | 'proposals', showAll?: boolean, offset?: number, limit?: number } = {}) =>
+    fetchJson<InboxPage>(`/workspaces/${workspaceId}/inbox${queryString(filter)}`),
   applyProposal: (workspaceId: string, proposalId: string) =>
     fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}/apply`, {
       method: 'POST',
@@ -435,15 +451,8 @@ export const api = {
   validateProposal: (workspaceId: string, proposalId: string) =>
     fetchJson<ValidationResult>(`/workspaces/${workspaceId}/proposals/${proposalId}/validate`),
 
-  listClarification: (workspaceId: string, status?: string, showAll?: boolean) => {
-    const params = new URLSearchParams()
-    if (status)
-      params.set('status', status)
-    if (showAll)
-      params.set('showAll', 'true')
-    const query = params.toString() ? `?${params.toString()}` : ''
-    return fetchJson<ItemList<Clarification>>(`/workspaces/${workspaceId}/clarifications${query}`)
-  },
+  listClarification: (workspaceId: string, filter: { status?: string, skillRunId?: string, showAll?: boolean, offset?: number, limit?: number } = {}) =>
+    fetchJson<Page<Clarification>>(`/workspaces/${workspaceId}/clarifications${queryString(filter)}`),
   /**
    * Fetch a single clarification.
    */
@@ -512,9 +521,13 @@ export const api = {
 
   listRuns: (workspaceId: string) =>
     fetchJson<ItemList<RunRecord>>(`/workspaces/${workspaceId}/runs`),
+  listConversations: (workspaceId: string, filter: { skillId?: string, q?: string, offset?: number, limit?: number } = {}) =>
+    fetchJson<Page<SessionGroup>>(`/workspaces/${workspaceId}/runs/conversations${queryString(filter)}`),
+  getConversation: (workspaceId: string, groupId: string) =>
+    fetchJson<SessionGroup>(`/workspaces/${workspaceId}/runs/conversations/${encodeURIComponent(groupId)}`),
   listViewKinds: () => fetchJson<ListViewKindsResponse>('/view-kinds'),
-  listViews: (workspaceId: string) =>
-    fetchJson<ItemList<GeneratedView>>(`/workspaces/${workspaceId}/views`),
+  listDocuments: (workspaceId: string, filter: { q?: string, offset?: number, limit?: number } = {}) =>
+    fetchJson<Page<DocumentGroup>>(`/workspaces/${workspaceId}/views/documents${queryString(filter)}`),
   // Each segment is escaped alone, so a name carrying a slash cannot be read as a directory of its own.
   readView: (workspaceId: string, path: string) =>
     fetchJson<ViewContent>(
@@ -527,8 +540,6 @@ export const api = {
     }),
   cancelRun: (workspaceId: string, runId: string) =>
     fetchJson<void>(`/workspaces/${workspaceId}/runs/${runId}/cancel`, { method: 'POST' }),
-  listSessionMetadata: (workspaceId: string) =>
-    fetchJson<ItemList<SessionMetadata>>(`/workspaces/${workspaceId}/runs/sessions`),
   /** `title = null` clears the custom title and falls back to the first prompt. */
   renameSession: (workspaceId: string, sessionId: string, title: string | null) =>
     fetchJson<SessionMetadata>(`/workspaces/${workspaceId}/runs/sessions/${sessionId}`, {
@@ -556,15 +567,8 @@ export const api = {
       method: 'DELETE',
     }),
 
-  listHistory: (workspaceId: string, options?: { since?: CommitSha, limit?: number }) => {
-    const params = new URLSearchParams()
-    if (options?.since)
-      params.set('since', options.since)
-    if (options?.limit)
-      params.set('limit', String(options.limit))
-    const query = params.toString()
-    return fetchJson<ItemList<CommitMeta>>(`/workspaces/${workspaceId}/history${query ? `?${query}` : ''}`)
-  },
+  listHistory: (workspaceId: string, page: { offset?: number, limit?: number } = {}) =>
+    fetchJson<Page<CommitMeta>>(`/workspaces/${workspaceId}/history${queryString(page)}`),
   getCommit: (workspaceId: string, sha: CommitSha) =>
     fetchJson<CommitMeta & { diff: FileDiff[] }>(`/workspaces/${workspaceId}/history/${sha}`),
   getCommitModelDiff: (workspaceId: string, fromSha: CommitSha, toSha: CommitSha) =>

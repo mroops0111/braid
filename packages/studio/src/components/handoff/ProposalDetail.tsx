@@ -96,6 +96,7 @@ export function ProposalDetail({
   // so the entry moves from Pending into Applied or Rejected, without a manual refresh.
   function invalidateProposals(): void {
     queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'proposals'] })
+    queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
   }
 
   const apply = useMutation({

@@ -75,4 +75,16 @@ describe('GET /workspaces/:ws/runs/conversations/:groupId', () => {
     expect(await readJson<SessionGroup>(own)).toMatchObject({ groupId: 'sess-owner', records: [{ runId: 'run-owner' }] })
     expect(other.status).toBe(404)
   })
+
+  it('finds a conversation by any run in it, as a new one is known before its session is', async () => {
+    const { app, workspaceId, workspaceRootPath, users } = await buildMultiUserApp()
+    await seedRuns(workspaceRootPath, workspaceId, [
+      { runId: 'run-first', startedBy: users.owner.id, sessionId: 'sess-a', startedAt: at(1) },
+      { runId: 'run-next', startedBy: users.owner.id, sessionId: 'sess-a', startedAt: at(2) },
+    ])
+
+    const response = await app.request(`/workspaces/${workspaceId}/runs/conversations/run-first`, asUser(users.owner.id))
+
+    expect(await readJson<SessionGroup>(response)).toMatchObject({ groupId: 'sess-a', records: [{ runId: 'run-first' }, { runId: 'run-next' }] })
+  })
 })

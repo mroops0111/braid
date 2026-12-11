@@ -1,29 +1,10 @@
-import type { GraphEdge, GraphNode, NodeId, NodeTypeDescriptor } from '@braidhq/schema'
-import type { SessionGroup } from '@/lib/conversations'
+import type { GraphEdge, GraphNode, NodeId, NodeTypeDescriptor, SessionGroup } from '@braidhq/schema'
 import { NODE_REFERENCE_KIND, scanReferences } from '@braidhq/schema'
 import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
 
 /** What a past conversation is listed under, the reader's own title before the question that opened it. */
 export function answerTitle(group: SessionGroup): string {
   return group.title ?? group.firstPrompt
-}
-
-/**
- * The conversations whose title or opening question holds the text typed, ignoring case.
- * Both are searched, since a renamed conversation is still remembered by what was asked.
- * `readable` turns a text into what the list shows, so a mention is found by the name it reads as.
- */
-export function filterAnswers(
-  groups: readonly SessionGroup[],
-  query: string,
-  readable: (text: string) => string = text => text,
-): SessionGroup[] {
-  const needle = query.trim().toLocaleLowerCase()
-  if (!needle)
-    return [...groups]
-  const holds = (text: string): boolean =>
-    text.toLocaleLowerCase().includes(needle) || readable(text).toLocaleLowerCase().includes(needle)
-  return groups.filter(group => holds(answerTitle(group)) || holds(group.firstPrompt))
 }
 
 /** Conversations listed under one title, the latest first. */
@@ -42,7 +23,7 @@ function titleKey(group: SessionGroup): string {
  * Folds conversations that share a title into one entry.
  *
  * The same question asked again lists as the same line, so a reader scanning for one sees it once.
- * Expects the newest first, as the run list arrives, and keeps each title where its latest conversation sits.
+ * Expects the newest first, as the conversations arrive, and keeps each title where its latest conversation sits.
  */
 export function collapseDuplicateTitles(groups: readonly SessionGroup[]): TitleRun[] {
   const runs: Array<{ key: string, latest: SessionGroup, older: SessionGroup[] }> = []

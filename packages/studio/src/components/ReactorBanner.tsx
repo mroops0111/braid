@@ -14,7 +14,7 @@ interface ReactorBannerProps {
 
 /**
  * Top-of-app banner surfacing the active reactor cycle.
- * Reads the active cycle from the same `reactor-cycles` query, that the Activity page uses.
+ * Reads the active cycle from the first page of the `reactor-cycles` query, since a cycle still in flight is among the newest.
  * `useWorkspaceEvents` invalidates that query on every reactor SSE event,
  * so the banner stays live without its own EventSource.
  * Mid-cycle mount works, because the query returns the in-flight cycle from the API.

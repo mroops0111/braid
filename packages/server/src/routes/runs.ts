@@ -204,11 +204,13 @@ export function createRunsRouter(deps: RunsRouterDeps): Hono {
     return context.json(paginate(sessionGroupsMatching(conversations, q ?? ''), limit, offset))
   })
 
+  // Found by any of its runs as well, since a new conversation is known by its first run until the agent reports a session.
   // Reported as absent whether it does not exist or belongs to somebody else, as a run is.
   router.get('/conversations/:groupId', async (context) => {
     const groupId = context.req.param('groupId')
     const workspace = await loadWorkspaceById(getWorkspaceId(context), deps.workspaceRepository)
-    const conversation = (await readableConversations(context, workspace)).find(group => group.groupId === groupId)
+    const conversation = (await readableConversations(context, workspace))
+      .find(group => group.groupId === groupId || group.records.some(record => record.runId === groupId))
     if (!conversation)
       throw new NotFoundError(`Conversation "${groupId}" not found`)
     return context.json(conversation)

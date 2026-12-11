@@ -1,33 +1,11 @@
-import type { GraphEdge, GraphNode, NodeTypeDescriptor, NodeTypeId } from '@braidhq/schema'
-import type { SessionGroup } from '../../src/lib/conversations'
+import type { GraphEdge, GraphNode, NodeTypeDescriptor, NodeTypeId, SessionGroup, SkillId } from '@braidhq/schema'
 import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { collapseDuplicateTitles, filterAnswers, largestRegions, nodesNamedIn, withoutNode } from '../../src/pages/askDerive'
+import { collapseDuplicateTitles, largestRegions, nodesNamedIn, withoutNode } from '../../src/pages/askDerive'
 
 function group(groupId: string, firstPrompt: string, title: string | null = null): SessionGroup {
-  return { groupId, sessionId: groupId, records: [], firstPrompt, skillId: 'ask', lastStartedAt: '2026-01-01T00:00:00Z', title, startedBy: null }
+  return { groupId, sessionId: groupId, records: [], firstPrompt, skillId: 'ask' as SkillId, lastStartedAt: '2026-01-01T00:00:00Z', title, startedBy: null }
 }
-
-describe('filterAnswers', () => {
-  const groups = [group('a', 'What is Signing Order?'), group('b', 'Public form owners', 'Form ownership')]
-
-  it('matches the title or the opening question, ignoring case', () => {
-    expect(filterAnswers(groups, 'signing').map(one => one.groupId)).toEqual(['a'])
-    expect(filterAnswers(groups, 'OWNERSHIP').map(one => one.groupId)).toEqual(['b'])
-    expect(filterAnswers(groups, 'public form').map(one => one.groupId)).toEqual(['b'])
-  })
-
-  it('finds a mention by the name it reads as', () => {
-    const mentioned = [group('c', 'Explain @node:ctx.publicForm')]
-    const readable = (text: string): string => text.replace('@node:ctx.publicForm', 'Public Form')
-    expect(filterAnswers(mentioned, 'public form', readable).map(one => one.groupId)).toEqual(['c'])
-    expect(filterAnswers(mentioned, 'public form')).toEqual([])
-  })
-
-  it('keeps everything for an empty query', () => {
-    expect(filterAnswers(groups, '  ')).toHaveLength(2)
-  })
-})
 
 describe('collapseDuplicateTitles', () => {
   it('lists a repeated title once, under its latest conversation, with the rest behind it', () => {
