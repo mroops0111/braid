@@ -42,6 +42,34 @@ export default antfu(
       'test/prefer-lowercase-title': 'off',
     },
   },
+  // Core's layers, as packages/core/README.md states them, so an import against the direction fails lint rather than review.
+  {
+    files: ['packages/core/src/domain/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [
+          { group: ['**/application/**', '**/infrastructure/**'], message: 'domain depends on nothing but schema. Define a port in domain and implement it outside.' },
+          { group: ['@braidhq/*', '!@braidhq/schema'], message: 'domain depends on nothing but schema.' },
+        ],
+      }],
+    },
+  },
+  {
+    files: ['packages/core/src/application/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{ group: ['**/infrastructure/**'], message: 'application depends on domain ports. The composition root picks the adapter.' }],
+      }],
+    },
+  },
+  {
+    files: ['packages/core/src/index.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{ group: ['**/infrastructure/in-memory/**'], message: 'In-memory adapters are exported from @braidhq/core/in-memory, so the main entry stays ports and services.' }],
+      }],
+    },
+  },
   {
     // React components / view helpers — explicit return types are noise.
     files: ['packages/studio/**/*.{ts,tsx}'],
