@@ -5,6 +5,7 @@ import {
   ontologyVocabularyIn,
   operationsOf,
   secondPersonIn,
+  shadowedSummaries,
   silentOperations,
   undescribedBodyFields,
   undescribedParameters,
@@ -76,6 +77,11 @@ describe('every field a run is asked to fill', () => {
   it.each(PAIRINGS)('says what the operation does on a $category run writing $form', async ({ category, form }) => {
     const document = await surface(category, form)
     expect(silentOperations(operationsOf(document))).toEqual([])
+  })
+
+  it.each(PAIRINGS)('keeps what the summary says where a model reads it, on a $category run writing $form', async ({ category, form }) => {
+    const document = await surface(category, form)
+    expect(shadowedSummaries(operationsOf(document))).toEqual([])
   })
 })
 

@@ -14,8 +14,6 @@ export const ask = {
   regionSize: '{count} 個節點',
   filterPlaceholder: '篩選答案…',
   filterNoMatches: '沒有符合的答案。',
-  showSameTitle: '還有 {count} 則同名對話',
-  hideSameTitle: '收起 {count} 則同名對話',
   trust: {
     consistent: '{count} 項核對一致',
     sources: '{count} 份來源',

@@ -27,7 +27,7 @@ src/
 
 - **domain**: Entities, ports, and value objects, one folder per aggregate. Pure, with no I/O.
   - **model/**: The `Model` aggregate with its repository and serializer.
-  - **hitl/**: `Proposal` and `Clarification` with their repositories, and the visibility rule they share. Both are handoffs, a point a run reached that only a person can settle, which is why one queue holds them and one permission covers them.
+  - **hitl/**: `Proposal` and `Clarification` with their repositories, and the visibility rule they share. `ProposalDraft` is a proposal still being written, held by its own repository until it is submitted. Proposals and clarifications are handoffs, a point a run reached that only a person can settle, which is why one queue holds them and one permission covers them.
   - **plugin/**: Port interfaces for ontology, storage, agents, and loaders.
   - **validation/**: Pure graph invariants, such as evidence, orphan edges, and the ontology type and structural rules.
 - **application**: Services that run one use case each, such as `HITLService`, `BatchService`, `ReactorService`, and `ViewService`.
@@ -44,9 +44,11 @@ Application code is named by role, so the suffix tells you what a file is before
 
 ## Boundaries
 
-These are the rules for anyone editing core. They are enforced in review rather than by tooling.
+These are the rules for anyone editing core. Inward Dependencies, Pure Domain, and In-Memory Entry are enforced by `no-restricted-imports` in `eslint.config.js`, and the rest in review.
 
-- **Inward Dependencies**: `domain` imports neither `application` nor `infrastructure`.
+- **Inward Dependencies**: `domain` imports neither `application`, `infrastructure`, nor any `@braidhq` package but schema. `application` imports no `infrastructure`.
+- **Pure Domain**: `domain` imports no `node:` module, since it does no I/O.
+- **In-Memory Entry**: in-memory adapters are reached through `@braidhq/core/in-memory` alone, never from `application` or the main entry.
 - **Single Schema Source**: Every shape comes from `@braidhq/schema`. Core never redeclares a zod schema.
 - **In-Process Only**: Core types describe behavior and internal state. A shape parsed from outside or shared as a wire contract belongs in schema, not here.
 - **No Test Stubs in Production**: A missing implementation fails loudly through a `failing*` adapter, never a silent `null`.

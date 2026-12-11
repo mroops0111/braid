@@ -22,7 +22,8 @@ export function growWindow(shown: number, total: number): number {
   return Math.min(total, shown + ROW_STEP)
 }
 
-function scrollParent(element: HTMLElement): HTMLElement | null {
+/** The nearest ancestor that scrolls, which is what a sentinel inside it is seen against. */
+export function scrollParent(element: HTMLElement): HTMLElement | null {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const { overflowY } = getComputedStyle(parent)
     if (overflowY === 'auto' || overflowY === 'scroll')

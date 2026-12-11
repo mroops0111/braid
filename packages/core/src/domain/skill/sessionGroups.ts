@@ -1,27 +1,4 @@
-import type { RunRecord, SessionMetadata } from '@braidhq/schema'
-
-/**
- * One conversation, which is every run recorded under a single session.
- *
- * A run that errored before the agent reported a session has none to join, so it stands alone under its own run id,
- * and the surfaces render it as a conversation of one.
- */
-export interface SessionGroup {
-  /** Stable id for selection, which is the real sessionId when present and the runId otherwise. */
-  groupId: string
-  sessionId: string | null
-  records: RunRecord[]
-  firstPrompt: string
-  skillId: string
-  lastStartedAt: string
-  /** Reviewer-set title via SessionMetadata, null falls back to firstPrompt. */
-  title: string | null
-  /**
-   * Who opened the conversation, taken from its first run.
-   * Null on runs recorded before attribution existed, and on any run with no caller behind it.
-   */
-  startedBy: string | null
-}
+import type { RunRecord, SessionGroup, SessionMetadata } from '@braidhq/schema'
 
 export function groupBySession(
   records: readonly RunRecord[],
@@ -65,4 +42,16 @@ export function groupBySession(
     }
   }
   return [...groups.values(), ...orphans].sort((a, b) => b.lastStartedAt.localeCompare(a.lastStartedAt))
+}
+
+/**
+ * The conversations whose title or opening question holds the text, ignoring case.
+ * Both are searched, since a renamed conversation is still remembered by what was asked.
+ */
+export function sessionGroupsMatching(groups: readonly SessionGroup[], query: string): SessionGroup[] {
+  const needle = query.trim().toLocaleLowerCase()
+  if (!needle)
+    return [...groups]
+  const holds = (text: string): boolean => text.toLocaleLowerCase().includes(needle)
+  return groups.filter(group => holds(group.title ?? '') || holds(group.firstPrompt))
 }

@@ -70,6 +70,18 @@ describe('history REST routes', () => {
     expect(items[0]!.message.kind).toBe('proposal-apply')
   })
 
+  it('GET /history pages past the first by offset and counts every commit', async () => {
+    await applyOne('placeOrder', 'cmd-a')
+    await applyOne('ackOrder', 'cmd-b')
+
+    const all = await readJson<{ items: CommitItem[], total: number }>(await app.request(`/workspaces/${workspaceId}/history`))
+    const page = await readJson<{ items: CommitItem[], total: number }>(await app.request(`/workspaces/${workspaceId}/history?limit=1&offset=1`))
+
+    expect(page.total).toBe(all.total)
+    expect(all.total).toBe(all.items.length)
+    expect(page.items.map(commit => commit.sha)).toEqual([all.items[1]!.sha])
+  })
+
   it('records a config commit when the manifest is edited', async () => {
     const patch = await app.request(`/workspaces/${workspaceId}`, {
       method: 'PATCH',

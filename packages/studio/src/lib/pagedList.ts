@@ -1,0 +1,67 @@
+import type { QueryKey } from '@tanstack/react-query'
+import type { Page } from './api'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useCallback, useMemo } from 'react'
+
+/**
+ * Where the next page starts, which is everything loaded so far, or undefined once every item is.
+ *
+ * Counted from what came back rather than from a page size, so a server that changes its default still reads on correctly.
+ */
+export function nextOffset(pages: readonly Page<unknown>[]): number | undefined {
+  const loaded = pages.reduce((sum, page) => sum + page.items.length, 0)
+  const total = pages.at(-1)?.total ?? 0
+  const lastEmpty = pages.at(-1)?.items.length === 0
+  return loaded < total && !lastEmpty ? loaded : undefined
+}
+
+/**
+ * A list read a page at a time from the server, as one growing list.
+ *
+ * The first page carries the total, so a reader sees how far the list goes before scrolling into it.
+ * The key is the list's own, so invalidating it by prefix starts it again from the first page.
+ */
+export function usePagedList<T, P extends Page<T> = Page<T>>(options: {
+  queryKey: QueryKey
+  fetchPage: (offset: number) => Promise<P>
+  enabled?: boolean
+}): {
+    items: T[]
+    total: number
+    /** The first page, for anything the server sends beside its items. */
+    first: P | undefined
+    isLoading: boolean
+    error: Error | null
+    hasMore: boolean
+    isFetchingMore: boolean
+    loadMore: () => void
+    /** Fetches every loaded page again, for a retry after the list failed. */
+    refetch: () => Promise<unknown>
+  } {
+  const query = useInfiniteQuery({
+    queryKey: options.queryKey,
+    queryFn: ({ pageParam }) => options.fetchPage(pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (_last, pages) => nextOffset(pages),
+    enabled: options.enabled ?? true,
+  })
+  const pages = query.data?.pages
+  const items = useMemo(() => (pages ?? []).flatMap(page => page.items), [pages])
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query
+  // Stable across renders, so a sentinel observing with it is not torn down and re-armed on every one.
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage)
+      void fetchNextPage()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  return {
+    items,
+    total: pages?.at(-1)?.total ?? 0,
+    first: pages?.[0],
+    isLoading: query.isLoading,
+    error: query.error,
+    hasMore: hasNextPage,
+    isFetchingMore: isFetchingNextPage,
+    loadMore,
+    refetch: query.refetch,
+  }
+}

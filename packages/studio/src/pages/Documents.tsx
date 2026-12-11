@@ -1,4 +1,4 @@
-import type { EmittedBlock, GeneratedView, Locale, NodeId, NodeTypeId, ViewFormDescriptor, ViewFormId, ViewKind } from '@braidhq/schema'
+import type { DocumentGroup, EmittedBlock, GeneratedView, Locale, NodeId, NodeTypeId, ViewFormDescriptor, ViewFormId, ViewKind } from '@braidhq/schema'
 import { isViewSubject, localize } from '@braidhq/schema'
 import { useQueryClient } from '@tanstack/react-query'
 import { FileText, Plus, RefreshCw } from 'lucide-react'
@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
 import { PaletteProvider, usePalette } from '@/components/graph/usePalette'
 import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
+import { PageSentinel } from '@/components/PageSentinel'
 import { StatusBadge } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
 import { SurfaceLayout } from '@/components/SurfaceLayout'
@@ -22,14 +23,17 @@ import { EvidenceDetailContext, WorkspaceScopeContext } from '@/lib/blocks/Works
 import { decodeEntities } from '@/lib/entities'
 import { useLocale } from '@/lib/i18n'
 import { useCanWriteDocuments } from '@/lib/landingSurface'
-import { queryKeys, useModelSnapshot, useOntology, useView, useViewKinds, useViews } from '@/lib/queries'
+import { queryKeys, useDocuments, useModelSnapshot, useOntology, useView, useViewKinds } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
+import { useDebounced } from '@/lib/useDebounced'
 import { useRun } from '@/lib/useRun'
-import { type DocumentGroup, documentsFrom, formsOf, matchesQuery, shelvesOf } from '@/lib/views'
+import { formsOf, shelvesOf } from '@/lib/views'
 import { WriteDocumentDialog } from './documents/WriteDocumentDialog'
 
 /** The form a reader last opened for each document, kept for the session, keyed by the document's kind and subject. */
 const lastRead = new Map<string, string>()
+// Long enough to wait out a word being typed, short enough that the list keeps up with the reader.
+const SEARCH_DELAY_MS = 250
 
 function groupKey(group: Pick<DocumentGroup, 'kind' | 'subject'>): string {
   return `${group.kind}/${group.subject}`
@@ -42,7 +46,6 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
   const { t } = useTranslation()
   const { locale } = useLocale()
   const queryClient = useQueryClient()
-  const views = useViews(workspaceId)
   const kinds = useViewKinds()
   const snapshot = useModelSnapshot(workspaceId)
   const ontology = useOntology(workspaceId)
@@ -52,8 +55,11 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
   const [writing, setWriting] = useState(false)
   const [runId, setRunId] = useState<string | null>(null)
   const run = useRun(workspaceId, runId)
+  // The server matches the subject's name and id, so the box asks it once the reader pauses rather than per keystroke.
+  const searched = useDebounced(query.trim(), SEARCH_DELAY_MS)
+  const documents = useDocuments(workspaceId, searched)
 
-  const groups = useMemo(() => documentsFrom(views.data?.items ?? []), [views.data])
+  const groups = documents.items
   const nameById = useMemo(
     () => new Map((snapshot.data?.nodes ?? []).map(node => [node.id as string, node.name])),
     [snapshot.data],
@@ -74,7 +80,12 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
       void queryClient.invalidateQueries({ queryKey: queryKeys.view(workspaceId, openPath) })
   }, [run?.phase, runId, workspaceId, openPath, queryClient])
 
-  const openGroup = groups.find(group => group.views.some(view => view.path === openPath))
+  // Held once found, so a search the open document no longer matches narrows the list without closing what is being read.
+  const [heldGroup, setHeldGroup] = useState<DocumentGroup | undefined>(undefined)
+  const listedGroup = groups.find(group => group.views.some(view => view.path === openPath))
+  if (listedGroup !== undefined && listedGroup !== heldGroup)
+    setHeldGroup(listedGroup)
+  const openGroup = listedGroup ?? (heldGroup?.views.some(view => view.path === openPath) ? heldGroup : undefined)
   // Remembered as the reader moves between forms, so returning to this document from the list reopens the one they were reading.
   useEffect(() => {
     if (openGroup && openPath)
@@ -102,10 +113,8 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
       const type = nodeById.get(subject)?.type
       return type === undefined ? undefined : { id: type as string, label: labelByType.get(type) ?? type }
     }
-    const shown = groups.filter(group =>
-      matchesQuery(group, nameById.get(group.subject) ?? group.subject, query))
-    return shelvesOf(shown, kindOf)
-  }, [groups, query, nameById, snapshot.data, ontology.data, locale])
+    return shelvesOf(groups, kindOf)
+  }, [groups, snapshot.data, ontology.data, locale])
 
   async function write(kind: ViewKind, form: ViewFormId, subject: NodeId, asked: Record<string, string>): Promise<void> {
     const started = await api.generateView(workspaceId, { kind, form, subject, asked })
@@ -122,7 +131,7 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
   // Build the graph, write the first document, or widen what was typed.
   const empty = !writable
     ? { title: t('documents.noSubjects.title'), description: t('documents.noSubjects.description') }
-    : groups.length === 0
+    : documents.total === 0 && searched === ''
       ? { title: t('documents.empty.title'), description: t('documents.empty.description') }
       : { title: t('documents.noMatches.title'), description: t('documents.noMatches.description') }
 
@@ -133,6 +142,7 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
           <>
             <SurfaceBand
               title={t('documents.listHeading')}
+              count={documents.isLoading ? undefined : { loaded: documents.items.length, total: documents.total }}
               trailing={(
                 <Button
                   variant="ghost"
@@ -158,7 +168,8 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
             {/* The empty state shares this box instead of sitting below it, */}
             {/* since two flex-1 siblings split the column and leave it low. */}
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {shelves.length === 0 && (
+              {/* Nothing is said while the first page is on its way, so the empty state does not flash before the list. */}
+              {shelves.length === 0 && !documents.isLoading && (
                 <EmptyState icon={FileText} title={empty.title} description={empty.description} />
               )}
               {shelves.map(shelf => (
@@ -184,6 +195,13 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
                   </ul>
                 </section>
               ))}
+              <PageSentinel
+                loaded={documents.items.length}
+                total={documents.total}
+                hasMore={documents.hasMore}
+                loading={documents.isFetchingMore}
+                onReach={documents.loadMore}
+              />
             </div>
           </>
         )}

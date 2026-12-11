@@ -162,10 +162,10 @@ describe('ProposalFilter', () => {
 
 describe('ProposalChange', () => {
   it.each([
-    { operation: 'addNode', payload: validNewGraphNode },
+    { operation: 'addNode', payload: { ...validNewGraphNode, id: 'n-1' } },
     { operation: 'updateNode', nodeId: 'n-1', patch: { name: 'x' } },
     { operation: 'removeNode', nodeId: 'n-1' },
-    { operation: 'addEdge', payload: { type: 'contains', fromNodeId: 'n-1', toNodeId: 'n-2' } },
+    { operation: 'addEdge', payload: { id: 'e-1', type: 'contains', fromNodeId: 'n-1', toNodeId: 'n-2' } },
     { operation: 'updateEdge', edgeId: 'e-1', patch: { type: 'contains' } },
     { operation: 'removeEdge', edgeId: 'e-1' },
   ])('accepts the singular $operation', (change) => {
@@ -178,6 +178,16 @@ describe('ProposalChange', () => {
       expect(ProposalChange.safeParse({ operation, payloads: [], nodeIds: [], edgeIds: [], updates: [] }).success).toBe(false)
     },
   )
+})
+
+describe('ProposalChange additions', () => {
+  // The id is what a later change or drop names the addition by, so one without it could never be corrected.
+  it.each([
+    { operation: 'addNode', payload: validNewGraphNode },
+    { operation: 'addEdge', payload: { type: 'contains', fromNodeId: 'n-1', toNodeId: 'n-2' } },
+  ])('refuses a $operation with no id', (change) => {
+    expect(ProposalChange.safeParse(change).success).toBe(false)
+  })
 })
 
 describe('ProposalChangeKey', () => {

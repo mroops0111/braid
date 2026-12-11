@@ -17,8 +17,6 @@ export const ask = {
   // Finding a past answer in the list.
   filterPlaceholder: 'Filter answers…',
   filterNoMatches: 'No answer matches.',
-  showSameTitle: '{count, plural, one {# more with this title} other {# more with this title}}',
-  hideSameTitle: '{count, plural, one {Hide # with this title} other {Hide # with this title}}',
   // Under the question, the counts a reader weighs the answer by.
   trust: {
     consistent: '{count, plural, one {# check consistent} other {# checks consistent}}',

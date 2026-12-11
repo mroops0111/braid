@@ -122,8 +122,8 @@ Write the Proposal as a draft and submit it, as `proposal-format.md` § Writing 
 
 - Open the draft with a `rationale` of one paragraph stating what was extracted, from which sources, and why this scope split.
 - Put the changes you derived in Step 2, a new node together with the edges that need it.
-- A refused put names the changes at fault. Fix those and put only them, and after 3 corrections of the same issue list it and stop. 5xx means bail and report. `warning` issues don't block apply. Mention them in `rationale` if intentional.
-- Submit once the draft holds everything.
+- Each put returns the issues on what it touched. Fix an error by putting that node or edge again, and after 3 corrections of the same issue discard the draft, list the issue, and stop. A refused put changed nothing, so put that batch again once fixed. 5xx means bail and report. `warning` issues don't block apply. Mention them in `rationale` if intentional.
+- Submit once the draft holds everything and no error remains. If you raise a question instead, discard the draft first.
 
 ### Step 5: Submit Clarification (Low-Confidence Candidates)
 
@@ -187,7 +187,7 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 - [ ] The proposal was written as a draft and submitted, and the submit returned 201 (not 4xx).
 - [ ] No `removeNode` of a node still referenced elsewhere; deprecate instead.
 - [ ] Each Clarification candidate carries `proposedOperations`.
-- [ ] The run summary lists outcomes, or, if an issue survived 3 corrections, lists the remaining issues.
+- [ ] The run summary lists outcomes, or, if an issue survived 3 corrections, the draft was discarded and the summary lists the remaining issues.
 
 ## Companion Docs
 

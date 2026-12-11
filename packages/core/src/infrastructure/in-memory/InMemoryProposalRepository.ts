@@ -1,8 +1,7 @@
 import type { ProposalFilter, ProposalId } from '@braidhq/schema'
 import type { Proposal } from '../../domain/hitl/Proposal.js'
 import type { ProposalRepository } from '../../domain/hitl/ProposalRepository.js'
-import { handoffVisibleTo } from '../../domain/hitl/handoffVisibility.js'
-import { paginate } from '../../domain/paginate.js'
+import { narrowHandoffs } from '../../domain/hitl/handoffListing.js'
 import { InMemoryKeyedStore } from './InMemoryKeyedStore.js'
 
 export class InMemoryProposalRepository implements ProposalRepository {
@@ -22,11 +21,7 @@ export class InMemoryProposalRepository implements ProposalRepository {
       const skillIds = filter.generatedBy
       proposals = proposals.filter(proposal => skillIds.includes(proposal.generatedBy))
     }
-    if (filter?.viewerId !== undefined) {
-      const viewerId = filter.viewerId
-      proposals = proposals.filter(proposal => handoffVisibleTo(proposal, viewerId))
-    }
-    return paginate(proposals, filter?.limit, filter?.offset)
+    return narrowHandoffs(proposals, filter)
   }
 
   async load(proposalId: ProposalId): Promise<Proposal> {

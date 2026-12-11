@@ -49,6 +49,9 @@ function visibleTo(
  * so two skills of one kind stop paying for each other's calls.
  * Absent leaves the ceiling in place.
  *
+ * An operation's summary is folded into its description,
+ * since the gateway describes a tool by its description alone and keeps the summary only as a title.
+ *
  * Braid's own markers are dropped on the way out.
  * They say which runs may see an operation, which is answered by the time the document is built,
  * and the gateway has no use for them.
@@ -77,7 +80,7 @@ export function toolSurfaceFor(
         continue
       anyOperation = true
       const { [RUN_CATEGORIES_KEY]: _categories, [RUN_OUTPUT_FORMS_KEY]: _forms, ...rest } = operation
-      survivors[key] = rest
+      survivors[key] = withSummaryInDescription(rest)
     }
     // A path left with nothing but its shared parameters describes no call.
     if (anyOperation)
@@ -85,4 +88,16 @@ export function toolSurfaceFor(
   }
 
   return { ...document, paths: kept }
+}
+
+/**
+ * The operation described by its summary and then its description, so the gateway's one description carries both.
+ *
+ * The summary says what the call does and the description how it behaves, and a model choosing a tool needs the first most.
+ */
+function withSummaryInDescription(operation: Operation): Operation {
+  const { summary, description } = operation
+  if (typeof summary !== 'string' || typeof description !== 'string' || description.includes(summary.trim()))
+    return operation
+  return { ...operation, description: `${summary.trim()} ${description}` }
 }

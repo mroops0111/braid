@@ -6,8 +6,6 @@ import { ClaudeCodeAgentBinding } from '@braidhq/agent-claude-code'
 import {
   type AgentBinding,
   ConflictError,
-  ProposalDraft,
-  ProposalDraftStore,
   ServiceUnavailableError,
   SkillManifest,
   type SkillRegistry,
@@ -15,11 +13,11 @@ import {
   type Workspace,
   type WorkspaceEventBus,
 } from '@braidhq/core'
-import { ProposalChange, ProposalId, UserId } from '@braidhq/schema'
+import { ProposalId, UserId } from '@braidhq/schema'
 import { T0 } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { FsRunRepository } from '../../../src/infrastructure/skill/FsRunRepository.js'
-import { SubprocessSkillRunner } from '../../../src/infrastructure/skill/SubprocessSkillRunner.js'
+import { SubprocessSkillRunner, type SubprocessSkillRunnerDeps } from '../../../src/infrastructure/skill/SubprocessSkillRunner.js'
 import { DEFAULT_AGENT_BINDING, makeWorkspace } from '../../helpers/fakes.js'
 import { createMockSpawn, type MockSpawnRecord, type MockSpawnScript } from '../../helpers/mockSpawn.js'
 import { makeSkillFileContents } from '../../helpers/skillFixtures.js'
@@ -43,7 +41,7 @@ interface BuildRunnerInput {
   readonly category?: SkillCategory
   readonly forms?: readonly OutputForm[]
   readonly calls?: readonly RenderCallName[]
-  readonly proposalDraftStore?: ProposalDraftStore
+  readonly discardRunDrafts?: SubprocessSkillRunnerDeps['discardRunDrafts']
 }
 
 interface BuiltRunner {
@@ -78,7 +76,7 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.clock ? { clock: input.clock } : {}),
     ...(input.coreGateway ? { coreGateway: input.coreGateway } : {}),
     ...(input.resolveSourceRoles ? { resolveSourceRoles: input.resolveSourceRoles } : {}),
-    ...(input.proposalDraftStore ? { proposalDraftStore: input.proposalDraftStore } : {}),
+    ...(input.discardRunDrafts ? { discardRunDrafts: input.discardRunDrafts } : {}),
   })
   const workspace = makeWorkspace({ rootPath: input.rootPath })
   return { runner, workspace, invocations, skillRegistry, runRepository, endAll }
@@ -145,6 +143,22 @@ async function collectRunEvents(
     const sub = runner.subscribe(runId, (event) => {
       events.push(event)
       if (event.type === 'completed' || event.type === 'error') {
+        sub.unsubscribe()
+        queueMicrotask(resolve)
+      }
+    })
+  })
+  return { runId, events }
+}
+
+/** Every event of one run, through its completion, errors included. */
+async function collectUntilCompleted(runner: SkillRunnerPort, workspace: Workspace): Promise<{ runId: SkillRunId, events: SkillEvent[] }> {
+  const runId = await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
+  const events: SkillEvent[] = []
+  await new Promise<void>((resolve) => {
+    const sub = runner.subscribe(runId, (event) => {
+      events.push(event)
+      if (event.type === 'completed') {
         sub.unsubscribe()
         queueMicrotask(resolve)
       }
@@ -295,34 +309,33 @@ describe('SubprocessSkillRunner', () => {
 
   // A draft is work nobody has seen, and the run was the only one who could finish it.
   // Ending quietly would read as a run that had nothing to propose.
-  it('discards a draft its run left unsubmitted, and says so before the run completes', async () => {
-    const rootPath = await makeWorkspaceRoot()
-    const proposalDraftStore = new ProposalDraftStore()
-    const { runner, workspace, endAll } = await buildRunner({
-      rootPath,
-      sequence: [{ stdoutLines: [], exitCode: 0, hold: true }],
-      proposalDraftStore,
-    })
-    const runId = await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
-    const draft = ProposalDraft.open({ id: ProposalId.parse('proposal-left'), workspaceId: workspace.id, owner: { runId }, fields: { rationale: 'Never submitted.' } })
-    proposalDraftStore.save(draft.put([ProposalChange.parse({ operation: 'removeNode', nodeId: 'n-1' })]).draft)
+  it('says a draft its run left holding changes was discarded, before the run completes', async () => {
+    const asked: SkillRunId[] = []
+    const discardRunDrafts = async (runId: SkillRunId) => {
+      asked.push(runId)
+      return asked.length === 1 ? [{ id: ProposalId.parse('proposal-left'), changeCount: 1 }] : []
+    }
+    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), discardRunDrafts })
 
-    const events: SkillEvent[] = []
-    await new Promise<void>((resolve) => {
-      const sub = runner.subscribe(runId, (event) => {
-        events.push(event)
-        if (event.type === 'completed') {
-          sub.unsubscribe()
-          queueMicrotask(resolve)
-        }
-      })
-      endAll()
-    })
+    const { runId, events } = await collectUntilCompleted(runner, workspace)
 
-    const tail = events.slice(-2)
-    expect(tail.map(event => event.type)).toEqual(['error', 'completed'])
-    expect(tail[0]).toMatchObject({ message: expect.stringContaining('proposal-left') })
-    expect(proposalDraftStore.discardRun(runId)).toEqual([])
+    expect(events.at(-1)?.type).toBe('completed')
+    expect(events.filter(event => event.type === 'error')).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('"proposal-left", which held 1 change.') }),
+    ])
+    expect(asked[0]).toBe(runId)
+  })
+
+  it('completes the run as failed when throwing its drafts away fails, saying why', async () => {
+    const discardRunDrafts = async () => {
+      throw new Error('store unavailable')
+    }
+    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), discardRunDrafts })
+
+    const { events } = await collectUntilCompleted(runner, workspace)
+
+    expect(events.map(event => event.type)).toEqual(['started', 'error', 'completed'])
+    expect(events[1]).toMatchObject({ message: expect.stringContaining('store unavailable') })
   })
 
   it('forwards non-zero subprocess exit code into the completed event', async () => {

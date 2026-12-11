@@ -1,6 +1,6 @@
-import type { RunRecord, SkillId, SkillRunId, Timestamp, UserId, WorkspaceId } from '@braidhq/schema'
+import type { RunRecord, SessionGroup, SkillId, SkillRunId, Timestamp, UserId, WorkspaceId } from '@braidhq/schema'
 import { describe, expect, it } from 'vitest'
-import { groupBySession } from '../../src/lib/conversations'
+import { groupBySession, sessionGroupsMatching } from '../../../src/index.js'
 
 describe('groupBySession', () => {
   function rec(opts: { runId: string, sessionId?: string, args?: string, startedAt: string, skillId?: string, startedBy?: string }): RunRecord {
@@ -58,5 +58,21 @@ describe('groupBySession', () => {
       rec({ runId: 'c', sessionId: 'mid', startedAt: '2026-05-21T10:00:00Z' }),
     ])
     expect(groups.map(g => g.groupId)).toEqual(['b', 'mid', 'old'])
+  })
+})
+
+describe('sessionGroupsMatching', () => {
+  function group(groupId: string, firstPrompt: string, title: string | null = null): SessionGroup {
+    return { groupId, sessionId: groupId, records: [], firstPrompt, skillId: 'braid:ask' as SkillId, lastStartedAt: '2026-05-21T10:10:00Z' as Timestamp, title, startedBy: null }
+  }
+
+  it('finds a conversation by its title or by the question that opened it, ignoring case', () => {
+    const groups = [group('a', 'How are orders voided?'), group('b', 'Unrelated', 'Order lifecycle'), group('c', 'Nothing here')]
+
+    expect(sessionGroupsMatching(groups, 'ORDER').map(found => found.groupId)).toEqual(['a', 'b'])
+  })
+
+  it('keeps every conversation for a blank query', () => {
+    expect(sessionGroupsMatching([group('a', 'x')], '  ')).toHaveLength(1)
   })
 })

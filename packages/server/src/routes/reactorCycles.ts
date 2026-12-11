@@ -1,17 +1,15 @@
 import type { ReactorCycleRepository } from '@braidhq/core'
-import { NotFoundError } from '@braidhq/core'
+import { NotFoundError, paginate } from '@braidhq/core'
 import { ReactorCycle, ReactorCycleId } from '@braidhq/schema'
-import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
+import { createRoute, OpenAPIHono } from '@hono/zod-openapi'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { NotFoundResponse, WorkspaceIdParam } from './_shared.js'
+import { NotFoundResponse, Page, PageQuery, WorkspaceIdParam } from './_shared.js'
 
 const CycleIdParam = WorkspaceIdParam.extend({
   cycleId: ReactorCycleId.openapi({ param: { name: 'cycleId', in: 'path' } }),
 })
 
-const ListResponse = z.object({
-  items: z.array(ReactorCycle),
-}).openapi('ReactorCycleListResponse')
+const ListResponse = Page(ReactorCycle, 'ReactorCycleListResponse')
 
 export interface ReactorCyclesRouterDeps {
   reactorCycleRepository: ReactorCycleRepository
@@ -24,10 +22,10 @@ const listRoute = createRoute({
   summary: 'List reactor passes for a workspace, newest first.',
   description: 'One entry per reactor cycle. The full timeline (units + checkpoint) is on each entry, so the Activity page does not need a second round-trip to render the list.',
   tags: ['reactor'],
-  request: { params: WorkspaceIdParam },
+  request: { params: WorkspaceIdParam, query: PageQuery },
   responses: {
     200: {
-      description: 'The reactor passes recorded for this workspace.',
+      description: 'A page of the reactor passes recorded for this workspace.',
       content: { 'application/json': { schema: ListResponse } },
     },
   },
@@ -55,8 +53,9 @@ export function createReactorCyclesRouter(deps: ReactorCyclesRouterDeps): OpenAP
 
   router.openapi(listRoute, async (context) => {
     const workspaceId = getWorkspaceId(context)
+    const { limit, offset } = context.req.valid('query')
     const passes = await deps.reactorCycleRepository.listByWorkspace(workspaceId)
-    return context.json({ items: [...passes] }, 200)
+    return context.json(paginate(passes, limit, offset), 200)
   })
 
   router.openapi(getRoute, async (context) => {

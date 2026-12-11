@@ -14,6 +14,7 @@
 export * from './infrastructure/in-memory/InMemoryClarificationRepository.js'
 export * from './infrastructure/in-memory/InMemoryKeyedStore.js'
 export * from './infrastructure/in-memory/InMemoryModelRepository.js'
+export * from './infrastructure/in-memory/InMemoryProposalDraftRepository.js'
 export * from './infrastructure/in-memory/InMemoryProposalRepository.js'
 export * from './infrastructure/in-memory/InMemoryReactorCycleRepository.js'
 export * from './infrastructure/in-memory/InMemorySourceSyncStateRepository.js'

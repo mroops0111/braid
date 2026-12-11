@@ -8,6 +8,8 @@ export interface SeedRun {
   readonly sessionId?: string
   /** Defaults to a fixed instant, set it when a test needs a run order. */
   readonly startedAt?: string
+  /** Defaults to one fixed question, set it when a test searches by what was asked. */
+  readonly args?: string
 }
 
 /**
@@ -26,7 +28,7 @@ export async function seedRuns(
     runId: record.runId,
     workspaceId,
     skillId: 'braid:ask',
-    args: 'a question',
+    args: record.args ?? 'a question',
     resumed: false,
     startedAt: record.startedAt ?? '2026-05-21T10:00:00.000Z',
     startedBy: record.startedBy,

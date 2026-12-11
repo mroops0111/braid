@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next'
 import type { RefObject } from 'react'
 import type { GraphDataSource } from '@/components/graph/GraphDataSource'
 import type { TranslationKey } from '@/lib/i18n'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight, Check, History, Info, Plus, RotateCcw, Tag, Trash2, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +14,7 @@ import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
 import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
 import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
+import { PageSentinel } from '@/components/PageSentinel'
 import { NodeReferenceTag } from '@/components/references/ReferenceTag'
 import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
@@ -141,7 +142,11 @@ function targetOf(commit: CommitMeta): string | null {
 
 export function HistoryPage({ workspaceId }: HistoryPageProps) {
   const { t } = useTranslation()
-  const { data, isLoading, isPending, error, refetch, isFetching } = useHistory(workspaceId)
+  const { items: commits, total, first, isLoading, error, hasMore, isFetchingMore, loadMore, refetch } = useHistory(workspaceId)
+  // Counted by the history prefix, so a retry already under way keeps its button disabled whichever page it is fetching.
+  const isFetching = useIsFetching({ queryKey: queryKeys.history(workspaceId) }) > 0
+  // Pending as the query means it, with neither a page nor an error yet.
+  const isPending = !first && !error
   const { data: tags } = useHistoryTags(workspaceId)
   const [selectedSha, setSelectedSha] = useState<CommitSha | null>(null)
   const [compareSha, setCompareSha] = useState<CommitSha | null>(null)
@@ -151,7 +156,6 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
   const palette = usePalette(workspaceId)
   const compact = useMediaQuery(COMPACT_QUERY)
 
-  const commits = data?.items ?? []
   const tagsBySha = groupTagsBySha(tags?.items ?? [])
 
   // Like Proposals and Clarification, the reviewer lands on the most recent row.
@@ -219,6 +223,7 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
             <>
               <SurfaceBand
                 title={t('shell.surfaces.history')}
+                count={isLoading ? undefined : { loaded: commits.length, total }}
                 trailing={(
                   <>
                     {/* In the band rather than above the list, because a banner
@@ -264,6 +269,15 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
                             onSelect={() => handleRowClick(commit.sha)}
                           />
                         ))}
+                        <li>
+                          <PageSentinel
+                            loaded={commits.length}
+                            total={total}
+                            hasMore={hasMore}
+                            loading={isFetchingMore}
+                            onReach={loadMore}
+                          />
+                        </li>
                       </ul>
                     )}
             </>

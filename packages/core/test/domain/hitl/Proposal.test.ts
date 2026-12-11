@@ -1,4 +1,5 @@
 import type {
+  EdgeId,
   GraphNodeCreate,
   GraphOperation,
   NodeId,
@@ -65,6 +66,26 @@ describe('Proposal', () => {
     it('throws ConflictError when proposal is not pending', () => {
       const proposal = new Proposal(proposalData({ status: 'rejected' }))
       expect(() => proposal.markRejected(userId, T0)).toThrow(ConflictError)
+    })
+  })
+
+  describe('toSummary', () => {
+    it('counts the nodes and edges each kind of change touches, with bulk operations counted per entry, and leaves the operations out', () => {
+      const node = (id: string): GraphNodeCreate => ({ type: 'command' as NodeTypeId, name: id, id: id as NodeId, status: 'draft' as NodeStatus })
+      const proposal = new Proposal(proposalData({
+        operations: [
+          { operation: 'addNode', payload: node('n-1') },
+          { operation: 'addNodes', payloads: [node('n-2'), node('n-3')] },
+          { operation: 'removeEdges', edgeIds: ['e-1' as EdgeId, 'e-2' as EdgeId] },
+          { operation: 'updateNode', nodeId: 'n-9' as NodeId, patch: { name: 'renamed' } },
+        ],
+      }))
+
+      const summary = proposal.toSummary()
+
+      expect(summary.changeCounts).toEqual({ addNode: 3, updateNode: 1, removeNode: 0, addEdge: 0, updateEdge: 0, removeEdge: 2 })
+      expect(summary).not.toHaveProperty('operations')
+      expect(summary).toMatchObject({ id: 'p-1', status: 'pending', rationale: 'add voidTask' })
     })
   })
 })

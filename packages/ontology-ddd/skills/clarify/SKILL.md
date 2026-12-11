@@ -31,7 +31,7 @@ braid:
 
 You are a Clarification follow-up assistant. When a reviewer has answered a clarify question in Studio (clarification `status: answered`, with `selectedCandidateId` + `resolution`), you research what the answer means in the current graph, validate it doesn't break DDD invariants, optionally craft supplementary operations, wrap the result into a Proposal, and submit it to the HITL pipeline.
 
-The skill talks to the workspace through the `braid-core` MCP server. Read capabilities cover clarification-list, clarification-fetch, model-snapshot, and node-search; write capabilities cover the proposal draft (open, put, drop, submit), clarification-create, and clarification-apply. Discover the actual tool names via the MCP tool list before authoring calls. The capabilities below are *what to do*, not literal identifiers.
+The skill talks to the workspace through the `braid-core` MCP server. Read capabilities cover clarification-list, clarification-fetch, model-snapshot, and node-search; write capabilities cover the proposal draft (open, put, drop, submit, discard), clarification-create, and clarification-apply. Discover the actual tool names via the MCP tool list before authoring calls. The capabilities below are *what to do*, not literal identifiers.
 
 This skill is shipped by the DDD ontology plugin (`@braidhq/ontology-ddd`). Step 2's sanity check uses DDD-specific structural rules (BoundedContext containment, aggregate-rooted edge wiring); workspaces using a different ontology should not load this skill.
 
@@ -49,7 +49,7 @@ The reviewer's chosen candidate is the contract. You do not reinvent the answer.
 2. Parse `$ARGUMENTS`:
 3. Fetch the current graph snapshot via `braid-core` once and cache it locally; subsequent sanity checks compare candidate ops against this snapshot without refetching per op.
    - A specific clarification id: process that one.
-   - `all` or empty: use the `braid-core` clarification-list capability with `status: 'answered'` and iterate.
+   - `all` or empty: use the `braid-core` clarification-list capability with `status: 'answered'` and iterate. The list returns one page of 20 with a `total`, so raise `offset` by the items returned until it reaches `total`.
 
 ## Procedure
 
@@ -85,13 +85,13 @@ A "minor" supplementary op is one that preserves the reviewer's intent (their an
 Write the Proposal as a draft and submit it, as `proposal-format.md` § Writing in Pieces describes:
 
 - Open the draft with the `rationale` `"Materialised from Clarification <id>, candidate <candidateId>."` and the `clarificationId`.
-- Put the resolution's changes, then any Step-2 supplementary ones in a separate put.
+- Put the resolution's changes, then any Step-2 supplementary ones in a separate put. A candidate's bulk operation goes in as its singular changes, one per node or edge. A draft names every addition by its id, so give one the candidate left without an id a fresh one. That names the addition, and changes nothing the reviewer chose.
 - Submit, and on 201 proceed to Step 4.
 
-A put refused with `code: BRAID-VAL` and `issues[]` changed nothing:
+When a put returns an error in its `issues[]`, or is refused outright:
 
-- If the issues come from the reviewer's chosen changes violating a current-graph invariant they couldn't have foreseen, emit a new Clarification per Step 2's "Major" path rather than forcing them in. One such case is a remove that targets a node something added after their answer now references.
-- If the issues come from supplementary changes you added in Step 2, leave those out. If the draft still can't hold the resolution, escalate as a new Clarification.
+- If the issues come from the reviewer's chosen changes violating a current-graph invariant they couldn't have foreseen, discard the draft and emit a new Clarification per Step 2's "Major" path rather than forcing them in. One such case is a remove that targets a node something added after their answer now references.
+- If the issues come from supplementary changes you added in Step 2, drop those. If the draft still can't hold the resolution, discard it and escalate as a new Clarification.
 
 ### Step 4: Close a No-Impact Clarification
 

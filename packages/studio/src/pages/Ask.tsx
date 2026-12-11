@@ -1,7 +1,7 @@
-import type { AudienceDescriptor, EvidenceDetail, Locale, OutputForm, RunRecord, SkillManifest } from '@braidhq/schema'
-import { formatReference, localize, NODE_REFERENCE_KIND, rendersBlocks, splitReferences } from '@braidhq/schema'
+import type { AudienceDescriptor, EvidenceDetail, Locale, OutputForm, RunRecord, SessionGroup, SkillManifest } from '@braidhq/schema'
+import { formatReference, localize, NODE_REFERENCE_KIND, rendersBlocks } from '@braidhq/schema'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlignLeft, Check, ChevronDown, ChevronRight, Layers, Lock, MapIcon, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Search, Send, Share2, Trash2, X } from 'lucide-react'
+import { AlignLeft, Check, Layers, Lock, MapIcon, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Search, Send, Share2, Trash2, X } from 'lucide-react'
 import { DropdownMenu as DropdownPrimitive } from 'radix-ui'
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +12,7 @@ import { type TrustSummary, trustSummary } from '@/components/blocks/trustSummar
 import { EmptyState } from '@/components/EmptyState'
 import { cardTitle } from '@/components/graph/map/layout'
 import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
+import { PageSentinel } from '@/components/PageSentinel'
 import { MentionTextarea } from '@/components/references/MentionTextarea'
 import { ReferenceLabel } from '@/components/references/ReferenceLabel'
 import { usePeekTarget } from '@/components/references/ReferencePeek'
@@ -32,25 +33,26 @@ import { collectTurns } from '@/lib/blocks/collectBlocks'
 import { summariseActivity } from '@/lib/blocks/runActivity'
 import { readStats } from '@/lib/blocks/runStats'
 import { EvidenceDetailContext, WorkspaceScopeContext } from '@/lib/blocks/WorkspaceScopeContext'
-import { groupBySession, type SessionGroup } from '@/lib/conversations'
 import { useLocaleFormat } from '@/lib/i18n'
 import { formOfConversation, useOutputForm } from '@/lib/outputForm'
-import { queryKeys, useMe, useModelSnapshot, useOntology, useRuns, useSessionMetadata, useSkills, useUsers } from '@/lib/queries'
-import { useReferenceRegistry } from '@/lib/references/ReferenceRegistryContext'
+import { queryKeys, useConversations, useMe, useModelSnapshot, useOntology, useSessionGroup, useSkills, useUsers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
+import { useDebounced } from '@/lib/useDebounced'
 import { useGraphNavigation } from '@/lib/useGraphNavigation'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useConversation, useTurns } from '@/lib/useRun'
 import { useSessionShareState } from '@/lib/useSessionShareState'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
-import { collapseDuplicateTitles, filterAnswers, largestRegions, nodesNamedIn, withoutNode } from './askDerive'
+import { largestRegions, nodesNamedIn, withoutNode } from './askDerive'
 
 const ASK_CATEGORY = 'ask'
 const PROMPT_ID = 'ask-prompt'
 // Tailwind's `xl`, the width at which the list, the answer and its outline all fit.
 const WIDE_QUERY = '(min-width: 1280px)'
 const FORMS: readonly OutputForm[] = ['blocks', 'prose']
+// Long enough to wait out a word being typed, short enough that the list keeps up with the reader.
+const SEARCH_DELAY_MS = 250
 
 /** A workspace that declares no audiences hides nothing, so `full` is the floor. */
 function detailFor(view: AnswerView, audiences: readonly AudienceDescriptor[]): EvidenceDetail {
@@ -66,8 +68,6 @@ function detailFor(view: AnswerView, audiences: readonly AudienceDescriptor[]): 
 export function AskPage({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation()
   const { data: skillsData } = useSkills(workspaceId)
-  const { data: runsData } = useRuns(workspaceId)
-  const { data: titleData } = useSessionMetadata(workspaceId)
 
   const askSkill = (skillsData?.items ?? []).find(
     skill => skill.frontmatter.braid.category === ASK_CATEGORY && !skill.frontmatter.braid.hidden,
@@ -78,9 +78,6 @@ export function AskPage({ workspaceId }: { workspaceId: string }) {
   const wide = useMediaQuery(WIDE_QUERY)
   const [listChoice, setListChoice] = useState<boolean | null>(null)
   const listOpen = listChoice ?? (wide || openTurns.length === 0)
-  const answers = askSkill
-    ? groupBySession(runsData?.items ?? [], titleData?.items ?? []).filter(group => group.skillId === askSkill.id)
-    : []
 
   if (!skillsData)
     return <div className="p-4 text-sm text-muted-foreground">{t('ask.loading')}</div>
@@ -107,7 +104,6 @@ export function AskPage({ workspaceId }: { workspaceId: string }) {
           <AnswerList
             workspaceId={workspaceId}
             skill={askSkill}
-            answers={answers}
             onCollapse={() => setListChoice(false)}
           />
         )}
@@ -118,41 +114,27 @@ export function AskPage({ workspaceId }: { workspaceId: string }) {
   )
 }
 
-function AnswerList({ workspaceId, skill, answers, onCollapse }: {
+function AnswerList({ workspaceId, skill, onCollapse }: {
   workspaceId: string
   skill: SkillManifest
-  answers: readonly SessionGroup[]
   onCollapse: () => void
 }) {
   const { t } = useTranslation()
   const activeTurns = useTurns(workspaceId, skill.id)
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
-  const registry = useReferenceRegistry()
-  // What a row reads as, mentions shown by name, so the filter finds what the reader sees.
-  const readable = (text: string): string => splitReferences(text)
-    .map(segment => segment.type === 'text' ? segment.text : registry?.resolve(segment.reference)?.title ?? segment.reference.id)
-    .join('')
-  const runs = collapseDuplicateTitles(filterAnswers(answers, query, readable))
+  // The server matches the title and the opening question, so the box asks it once the reader pauses rather than per keystroke.
+  const searched = useDebounced(query.trim(), SEARCH_DELAY_MS)
+  const answers = useConversations(workspaceId, skill.id, searched)
+  // Nothing asked at all, as against nothing matching, which only the unfiltered list can say.
+  // Judged on the typed text as well as the settled one, so clearing a search keeps the box until the full list answers.
+  const noAnswers = query === '' && searched === '' && !answers.isLoading && answers.total === 0
   const isActive = (group: SessionGroup): boolean => activeTurns.includes(group.records[0]?.runId ?? '')
 
-  function toggle(key: string): void {
-    setExpanded((current) => {
-      const next = new Set(current)
-      if (next.has(key))
-        next.delete(key)
-      else
-        next.add(key)
-      return next
-    })
-  }
-
-  const row = (group: SessionGroup, nested = false) => (
+  const row = (group: SessionGroup) => (
     <AnswerRow
       key={group.groupId}
       workspaceId={workspaceId}
       group={group}
-      nested={nested}
       active={isActive(group)}
       onOpen={() => runStore.setTurns(workspaceId, skill.id, group.records.map(record => record.runId))}
     />
@@ -162,6 +144,7 @@ function AnswerList({ workspaceId, skill, answers, onCollapse }: {
     <>
       <SurfaceBand
         title={t('ask.answersHeading')}
+        count={answers.isLoading || noAnswers ? undefined : { loaded: answers.items.length, total: answers.total }}
         trailing={(
           <>
             <Button
@@ -177,7 +160,7 @@ function AnswerList({ workspaceId, skill, answers, onCollapse }: {
           </>
         )}
       />
-      {answers.length > 0 && (
+      {!noAnswers && (
         <div className="relative shrink-0 border-b border-border px-3 py-2">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -191,41 +174,27 @@ function AnswerList({ workspaceId, skill, answers, onCollapse }: {
         </div>
       )}
       <div className="flex-1 overflow-y-auto scrollbar-thin">
-        {answers.length === 0
-          ? (
-              <EmptyState icon={MessageCircleQuestion} title={t('ask.noAnswersTitle')} description={t('ask.noAnswers')} />
-            )
-          : runs.length === 0
-            ? <p className="px-4 py-3 text-xs text-muted-foreground">{t('ask.filterNoMatches')}</p>
-            : (
-                <ul>
-                  {runs.map((run) => {
-                    // The open conversation is never folded away, or the list would hide where the reader is.
-                    const open = expanded.has(run.key) || run.older.some(isActive)
-                    return (
-                      <Fragment key={run.key}>
-                        {row(run.latest)}
-                        {run.older.length > 0 && (
-                          <li>
-                            <button
-                              type="button"
-                              aria-expanded={open}
-                              onClick={() => toggle(run.key)}
-                              className="flex w-full items-center gap-1.5 border-b border-border px-4 py-1.5 text-left text-2xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:min-h-9"
-                            >
-                              {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
-                              {open
-                                ? t('ask.hideSameTitle', { count: run.older.length })
-                                : t('ask.showSameTitle', { count: run.older.length })}
-                            </button>
-                          </li>
-                        )}
-                        {open && run.older.map(group => row(group, true))}
-                      </Fragment>
-                    )
-                  })}
-                </ul>
-              )}
+        {/* Nothing is said while the first page is on its way, so neither empty state flashes before the list. */}
+        {answers.isLoading
+          ? null
+          : noAnswers
+            ? (
+                <EmptyState icon={MessageCircleQuestion} title={t('ask.noAnswersTitle')} description={t('ask.noAnswers')} />
+              )
+            : answers.items.length === 0
+              ? <p className="px-4 py-3 text-xs text-muted-foreground">{t('ask.filterNoMatches')}</p>
+              : (
+                  <ul>
+                    {answers.items.map(row)}
+                  </ul>
+                )}
+        <PageSentinel
+          loaded={answers.items.length}
+          total={answers.total}
+          hasMore={answers.hasMore}
+          loading={answers.isFetchingMore}
+          onReach={answers.loadMore}
+        />
       </div>
     </>
   )
@@ -249,12 +218,10 @@ function turnCount(group: SessionGroup): number {
  * while renaming and deleting follow the same rule the server applies,
  * which lets an owner tidy the workspace history as a whole.
  */
-function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
+function AnswerRow({ workspaceId, group, active, onOpen }: {
   workspaceId: string
   group: SessionGroup
   active: boolean
-  /** An earlier conversation under the same title as the row above it, set in so it reads as part of that row. */
-  nested?: boolean
   onOpen: () => void
 }) {
   const { t } = useTranslation()
@@ -305,8 +272,8 @@ function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
         : null
 
   function invalidate(): void {
+    // The conversations, titles included, are read under the runs, so one prefix refreshes the list and the open answer.
     void queryClient.invalidateQueries({ queryKey: queryKeys.runs(workspaceId) })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.sessionMetadata(workspaceId) })
   }
 
   const rename = useMutation({
@@ -427,7 +394,7 @@ function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
 
   return (
     <>
-      <ListRow active={active} onClick={onOpen} className={cn('flex-col items-start gap-1', nested && 'pl-9')} trailing={menu}>
+      <ListRow active={active} onClick={onOpen} className="flex-col items-start gap-1" trailing={menu}>
         <div className="flex w-full items-start gap-2">
           <ListRowTitle><ReferenceLabel text={group.title ?? group.firstPrompt} /></ListRowTitle>
         </div>
@@ -513,7 +480,9 @@ const drafts = new Map<string, string>()
 function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManifest }) {
   const { t, i18n } = useTranslation()
   const conversation = useConversation(workspaceId, skill.id)
-  const { data: runsData } = useRuns(workspaceId)
+  // Only the open conversation's runs, which is all the form, the opener and the opening question are read from.
+  // Before the agent reports a session, the conversation is keyed on its first run, as the server keys an orphan.
+  const { data: session } = useSessionGroup(workspaceId, conversation.sessionId ?? conversation.turnIds[0] ?? null)
   const { data: ontology } = useOntology(workspaceId)
   const policy = useWorkspacePolicy(workspaceId)
   const audiences = ontology?.audiences ?? []
@@ -531,7 +500,7 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
   const [localError, setLocalError] = useState<string | null>(null)
 
   const running = conversation.phase === 'streaming' || submitting
-  const records = runsData?.items ?? []
+  const records = session?.records ?? []
   const [requestedForm, setOutputForm] = useOutputForm()
   // A conversation already under way is read in the form its author asked for,
   // so somebody reading one lent to them sees what was made,
@@ -548,7 +517,7 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
   // A run that rendered nothing has no audience to read it as.
   const readableAs = rendersBlocks(outputForm) && !renderedNothing ? audiences : []
   const [view, setView] = useAnswerView(readableAs)
-  const openedBy = records.find(record => record.sessionId === conversation.sessionId)?.startedBy ?? null
+  const openedBy = session?.startedBy ?? null
   const share = useSessionShareState(workspaceId, conversation.sessionId, openedBy)
   // A conversation somebody lent you is read-only.
   // The server already refuses the turn, but it refuses by saying the session is absent,
@@ -652,7 +621,7 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
   // Keyed on the run ids rather than on the live turn list, because adopting changes that list,
   // and depending on what you mutate re-fires forever.
   const sessionId = conversation.sessionId
-  const sessionRunIds = (runsData?.items ?? [])
+  const sessionRunIds = records
     .filter(record => sessionId !== null && record.sessionId === sessionId)
     .map(record => record.runId)
     .join(',')

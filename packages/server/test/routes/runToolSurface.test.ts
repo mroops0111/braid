@@ -37,7 +37,7 @@ function operations(paths: Record<string, Record<string, unknown>>): string[] {
 }
 
 // The calls a run writes a proposal with, in pieces.
-const DRAFT_OPERATIONS = ['draftProposal', 'getProposalDraft', 'updateProposal', 'putProposalChanges', 'dropProposalChanges', 'submitProposal']
+const DRAFT_OPERATIONS = ['draftProposal', 'getProposalDraft', 'updateProposalDraft', 'putProposalChanges', 'dropProposalChanges', 'submitProposalDraft', 'discardProposalDraft']
 
 describe('the spec a run is given', () => {
   afterEach(endAllSpawned)
@@ -56,7 +56,6 @@ describe('the spec a run is given', () => {
     const ids = operations(await surface('build'))
     for (const id of DRAFT_OPERATIONS)
       expect(ids).toContain(id)
-    expect(ids).not.toContain('createProposal')
     expect(ids).toContain('createClarification')
     expect(ids).toContain('reportNoClarification')
   })
@@ -169,7 +168,7 @@ describe('the spec a run is given', () => {
   it('leaves everything that is not a render call alone', async () => {
     const narrowed = operations(await surface('build', 'blocks', ['showAnswer']))
     expect(narrowed).toContain('listNodes')
-    expect(narrowed).toContain('submitProposal')
+    expect(narrowed).toContain('submitProposalDraft')
   })
 
   // A build skill wanting the sources behind a claim can now ask for them,
