@@ -15,9 +15,9 @@ import type {
   ValidationIssue,
   WorkspaceId,
 } from '@braidhq/schema'
-import type { ProposalSubmission } from './Proposal.js'
+import type { ProposalFiling } from './Proposal.js'
 import { ValidationError } from '../errors.js'
-import { UNNAMED_SKILL } from './Proposal.js'
+import { UNNAMED_SKILL_MESSAGE } from './Proposal.js'
 
 /**
  * Who is writing a draft.
@@ -31,7 +31,7 @@ export type DraftAuthor
     | { readonly kind: 'person', readonly userId: UserId }
 
 /** What a proposal is filed with, taken from a finished draft, which always knows its id and who files it. */
-export type DraftSubmission = Omit<ProposalSubmission, 'workspaceId' | 'id' | 'submitterId'> & { readonly id: ProposalId, readonly submitterId: UserId }
+export type DraftSubmission = Omit<ProposalFiling, 'workspaceId' | 'id' | 'submitterId'> & { readonly id: ProposalId, readonly submitterId: UserId }
 
 // The order operations are applied in. Additions come before what needs them, and node removals last.
 const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
@@ -51,6 +51,11 @@ export function draftOwnerKey(author: DraftAuthor): string {
     case 'person':
       return `person:${author.userId}`
   }
+}
+
+/** The one open draft an author may hold in a workspace, as a key, so whatever guards it uses the same notion of "the same slot". */
+export function openDraftSlot(workspaceId: WorkspaceId, author: DraftAuthor): string {
+  return `${workspaceId}|${draftOwnerKey(author)}`
 }
 
 /** The run behind an author, when there is one. */
@@ -81,7 +86,7 @@ export class ProposalDraft {
   /** A run is known by its credential, so only a person writing without one names the skill. */
   static open(input: { id: ProposalId, workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): ProposalDraft {
     if (input.author.kind === 'person' && !input.fields.generatedBy)
-      throw new ValidationError(UNNAMED_SKILL)
+      throw new ValidationError(UNNAMED_SKILL_MESSAGE)
     return new ProposalDraft(input.id, input.workspaceId, input.author, input.fields, new Map())
   }
 

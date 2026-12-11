@@ -160,7 +160,7 @@ const submitProposalDraftRoute = createRoute(forRuns({
       content: { 'application/json': { schema: Proposal } },
     },
     400: {
-      description: 'Validation still finds an error in the draft. `issues[]` names each, and the draft is kept for a put to fix them.',
+      description: 'Validation still finds an error in the draft, and `issues[]` names each, or the draft holds no changes at all. The draft is kept either way.',
       content: ProblemJsonResponseContent,
     },
     403: ForbiddenResponse,

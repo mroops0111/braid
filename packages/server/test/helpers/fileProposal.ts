@@ -1,4 +1,4 @@
-import type { GraphOperation } from '@braidhq/schema'
+import { GraphOperation } from '@braidhq/schema'
 
 /** What a test hands over, shaped like the whole proposal it means to file. */
 export interface ProposalToFile {
@@ -33,7 +33,11 @@ export async function fileProposal(
   if (opened.status !== 201)
     return opened
   const { id } = await opened.clone().json() as { id: string }
-  const changes = (operations as readonly GraphOperation[]).flatMap(singular)
+  // An operation the schema does not know is passed through as it is, so the server is the one to refuse it.
+  const changes = operations.flatMap((operation) => {
+    const parsed = GraphOperation.safeParse(operation)
+    return parsed.success ? singular(parsed.data) : [operation]
+  })
   if (changes.length > 0) {
     const put = await app.request(`${base}/${id}/changes`, { method: 'PUT', headers: send, body: JSON.stringify({ changes }) })
     if (put.status !== 200)
@@ -63,9 +67,6 @@ function singular(operation: GraphOperation): unknown[] {
     case 'addEdge':
     case 'removeEdge':
     case 'updateEdge':
-      return [operation]
-    // A name no operation has is passed through as it is, so the server is the one to refuse it.
-    default:
       return [operation]
   }
 }

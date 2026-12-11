@@ -50,6 +50,7 @@ export default antfu(
         patterns: [
           { group: ['**/application/**', '**/infrastructure/**'], message: 'domain depends on nothing but schema. Define a port in domain and implement it outside.' },
           { group: ['@braidhq/*', '!@braidhq/schema'], message: 'domain depends on nothing but schema.' },
+          // A bare builtin such as 'fs' is rewritten to 'node:fs' by unicorn/prefer-node-protocol, so this catches it too.
           { group: ['node:*'], message: 'domain is pure, with no I/O. Reach the outside through a port.' },
         ],
       }],

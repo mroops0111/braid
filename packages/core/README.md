@@ -44,9 +44,11 @@ Application code is named by role, so the suffix tells you what a file is before
 
 ## Boundaries
 
-These are the rules for anyone editing core. Inward Dependencies and the in-memory entry point are enforced by `no-restricted-imports` in `eslint.config.js`, and the rest in review.
+These are the rules for anyone editing core. Inward Dependencies, Pure Domain, and In-Memory Entry are enforced by `no-restricted-imports` in `eslint.config.js`, and the rest in review.
 
-- **Inward Dependencies**: `domain` imports neither `application` nor `infrastructure`.
+- **Inward Dependencies**: `domain` imports neither `application`, `infrastructure`, nor any `@braidhq` package but schema. `application` imports no `infrastructure`.
+- **Pure Domain**: `domain` imports no `node:` module, since it does no I/O.
+- **In-Memory Entry**: in-memory adapters are reached through `@braidhq/core/in-memory` alone, never from `application` or the main entry.
 - **Single Schema Source**: Every shape comes from `@braidhq/schema`. Core never redeclares a zod schema.
 - **In-Process Only**: Core types describe behavior and internal state. A shape parsed from outside or shared as a wire contract belongs in schema, not here.
 - **No Test Stubs in Production**: A missing implementation fails loudly through a `failing*` adapter, never a silent `null`.

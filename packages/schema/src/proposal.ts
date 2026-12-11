@@ -182,17 +182,15 @@ export type ProposalFilter = z.infer<typeof ProposalFilter>
  * and a bulk arm would put several targets under one key.
  */
 export const ProposalChange = z.discriminatedUnion('operation', [
-  z.object({
-    operation: z.literal('addNode').describe('Add one node, for something the graph does not hold yet.'),
-    payload: GraphNodeCreate.extend({
+  addNodeOperation.extend({
+    payload: GraphNodeCreate.omit({ id: true }).extend({
       id: NodeId.describe('Id of the new node. Later changes and drops in the draft name it by this, and putting the same id again replaces it.'),
     }),
   }).openapi('AddNodeChange'),
   updateNodeOperation,
   removeNodeOperation,
-  z.object({
-    operation: z.literal('addEdge').describe('Add one relationship between two nodes.'),
-    payload: GraphEdgeCreate.extend({
+  addEdgeOperation.extend({
+    payload: GraphEdgeCreate.omit({ id: true }).extend({
       id: EdgeId.describe('Id of the new edge. Later changes and drops in the draft name it by this, and putting the same id again replaces it.'),
     }),
   }).openapi('AddEdgeChange'),
@@ -234,7 +232,7 @@ export const ProposalDraftWrite = z.object({
   id: ProposalId,
   keys: z.array(ProposalChangeKey).describe('The keys this call put or dropped, in the order they were sent.'),
   changeCount: z.number().int().nonnegative().describe('How many changes the draft holds now.'),
-  issues: z.array(ValidationIssue).describe('What validation finds on the changes this call touched, plus anything it newly caused elsewhere in the draft. Errors are kept in the draft and block submitting until fixed. Warnings do not.'),
+  issues: z.array(ValidationIssue).describe('What validation finds on the changes this call touched, plus anything it newly caused elsewhere in the draft. A write to an empty draft also returns every error the graph already held, since those block submitting too. Errors are kept in the draft and block submitting until fixed. Warnings do not.'),
 }).describe('What a write to a draft left it holding.').openapi('ProposalDraftWrite')
 export type ProposalDraftWrite = z.infer<typeof ProposalDraftWrite>
 

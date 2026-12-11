@@ -13,7 +13,7 @@ import {
   type Workspace,
   type WorkspaceEventBus,
 } from '@braidhq/core'
-import { UserId } from '@braidhq/schema'
+import { ProposalId, UserId } from '@braidhq/schema'
 import { T0 } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { FsRunRepository } from '../../../src/infrastructure/skill/FsRunRepository.js'
@@ -313,7 +313,7 @@ describe('SubprocessSkillRunner', () => {
     const asked: SkillRunId[] = []
     const discardRunDrafts = async (runId: SkillRunId) => {
       asked.push(runId)
-      return asked.length === 1 ? [{ id: 'proposal-left', changeCount: 1 }] : []
+      return asked.length === 1 ? [{ id: ProposalId.parse('proposal-left'), changeCount: 1 }] : []
     }
     const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), discardRunDrafts })
 
@@ -326,7 +326,7 @@ describe('SubprocessSkillRunner', () => {
     expect(asked[0]).toBe(runId)
   })
 
-  it('completes the run when throwing its drafts away fails', async () => {
+  it('completes the run as failed when throwing its drafts away fails, saying why', async () => {
     const discardRunDrafts = async () => {
       throw new Error('store unavailable')
     }
@@ -334,7 +334,8 @@ describe('SubprocessSkillRunner', () => {
 
     const { events } = await collectUntilCompleted(runner, workspace)
 
-    expect(events.map(event => event.type)).toEqual(['started', 'completed'])
+    expect(events.map(event => event.type)).toEqual(['started', 'error', 'completed'])
+    expect(events[1]).toMatchObject({ message: expect.stringContaining('store unavailable') })
   })
 
   it('forwards non-zero subprocess exit code into the completed event', async () => {

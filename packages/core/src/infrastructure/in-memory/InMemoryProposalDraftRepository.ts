@@ -4,11 +4,7 @@ import type { ProposalDraftRepository } from '../../domain/hitl/ProposalDraftRep
 import { runOf } from '../../domain/hitl/ProposalDraft.js'
 import { InMemoryKeyedStore } from './InMemoryKeyedStore.js'
 
-/**
- * Drafts held in this process.
- *
- * Also the one the server runs with, since a draft belongs to a run and a run does not outlive the process.
- */
+/** Drafts held in this process, which is also where the server keeps them. */
 export class InMemoryProposalDraftRepository implements ProposalDraftRepository {
   private readonly store = new InMemoryKeyedStore<ProposalId, ProposalDraft>('Draft')
 

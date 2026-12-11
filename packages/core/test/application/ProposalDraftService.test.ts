@@ -123,7 +123,7 @@ describe('ProposalDraftService', () => {
   })
 
   // An error the graph already held blocks the submit, so the caller hears of it before getting there.
-  it('reports an error the graph already held on the first write, and not again after', async () => {
+  it('reports an error the graph already held on a write to the empty draft, and not again after', async () => {
     const { drafts, workspaceId, draftId, modelRepository } = await setup()
     await modelRepository.applyOperations(workspaceId, [change({ operation: 'addNode', payload: { id: 'n-bare-in-graph', type: 'aggregate', name: 'Bare' } })])
     const first = await drafts.put(workspaceId, draftId, author, [addNode('n-order')])
@@ -145,6 +145,7 @@ describe('ProposalDraftService', () => {
       drafts.open({ workspaceId, author: other, fields }),
     ])
     expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: expect.any(ConflictError) })
   })
 
   it('refuses to keep an edge update the removal of one of its nodes would silently undo', async () => {

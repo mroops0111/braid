@@ -7,7 +7,6 @@ import type {
   ProposalDraftWrite,
   ProposalId,
   SkillRunId,
-  ValidationIssue,
   WorkspaceId,
 } from '@braidhq/schema'
 import type { Proposal } from '../domain/hitl/Proposal.js'
@@ -18,9 +17,10 @@ import type { HITLService } from './HITLService.js'
 import type { ModelValidationService } from './ModelValidationService.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import { ConflictError, NotFoundError } from '../domain/errors.js'
-import { changeKey, draftOwnerKey, ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
+import { openDraftSlot, ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
 import { proposalSubmission } from '../domain/hitl/runSubmission.js'
 import { newProposalId } from '../domain/ids.js'
+import { issuesWorthReporting } from './issuesWorthReporting.js'
 import { KeyedLock } from './KeyedLock.js'
 
 /** A draft a run left holding changes, named so the run can say what was lost. */
@@ -57,7 +57,7 @@ export class ProposalDraftService {
 
   async open(input: { workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): Promise<ProposalDraftData> {
     await this.deps.hitlService.assertRunMaySubmit(input.workspaceId, runOf(input.author), proposalSubmission)
-    return this.openLock.run(`${input.workspaceId}|${draftOwnerKey(input.author)}`, async () => {
+    return this.openLock.run(openDraftSlot(input.workspaceId, input.author), async () => {
       const held = await this.deps.draftRepository.findOpen(input.workspaceId, input.author)
       if (held)
         throw new ConflictError(`Draft "${held.id}" is already open. Put changes into it, submit it, or discard it, rather than opening another.`)
@@ -157,7 +157,7 @@ export class ProposalDraftService {
       id: next.id,
       keys: [...call.keys],
       changeCount: next.changeCount,
-      issues: issuesWorthReporting({ before: before.issues, after: after.issues, named: call.named, firstWrite: current.changeCount === 0 }),
+      issues: issuesWorthReporting({ before: before.issues, after: after.issues, named: call.named, draftWasEmpty: current.changeCount === 0 }),
     }
   }
 
@@ -172,39 +172,4 @@ export class ProposalDraftService {
       throw new NotFoundError(`Draft "${draftId}" not found. A run's draft lasts only as long as the run.`)
     return draft
   }
-}
-
-/**
- * The issues a write reports, out of everything validation finds on the draft after it.
- *
- * Those on a target the call named, and those the call newly caused anywhere.
- * An error the graph held before any change was put is reported on the draft's first write,
- * since it blocks the submit, and the caller would otherwise meet it only there.
- * Anything else was reported already, or was never the draft's doing, and repeating it on every write would fill the caller's context.
- */
-export function issuesWorthReporting(input: {
-  before: readonly ValidationIssue[]
-  after: readonly ValidationIssue[]
-  named: readonly ProposalChangeKey[]
-  firstWrite: boolean
-}): ValidationIssue[] {
-  const named = new Set<ProposalChangeKey>(input.named)
-  const known = new Set(input.before.map(identity))
-  return input.after.filter(issue =>
-    targets(issue).some(key => named.has(key))
-    || !known.has(identity(issue))
-    || (input.firstWrite && issue.severity === 'error'))
-}
-
-/** The keys of the node and edge an issue is about. */
-function targets(issue: ValidationIssue): ProposalChangeKey[] {
-  return [
-    ...(issue.nodeId ? [changeKey({ nodeId: issue.nodeId })] : []),
-    ...(issue.edgeId ? [changeKey({ edgeId: issue.edgeId })] : []),
-  ]
-}
-
-/** What makes two issues the same one, leaving out the message, whose wording may carry a count that moves. */
-function identity(issue: ValidationIssue): string {
-  return [issue.code, issue.nodeId ?? '', issue.edgeId ?? '', issue.path ?? ''].join('|')
 }

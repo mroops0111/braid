@@ -1,5 +1,6 @@
 import type {
   AgentBinding,
+  DiscardedDraft,
   RunRepository,
   SkillEventListener,
   SkillManifest,
@@ -17,7 +18,7 @@ import type { RunOutputGate } from './RunOutputGate.js'
 import type { RunTokenRegistry } from './RunTokenRegistry.js'
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { carriedEvents, ConflictError, describeViolations, newBlockId, newSkillRunId, NotFoundError, restateRunId, runScope, ServiceUnavailableError, validateOutput } from '@braidhq/core'
+import { carriedEvents, ConflictError, createLogger, describeViolations, newBlockId, newSkillRunId, NotFoundError, restateRunId, runScope, ServiceUnavailableError, validateOutput } from '@braidhq/core'
 import { AbsolutePath as AbsolutePathSchema, localize, McpServerId, rendersBlocks, settleOutputForm, settleRenderCalls, SkillEvent as SkillEventSchema, SkillRunId as SkillRunIdSchema, splitSkillId } from '@braidhq/schema'
 import { sessionDirPath } from '../_shared/paths.js'
 import { GATEWAY_REQUIREMENT } from '../mcp/mcpGatewaySettings.js'
@@ -36,6 +37,9 @@ export interface SkillReferenceDir {
   readonly skillNamespace: string
   readonly path: AbsolutePath
 }
+
+// Teardown has no run left to report to, so what goes wrong there goes to the server log.
+const runnerLog = createLogger('server').child({ mod: 'skill-runner' })
 
 export interface SubprocessSkillRunnerDeps {
   readonly skillRegistry: SkillRegistry
@@ -99,7 +103,7 @@ export interface SubprocessSkillRunnerDeps {
    * Throws away a run's unsubmitted proposal drafts when the run ends, naming those that held changes.
    * Absent where nothing drafts, such as a composition without the draft routes.
    */
-  readonly discardRunDrafts?: (runId: SkillRunId) => Promise<readonly { readonly id: string, readonly changeCount: number }[]>
+  readonly discardRunDrafts?: (runId: SkillRunId) => Promise<readonly DiscardedDraft[]>
   /**
    * Optional pub/sub for workspace-scoped notifications.
    * Studio uses it to invalidate run and proposal lists live, without polling.
@@ -558,8 +562,16 @@ export class SubprocessSkillRunner implements SkillRunner {
         }
         if (event.type === 'completed') {
           // Said before the completion, so the run reads as one that failed to hand its work over.
-          // A cleanup that fails must not keep the run from completing, so it reports nothing rather than throw.
-          const lost = await this.deps.discardRunDrafts?.(input.runId).catch(() => []) ?? []
+          // A cleanup that fails must not keep the run from completing, so it is reported as the run's error rather than thrown.
+          const lost = await this.deps.discardRunDrafts?.(input.runId).catch(async (error: unknown) => {
+            sawError = true
+            await this.emit(input.workspace, input.runId, SkillEventSchema.parse({
+              type: 'error',
+              message: `The run's unsubmitted proposal drafts could not be cleared: ${error instanceof Error ? error.message : String(error)}`,
+              at: event.at,
+            }))
+            return []
+          }) ?? []
           for (const draft of lost) {
             sawError = true
             await this.emit(input.workspace, input.runId, SkillEventSchema.parse({
@@ -585,7 +597,7 @@ export class SubprocessSkillRunner implements SkillRunner {
       this.deps.runTokens?.revoke(input.runId)
       this.deps.outputGate?.close(input.runId)
       // A run that never reached its completion still leaves no draft behind. Reporting it happened above, if it could.
-      await this.deps.discardRunDrafts?.(input.runId).catch(() => {})
+      await this.deps.discardRunDrafts?.(input.runId).catch((error: unknown) => runnerLog.warn({ err: error, runId: input.runId }, 'could not clear the run\'s proposal drafts'))
       this.deps.eventBus?.publish({
         type: 'run.completed',
         workspaceId: input.workspace.id,

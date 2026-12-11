@@ -16,7 +16,7 @@ import type {
 import type { Clock } from '../domain/Clock.js'
 import type { WorkspaceHistory } from '../domain/history/WorkspaceHistory.js'
 import type { ClarificationRepository } from '../domain/hitl/ClarificationRepository.js'
-import type { ProposalSubmission } from '../domain/hitl/Proposal.js'
+import type { ProposalFiling } from '../domain/hitl/Proposal.js'
 import type { ProposalRepository } from '../domain/hitl/ProposalRepository.js'
 import type { RunSubmissionRule } from '../domain/hitl/runSubmission.js'
 import type { ModelRepository } from '../domain/model/ModelRepository.js'
@@ -32,7 +32,7 @@ import type { WorkspaceService } from './WorkspaceService.js'
 import { SourceId, UserId } from '@braidhq/schema'
 import { ConflictError, ValidationError } from '../domain/errors.js'
 import { Clarification } from '../domain/hitl/Clarification.js'
-import { Proposal, UNNAMED_SKILL } from '../domain/hitl/Proposal.js'
+import { Proposal, UNNAMED_SKILL_MESSAGE } from '../domain/hitl/Proposal.js'
 import { clarificationSubmission, proposalSubmission } from '../domain/hitl/runSubmission.js'
 import { newClarificationCandidateId, newClarificationId, newProposalId } from '../domain/ids.js'
 import { runScope } from '../domain/skill/runScope.js'
@@ -172,13 +172,13 @@ export class HITLService {
   }
 
   /** `id` is the draft's, so the proposal keeps the id its writer already holds. */
-  async submitProposal(submission: ProposalSubmission): Promise<Proposal> {
+  async submitProposal(submission: ProposalFiling): Promise<Proposal> {
     await this.assertRunMaySubmit(submission.workspaceId, submission.skillRunId, proposalSubmission)
     await this.assertOperationsValid(submission.workspaceId, submission.operations)
     const run = await this.runBehind(submission.workspaceId, submission.skillRunId)
     const generatedBy = run?.record.skillId ?? submission.generatedBy
     if (!generatedBy)
-      throw new ValidationError(UNNAMED_SKILL)
+      throw new ValidationError(UNNAMED_SKILL_MESSAGE)
     const generatedAt = this.deps.clock.now()
     const sourceUnits = await this.scopeOf(run)
     const submitter = submission.submitterId ? await this.userDirectory.resolve(submission.submitterId) : null

@@ -403,7 +403,7 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
   })
   const proposalDraftService = new ProposalDraftService({
     hitlService,
-    // A draft belongs to a run, which does not outlive the process, so memory is where every deployment keeps it.
+    // Drafts are short-lived work in progress, and no durable store exists for them yet, so every composition keeps them in memory.
     draftRepository: new InMemoryProposalDraftRepository(),
     modelRepository,
     modelValidationService,
