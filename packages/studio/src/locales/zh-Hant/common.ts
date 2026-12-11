@@ -14,7 +14,7 @@ const common: typeof en = {
   retry: '重試',
   showList: '顯示清單',
   hideList: '收起清單',
-  pageLoaded: '已載入 {{loaded}} / 共 {{total}}',
+  pageLoaded: '已載入 {loaded} / 共 {total}',
   pageLoading: '載入中…',
   confirm: '確認',
   submit: '送出',

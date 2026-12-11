@@ -17,7 +17,7 @@ export const common = {
   showList: 'Show list',
   hideList: 'Hide list',
   // The foot of a list read a page at a time, saying how far it goes.
-  pageLoaded: '{{loaded}} of {{total}} loaded',
+  pageLoaded: '{loaded} of {total} loaded',
   pageLoading: 'Loading more…',
   confirm: 'Confirm',
   submit: 'Submit',
