@@ -8,7 +8,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { ListRow, ListRowMeta } from '@/components/ListRow'
 import { PageSentinel } from '@/components/PageSentinel'
 import { StatusBadge, statusDot } from '@/components/StatusBadge'
-import { SurfaceBand } from '@/components/SurfaceBand'
+import { PageCount, SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { useLocaleFormat } from '@/lib/i18n'
 import { usePagedReactorCycles, useReactorCycle } from '@/lib/queries'
@@ -113,6 +113,7 @@ export function ActivityPage({ workspaceId }: ActivityPageProps) {
               trailing={!compact && <CollapseListButton label={t('common.hideList')} onCollapse={() => setListHidden(true)} />}
             >
               <span className="truncate px-1 text-xs font-semibold text-foreground">{t('history.activity.reactorCycles')}</span>
+              {!list.isLoading && <PageCount loaded={list.items.length} total={list.total} />}
             </SurfaceBand>
             {list.isLoading && <p className="px-4 py-3 text-xs text-muted-foreground">{t('common.loading')}</p>}
             {list.error && <p className="px-4 py-3 text-xs text-danger-ink">{t('history.activity.failedToLoad')}</p>}

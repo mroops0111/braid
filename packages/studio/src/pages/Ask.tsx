@@ -1,7 +1,7 @@
 import type { AudienceDescriptor, EvidenceDetail, Locale, OutputForm, RunRecord, SessionGroup, SkillManifest } from '@braidhq/schema'
 import { formatReference, localize, NODE_REFERENCE_KIND, rendersBlocks } from '@braidhq/schema'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlignLeft, Check, ChevronDown, ChevronRight, Layers, Lock, MapIcon, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Search, Send, Share2, Trash2, X } from 'lucide-react'
+import { AlignLeft, Check, Layers, Lock, MapIcon, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Search, Send, Share2, Trash2, X } from 'lucide-react'
 import { DropdownMenu as DropdownPrimitive } from 'radix-ui'
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -44,7 +44,7 @@ import { useConversation, useTurns } from '@/lib/useRun'
 import { useSessionShareState } from '@/lib/useSessionShareState'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
-import { collapseDuplicateTitles, largestRegions, nodesNamedIn, withoutNode } from './askDerive'
+import { largestRegions, nodesNamedIn, withoutNode } from './askDerive'
 
 const ASK_CATEGORY = 'ask'
 const PROMPT_ID = 'ask-prompt'
@@ -122,34 +122,19 @@ function AnswerList({ workspaceId, skill, onCollapse }: {
   const { t } = useTranslation()
   const activeTurns = useTurns(workspaceId, skill.id)
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   // The server matches the title and the opening question, so the box asks it once the reader pauses rather than per keystroke.
   const searched = useDebounced(query.trim(), SEARCH_DELAY_MS)
   const answers = useConversations(workspaceId, skill.id, searched)
-  // Folded over what has loaded, so a title repeated across pages folds once its older conversations arrive.
-  const runs = collapseDuplicateTitles(answers.items)
   // Nothing asked at all, as against nothing matching, which only the unfiltered list can say.
   // Judged on the typed text as well as the settled one, so clearing a search keeps the box until the full list answers.
   const noAnswers = query === '' && searched === '' && !answers.isLoading && answers.total === 0
   const isActive = (group: SessionGroup): boolean => activeTurns.includes(group.records[0]?.runId ?? '')
 
-  function toggle(key: string): void {
-    setExpanded((current) => {
-      const next = new Set(current)
-      if (next.has(key))
-        next.delete(key)
-      else
-        next.add(key)
-      return next
-    })
-  }
-
-  const row = (group: SessionGroup, nested = false) => (
+  const row = (group: SessionGroup) => (
     <AnswerRow
       key={group.groupId}
       workspaceId={workspaceId}
       group={group}
-      nested={nested}
       active={isActive(group)}
       onOpen={() => runStore.setTurns(workspaceId, skill.id, group.records.map(record => record.runId))}
     />
@@ -159,6 +144,7 @@ function AnswerList({ workspaceId, skill, onCollapse }: {
     <>
       <SurfaceBand
         title={t('ask.answersHeading')}
+        count={answers.isLoading || noAnswers ? undefined : { loaded: answers.items.length, total: answers.total }}
         trailing={(
           <>
             <Button
@@ -195,35 +181,11 @@ function AnswerList({ workspaceId, skill, onCollapse }: {
             ? (
                 <EmptyState icon={MessageCircleQuestion} title={t('ask.noAnswersTitle')} description={t('ask.noAnswers')} />
               )
-            : runs.length === 0
+            : answers.items.length === 0
               ? <p className="px-4 py-3 text-xs text-muted-foreground">{t('ask.filterNoMatches')}</p>
               : (
                   <ul>
-                    {runs.map((run) => {
-                      // The open conversation is never folded away, or the list would hide where the reader is.
-                      const open = expanded.has(run.key) || run.older.some(isActive)
-                      return (
-                        <Fragment key={run.key}>
-                          {row(run.latest)}
-                          {run.older.length > 0 && (
-                            <li>
-                              <button
-                                type="button"
-                                aria-expanded={open}
-                                onClick={() => toggle(run.key)}
-                                className="flex w-full items-center gap-1.5 border-b border-border px-4 py-1.5 text-left text-2xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground pointer-coarse:min-h-9"
-                              >
-                                {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
-                                {open
-                                  ? t('ask.hideSameTitle', { count: run.older.length })
-                                  : t('ask.showSameTitle', { count: run.older.length })}
-                              </button>
-                            </li>
-                          )}
-                          {open && run.older.map(group => row(group, true))}
-                        </Fragment>
-                      )
-                    })}
+                    {answers.items.map(row)}
                   </ul>
                 )}
         <PageSentinel
@@ -256,12 +218,10 @@ function turnCount(group: SessionGroup): number {
  * while renaming and deleting follow the same rule the server applies,
  * which lets an owner tidy the workspace history as a whole.
  */
-function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
+function AnswerRow({ workspaceId, group, active, onOpen }: {
   workspaceId: string
   group: SessionGroup
   active: boolean
-  /** An earlier conversation under the same title as the row above it, set in so it reads as part of that row. */
-  nested?: boolean
   onOpen: () => void
 }) {
   const { t } = useTranslation()
@@ -434,7 +394,7 @@ function AnswerRow({ workspaceId, group, active, nested = false, onOpen }: {
 
   return (
     <>
-      <ListRow active={active} onClick={onOpen} className={cn('flex-col items-start gap-1', nested && 'pl-9')} trailing={menu}>
+      <ListRow active={active} onClick={onOpen} className="flex-col items-start gap-1" trailing={menu}>
         <div className="flex w-full items-start gap-2">
           <ListRowTitle><ReferenceLabel text={group.title ?? group.firstPrompt} /></ListRowTitle>
         </div>

@@ -7,41 +7,6 @@ export function answerTitle(group: SessionGroup): string {
   return group.title ?? group.firstPrompt
 }
 
-/** Conversations listed under one title, the latest first. */
-export interface TitleRun {
-  readonly key: string
-  readonly latest: SessionGroup
-  /** The rest under the same title, newest first, which the list folds behind a count. */
-  readonly older: readonly SessionGroup[]
-}
-
-function titleKey(group: SessionGroup): string {
-  return answerTitle(group).trim().replace(/\s+/g, ' ').toLocaleLowerCase()
-}
-
-/**
- * Folds conversations that share a title into one entry.
- *
- * The same question asked again lists as the same line, so a reader scanning for one sees it once.
- * Expects the newest first, as the conversations arrive, and keeps each title where its latest conversation sits.
- */
-export function collapseDuplicateTitles(groups: readonly SessionGroup[]): TitleRun[] {
-  const runs: Array<{ key: string, latest: SessionGroup, older: SessionGroup[] }> = []
-  const byKey = new Map<string, { older: SessionGroup[] }>()
-  for (const group of groups) {
-    const key = titleKey(group)
-    const open = byKey.get(key)
-    if (open) {
-      open.older.push(group)
-      continue
-    }
-    const run = { key: group.groupId, latest: group, older: [] as SessionGroup[] }
-    byKey.set(key, run)
-    runs.push(run)
-  }
-  return runs
-}
-
 /** One region of the domain a reader can start a question from. */
 export interface StartingRegion {
   readonly id: NodeId

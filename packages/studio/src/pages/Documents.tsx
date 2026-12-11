@@ -142,6 +142,7 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
           <>
             <SurfaceBand
               title={t('documents.listHeading')}
+              count={documents.isLoading ? undefined : { loaded: documents.items.length, total: documents.total }}
               trailing={(
                 <Button
                   variant="ghost"

@@ -223,6 +223,7 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
             <>
               <SurfaceBand
                 title={t('shell.surfaces.history')}
+                count={isLoading ? undefined : { loaded: commits.length, total }}
                 trailing={(
                   <>
                     {/* In the band rather than above the list, because a banner

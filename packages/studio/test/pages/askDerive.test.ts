@@ -1,24 +1,7 @@
-import type { GraphEdge, GraphNode, NodeTypeDescriptor, NodeTypeId, SessionGroup, SkillId } from '@braidhq/schema'
+import type { GraphEdge, GraphNode, NodeTypeDescriptor, NodeTypeId } from '@braidhq/schema'
 import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { collapseDuplicateTitles, largestRegions, nodesNamedIn, withoutNode } from '../../src/pages/askDerive'
-
-function group(groupId: string, firstPrompt: string, title: string | null = null): SessionGroup {
-  return { groupId, sessionId: groupId, records: [], firstPrompt, skillId: 'ask' as SkillId, lastStartedAt: '2026-01-01T00:00:00Z', title, startedBy: null }
-}
-
-describe('collapseDuplicateTitles', () => {
-  it('lists a repeated title once, under its latest conversation, with the rest behind it', () => {
-    const runs = collapseDuplicateTitles([
-      group('new', 'Explain Public Form'),
-      group('other', 'Explain Template'),
-      group('old', ' explain  public form'),
-    ])
-    expect(runs.map(run => run.latest.groupId)).toEqual(['new', 'other'])
-    expect(runs[0]!.older.map(one => one.groupId)).toEqual(['old'])
-    expect(runs[1]!.older).toEqual([])
-  })
-})
+import { largestRegions, nodesNamedIn, withoutNode } from '../../src/pages/askDerive'
 
 describe('largestRegions', () => {
   const types: NodeTypeDescriptor[] = [
