@@ -153,14 +153,19 @@ export const Proposal = HandoffOwner.extend({
 }).describe('A set of graph changes waiting on a person to apply or reject.').openapi('Proposal')
 export type Proposal = z.infer<typeof Proposal>
 
+/**
+ * Everything a proposal is filed with, as the service that stores it takes it.
+ *
+ * No route takes this whole. A caller writes a draft, whose fields are picked from here, and submits it.
+ */
 export const ProposalCreate = z.object({
   workspaceId: WorkspaceId,
   operations: z.array(GraphOperation).describe('The changes to make, applied together or not at all.'),
-  generatedBy: SkillId.optional().describe('Which skill produced this. The credential the call arrives with already identifies the run, so a run leaves it unset, and only a caller with no run sends it.'),
+  generatedBy: SkillId.optional().describe('Which skill produced this. A run is known by the credential it calls with and leaves it unset. A caller with no run must send it.'),
   rationale: proposalRationale,
   externalReferences: z.array(ExternalReference).optional().describe('Links out to the work this came from, such as the ticket that asked for it.'),
   clarificationId: ClarificationId.optional().describe('The clarification this proposal resolves, when it resolves one. Sending it closes that question once a person applies this, and leaving it out leaves the question open for somebody to answer twice.'),
-  skillRunId: SkillRunId.optional().describe('The run that produced this. Derived from the calling credential, so a run leaves it unset.'),
+  skillRunId: SkillRunId.optional().describe('The run that produced this, taken from its credential.'),
 }).describe('A set of graph changes to file for review.').openapi('ProposalCreate')
 export type ProposalCreate = z.infer<typeof ProposalCreate>
 
@@ -189,24 +194,26 @@ export type ProposalChange = z.infer<typeof ProposalChange>
 export const ProposalChangeKey = z.string().regex(/^(?:node|edge):.+$/).describe('Which change in a draft, as `node:<node id>` or `edge:<edge id>`, the id of the node or edge it targets.')
 export type ProposalChangeKey = z.infer<typeof ProposalChangeKey>
 
-const draftFields = {
-  rationale: proposalRationale,
-  externalReferences: z.array(ExternalReference).optional().describe('Links out to the work this came from, such as the ticket that asked for it.'),
-  clarificationId: ClarificationId.optional().describe('The clarification this proposal resolves, when it resolves one. Sending it closes that question once a person applies this, and leaving it out leaves the question open for somebody to answer twice.'),
-}
+export const ProposalDraftCreate = ProposalCreate.pick({
+  rationale: true,
+  externalReferences: true,
+  clarificationId: true,
+  generatedBy: true,
+}).describe('The proposal-level fields of a new draft. Its changes are put afterwards.').openapi('ProposalDraftCreate')
+export type ProposalDraftCreate = z.infer<typeof ProposalDraftCreate>
 
-export const ProposalDraftOpen = z.object({
-  ...draftFields,
-  generatedBy: SkillId.optional().describe('Which skill produced this. The credential the call arrives with already identifies the run, so a run leaves it unset, and only a caller with no run sends it.'),
-}).describe('The proposal-level fields of a new draft. Its changes are put afterwards.').openapi('ProposalDraftOpen')
-export type ProposalDraftOpen = z.infer<typeof ProposalDraftOpen>
-
-export const ProposalDraftUpdate = z.object(draftFields).partial().describe('The proposal-level fields to change, and only those. Anything left out keeps its current value.').openapi('ProposalDraftUpdate')
-export type ProposalDraftUpdate = z.infer<typeof ProposalDraftUpdate>
+export const ProposalDraftPatch = ProposalDraftCreate.omit({ generatedBy: true }).partial().describe('The proposal-level fields to change, and only those. Anything left out keeps its current value.').openapi('ProposalDraftPatch')
+export type ProposalDraftPatch = z.infer<typeof ProposalDraftPatch>
 
 export const ProposalDraftChanges = z.object({
-  changes: z.array(ProposalChange).min(1).describe('The changes to add. One already held for the same node or edge is replaced. Written together or not at all, and only when the draft still validates against the graph afterwards.'),
-}).describe('Changes to add to a draft or replace in it.').openapi('ProposalDraftChanges')
+  changes: z.array(ProposalChange).min(1).describe([
+    'The changes to put, at most one per node or edge in one call.',
+    'A node or edge being added carries its own `id`, which is what later changes and drops name it by.',
+    'An update to a node or edge the draft already changes is merged into that change.',
+    'Any other change replaces the one held for the same node or edge.',
+    'A bulk operation is sent as its singular changes.',
+  ].join(' ')),
+}).describe('Changes to put into a draft.').openapi('ProposalDraftChanges')
 export type ProposalDraftChanges = z.infer<typeof ProposalDraftChanges>
 
 export const ProposalDraftDrop = z.object({
@@ -216,17 +223,15 @@ export type ProposalDraftDrop = z.infer<typeof ProposalDraftDrop>
 
 export const ProposalDraftWrite = z.object({
   id: ProposalId,
-  keys: z.array(ProposalChangeKey).describe('The key of each change this call put, in the order they were sent, and empty after a drop. A node or edge sent without an id has one assigned here.'),
+  keys: z.array(ProposalChangeKey).describe('The keys this call put or dropped, in the order they were sent.'),
   changeCount: z.number().int().nonnegative().describe('How many changes the draft holds now.'),
-  issues: z.array(ValidationIssue).describe('What validation found on the changes this call touched, warnings included. An error here never appears, since a write that leaves one is refused.'),
+  issues: z.array(ValidationIssue).describe('What validation finds on the changes this call touched, plus anything it newly caused elsewhere in the draft. Errors are kept in the draft and block submitting until fixed. Warnings do not.'),
 }).describe('What a write to a draft left it holding.').openapi('ProposalDraftWrite')
 export type ProposalDraftWrite = z.infer<typeof ProposalDraftWrite>
 
-export const ProposalDraft = z.object({
+export const ProposalDraft = ProposalDraftCreate.extend({
   id: ProposalId.describe('The draft\'s id, which the proposal keeps once submitted.'),
   workspaceId: WorkspaceId,
-  ...draftFields,
-  generatedBy: SkillId.optional(),
   changes: z.array(z.object({
     key: ProposalChangeKey,
     change: ProposalChange,
