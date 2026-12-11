@@ -1,4 +1,4 @@
-import type { AgentPlugin, OntologyPlugin, RunDraftCleanup, SourceLoaderPlugin, StoragePlugin, ViewGeneratorPlugin } from '@braidhq/core'
+import type { AgentPlugin, OntologyPlugin, ProposalDraftService, SourceLoaderPlugin, StoragePlugin, ViewGeneratorPlugin } from '@braidhq/core'
 import type { AbsolutePath, AgentBindingDescriptor, AgentEffort, OntologyId, OutputForm, RenderCallName, SkillCategory, StorageKind, WorkspaceId } from '@braidhq/schema'
 import type { AppDependencies } from './composeApp.js'
 import type { LoginProvider } from './infrastructure/auth/LoginProvider.js'
@@ -369,7 +369,7 @@ export async function composeFsAppWithRegistry(
   const outputGate = new RunOutputGate()
   // The draft service is built inside composeApp, after the runner that clears a run's drafts when the run ends,
   // so the runner reaches it through this binding, set once composeApp returns.
-  let proposalDrafts: RunDraftCleanup | undefined
+  let proposalDrafts: ProposalDraftService | undefined
   const accessTokenVerifiers = [
     runTokens,
     ...(oidcIssuer
@@ -530,7 +530,11 @@ export async function composeFsAppWithRegistry(
   const skillRunner = new SubprocessSkillRunner({
     runTokens,
     outputGate,
-    draftCleanup: { discardRun: async runId => proposalDrafts?.discardRun(runId) ?? [] },
+    discardRunDrafts: async (runId) => {
+      if (!proposalDrafts)
+        throw new Error('The proposal draft service is not wired yet, so a run ended before composition finished.')
+      return proposalDrafts.discardRun(runId)
+    },
     skillRegistry,
     buildAgentBinding: descriptor => pluginRegistry.requireAgentPlugin(descriptor.kind).createBinding(descriptor),
     defaultAgent,

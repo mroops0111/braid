@@ -7,7 +7,6 @@ import type {
   EmbeddingRepository,
   ModelRepository,
   ModelSerializer,
-  ProposalDraftRepository,
   ProposalRepository,
   ReactorCycleRepository,
   RunRepository,
@@ -250,7 +249,6 @@ export interface ComposeOptions {
    * Wired where skills run, absent in a composition that has none.
    */
   readonly outputGate?: RunOutputGate
-  readonly proposalDraftRepository?: ProposalDraftRepository
   /**
    * Credentials this composition accepts, beyond the sessions Braid issues.
    * A running skill's own token is one,
@@ -405,7 +403,8 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
   })
   const proposalDraftService = new ProposalDraftService({
     hitlService,
-    draftRepository: options.proposalDraftRepository ?? new InMemoryProposalDraftRepository(),
+    // A draft belongs to a run, which does not outlive the process, so memory is where every deployment keeps it.
+    draftRepository: new InMemoryProposalDraftRepository(),
     modelRepository,
     modelValidationService,
     workspaceService,

@@ -1,4 +1,4 @@
-import type { GraphOperation, ProposalChange } from '@braidhq/schema'
+import type { GraphOperation } from '@braidhq/schema'
 
 /** What a test hands over, shaped like the whole proposal it means to file. */
 export interface ProposalToFile {
@@ -42,7 +42,8 @@ export async function fileProposal(
   return app.request(`${base}/${id}/submit`, { method: 'POST', headers: send })
 }
 
-function singular(operation: GraphOperation): ProposalChange[] {
+/** The singular changes a bulk operation stands for, as a request body carries them, so the server validates them as it would any caller's. */
+function singular(operation: GraphOperation): unknown[] {
   switch (operation.operation) {
     case 'addNodes':
       return operation.payloads.map(payload => ({ operation: 'addNode', payload }))
@@ -62,6 +63,9 @@ function singular(operation: GraphOperation): ProposalChange[] {
     case 'addEdge':
     case 'removeEdge':
     case 'updateEdge':
+      return [operation]
+    // A name no operation has is passed through as it is, so the server is the one to refuse it.
+    default:
       return [operation]
   }
 }

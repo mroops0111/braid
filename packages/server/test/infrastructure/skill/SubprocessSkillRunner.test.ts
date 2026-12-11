@@ -6,7 +6,6 @@ import { ClaudeCodeAgentBinding } from '@braidhq/agent-claude-code'
 import {
   type AgentBinding,
   ConflictError,
-  type RunDraftCleanup,
   ServiceUnavailableError,
   SkillManifest,
   type SkillRegistry,
@@ -14,11 +13,11 @@ import {
   type Workspace,
   type WorkspaceEventBus,
 } from '@braidhq/core'
-import { ProposalId, UserId } from '@braidhq/schema'
+import { UserId } from '@braidhq/schema'
 import { T0 } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { FsRunRepository } from '../../../src/infrastructure/skill/FsRunRepository.js'
-import { SubprocessSkillRunner } from '../../../src/infrastructure/skill/SubprocessSkillRunner.js'
+import { SubprocessSkillRunner, type SubprocessSkillRunnerDeps } from '../../../src/infrastructure/skill/SubprocessSkillRunner.js'
 import { DEFAULT_AGENT_BINDING, makeWorkspace } from '../../helpers/fakes.js'
 import { createMockSpawn, type MockSpawnRecord, type MockSpawnScript } from '../../helpers/mockSpawn.js'
 import { makeSkillFileContents } from '../../helpers/skillFixtures.js'
@@ -42,7 +41,7 @@ interface BuildRunnerInput {
   readonly category?: SkillCategory
   readonly forms?: readonly OutputForm[]
   readonly calls?: readonly RenderCallName[]
-  readonly draftCleanup?: RunDraftCleanup
+  readonly discardRunDrafts?: SubprocessSkillRunnerDeps['discardRunDrafts']
 }
 
 interface BuiltRunner {
@@ -77,7 +76,7 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.clock ? { clock: input.clock } : {}),
     ...(input.coreGateway ? { coreGateway: input.coreGateway } : {}),
     ...(input.resolveSourceRoles ? { resolveSourceRoles: input.resolveSourceRoles } : {}),
-    ...(input.draftCleanup ? { draftCleanup: input.draftCleanup } : {}),
+    ...(input.discardRunDrafts ? { discardRunDrafts: input.discardRunDrafts } : {}),
   })
   const workspace = makeWorkspace({ rootPath: input.rootPath })
   return { runner, workspace, invocations, skillRegistry, runRepository, endAll }
@@ -310,27 +309,32 @@ describe('SubprocessSkillRunner', () => {
 
   // A draft is work nobody has seen, and the run was the only one who could finish it.
   // Ending quietly would read as a run that had nothing to propose.
-  it('says a draft its run left unsubmitted was discarded, before the run completes', async () => {
-    const left: Array<{ id: ProposalId, changeCount: number }> = [
-      { id: ProposalId.parse('proposal-left'), changeCount: 1 },
-      { id: ProposalId.parse('proposal-empty'), changeCount: 0 },
-    ]
+  it('says a draft its run left holding changes was discarded, before the run completes', async () => {
     const asked: SkillRunId[] = []
-    const draftCleanup: RunDraftCleanup = {
-      discardRun: async (runId) => {
-        asked.push(runId)
-        return left.splice(0)
-      },
+    const discardRunDrafts = async (runId: SkillRunId) => {
+      asked.push(runId)
+      return asked.length === 1 ? [{ id: 'proposal-left', changeCount: 1 }] : []
     }
-    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), draftCleanup })
+    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), discardRunDrafts })
 
     const { runId, events } = await collectUntilCompleted(runner, workspace)
 
-    const errors = events.filter(event => event.type === 'error')
     expect(events.at(-1)?.type).toBe('completed')
-    // An empty draft lost nothing, so only the one that held a change is reported.
-    expect(errors).toEqual([expect.objectContaining({ message: expect.stringContaining('"proposal-left", which held 1 change.') })])
+    expect(events.filter(event => event.type === 'error')).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('"proposal-left", which held 1 change.') }),
+    ])
     expect(asked[0]).toBe(runId)
+  })
+
+  it('completes the run when throwing its drafts away fails', async () => {
+    const discardRunDrafts = async () => {
+      throw new Error('store unavailable')
+    }
+    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), discardRunDrafts })
+
+    const { events } = await collectUntilCompleted(runner, workspace)
+
+    expect(events.map(event => event.type)).toEqual(['started', 'completed'])
   })
 
   it('forwards non-zero subprocess exit code into the completed event', async () => {

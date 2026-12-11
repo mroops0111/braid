@@ -27,7 +27,7 @@ export interface ProposalDraftsRouterDeps {
 }
 
 const DraftIdParam = WorkspaceIdParam.extend({
-  draftId: ProposalId.describe('The draft, as `draftProposal` returned its id. Gone once submitted or discarded, and when the run that opened it ends.')
+  draftId: ProposalId.describe('The draft, as opening it returned its id. Gone once submitted or discarded, and when the run that opened it ends.')
     .openapi({ param: { name: 'draftId', in: 'path' } }),
 })
 
@@ -80,6 +80,7 @@ const getProposalDraftRoute = createRoute(forRuns({
   request: { params: DraftIdParam },
   responses: {
     200: DraftResponse,
+    403: ForbiddenResponse,
     404: NotFoundResponse,
   },
 }, ['build']))
@@ -98,6 +99,7 @@ const updateProposalDraftRoute = createRoute(forRuns({
   responses: {
     200: DraftResponse,
     400: ValidationFailureResponse,
+    403: ForbiddenResponse,
     404: NotFoundResponse,
   },
 }, ['build']))
@@ -120,6 +122,7 @@ const putProposalChangesRoute = createRoute(forRuns({
   responses: {
     200: WriteResponse,
     400: RefusedWriteResponse,
+    403: ForbiddenResponse,
     404: NotFoundResponse,
   },
 }, ['build']))
@@ -138,6 +141,7 @@ const dropProposalChangesRoute = createRoute(forRuns({
   responses: {
     200: WriteResponse,
     400: RefusedWriteResponse,
+    403: ForbiddenResponse,
     404: NotFoundResponse,
   },
 }, ['build']))
@@ -155,7 +159,11 @@ const submitProposalDraftRoute = createRoute(forRuns({
       description: 'The saved proposal.',
       content: { 'application/json': { schema: Proposal } },
     },
-    400: ValidationFailureResponse,
+    400: {
+      description: 'Validation still finds an error in the draft. `issues[]` names each, and the draft is kept for a put to fix them.',
+      content: ProblemJsonResponseContent,
+    },
+    403: ForbiddenResponse,
     404: NotFoundResponse,
     409: {
       description: 'The run may not file a proposal now, such as one that already filed one or is waiting on its own question.',
@@ -174,6 +182,7 @@ const discardProposalDraftRoute = createRoute(forRuns({
   request: { params: DraftIdParam },
   responses: {
     204: { description: 'The draft is gone.' },
+    403: ForbiddenResponse,
     404: NotFoundResponse,
   },
 }, ['build']))
@@ -184,7 +193,7 @@ const discardProposalDraftRoute = createRoute(forRuns({
  * A run is let through, since starting it already passed `skill.run` for its skill.
  */
 const handoffWrite = requirePermission('handoff.write')
-const personMayDraft: MiddlewareHandler = async (context, next) => {
+const runOrHandoffWriter: MiddlewareHandler = async (context, next) => {
   if (getSkillRunId(context))
     return next()
   return handoffWrite(context, next)
@@ -193,7 +202,7 @@ const personMayDraft: MiddlewareHandler = async (context, next) => {
 export function createProposalDraftsRouter(deps: ProposalDraftsRouterDeps): OpenAPIHono {
   const router = new OpenAPIHono()
   const drafts = deps.proposalDraftService
-  router.use('*', personMayDraft)
+  router.use('*', runOrHandoffWriter)
 
   router.openapi(draftProposalRoute, async (context) => {
     deps.outputGate?.assertMayPropose(getSkillRunId(context))
