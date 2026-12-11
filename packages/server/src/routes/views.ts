@@ -1,10 +1,11 @@
 import type { SkillRegistry, ViewService, WorkspaceRepository } from '@braidhq/core'
-import { GeneratedView, GenerateViewRequest, GenerateViewResponse, ListViewsResponse, ViewContent } from '@braidhq/schema'
+import { paginate } from '@braidhq/core'
+import { DocumentGroup, GeneratedView, GenerateViewRequest, GenerateViewResponse, ListViewsResponse, ViewContent } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { extractBearerToken, getUserId } from '../middleware/auth.js'
 import { requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { ConflictResponse, NotFoundResponse, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { ConflictResponse, forRuns, NotFoundResponse, Page, PageQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { loadWorkspaceById } from './helpers.js'
 
 export interface ViewsRouterDeps {
@@ -43,6 +44,27 @@ const listRoute = createRoute({
     },
   },
 })
+
+const DocumentsQuery = PageQuery.extend({
+  q: z.string().optional().openapi({ description: 'Keep subjects whose name or id holds this text, ignoring case.' }),
+})
+
+// Studio's document list, which no run is shown. A run reads what it needs through listViews.
+const listDocumentsRoute = createRoute(forRuns({
+  method: 'get',
+  path: '/documents',
+  operationId: 'listDocuments',
+  summary: 'Page through the documents written out of this workspace, gathered under their subjects.',
+  description: 'One entry per subject, carrying every form written out of it, newest written first. A page never splits a subject\'s forms.',
+  tags: ['views'],
+  request: { params: WorkspaceIdParam, query: DocumentsQuery },
+  responses: {
+    200: {
+      description: 'A page of subjects with their documents.',
+      content: { 'application/json': { schema: Page(DocumentGroup, 'DocumentGroupListResponse') } },
+    },
+  },
+}, []))
 
 const readRoute = createRoute({
   method: 'get',
@@ -103,6 +125,12 @@ export function createViewsRouter(deps: ViewsRouterDeps): OpenAPIHono {
   router.openapi(listRoute, async (context) => {
     const items = await deps.viewService.list(getWorkspaceId(context))
     return context.json({ items: [...items] }, 200)
+  })
+
+  router.openapi(listDocumentsRoute, async (context) => {
+    const { q, limit, offset } = context.req.valid('query')
+    const groups = await deps.viewService.documents(getWorkspaceId(context), q ?? '')
+    return context.json(paginate(groups, limit, offset), 200)
   })
 
   router.openapi(readRoute, async (context) => {

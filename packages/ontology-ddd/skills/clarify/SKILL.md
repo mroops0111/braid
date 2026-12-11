@@ -49,7 +49,7 @@ The reviewer's chosen candidate is the contract. You do not reinvent the answer.
 2. Parse `$ARGUMENTS`:
 3. Fetch the current graph snapshot via `braid-core` once and cache it locally; subsequent sanity checks compare candidate ops against this snapshot without refetching per op.
    - A specific clarification id: process that one.
-   - `all` or empty: use the `braid-core` clarification-list capability with `status: 'answered'` and iterate.
+   - `all` or empty: use the `braid-core` clarification-list capability with `status: 'answered'` and iterate. The list returns one page of 20 with a `total`, so raise `offset` by the items returned until it reaches `total`.
 
 ## Procedure
 

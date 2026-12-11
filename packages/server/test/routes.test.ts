@@ -6,7 +6,9 @@ import type {
   NodeTypeId,
   ProposalId,
   SkillId,
+  SkillRunId,
   SourceRole,
+  Timestamp,
   UserId,
   WorkspaceId,
 } from '@braidhq/schema'
@@ -40,6 +42,8 @@ function makeProposal(overrides: {
   workspaceId?: WorkspaceId
   status?: 'pending' | 'applied' | 'rejected'
   operations?: ConstructorParameters<typeof Proposal>[0]['operations']
+  generatedAt?: string
+  skillRunId?: string
 } = {}): Proposal {
   return new Proposal({
     id: (overrides.id ?? 'p-1') as ProposalId,
@@ -47,9 +51,10 @@ function makeProposal(overrides: {
     status: overrides.status ?? 'pending',
     operations: overrides.operations ?? [],
     generatedBy: 'extract' as SkillId,
-    generatedAt: T0,
+    generatedAt: (overrides.generatedAt ?? T0) as Timestamp,
     rationale: 'r',
     owner: 'system',
+    ...(overrides.skillRunId ? { skillRunId: overrides.skillRunId as SkillRunId } : {}),
   })
 }
 
@@ -230,15 +235,46 @@ describe('GET /workspaces/:ws/proposals', () => {
     expect(item).toMatchObject({ id: 'p-1', changeCounts: { addNode: 1, removeEdge: 0 } })
   })
 
-  it('lists whole proposals, operations included, when the caller asks for the full view', async () => {
+  it('pages newest first, twenty by default, and says how many matched in all', async () => {
     const { app, deps } = await buildTestApp()
-    await deps.proposalRepository.save(withOneNode())
+    for (let index = 0; index < 25; index++)
+      await deps.proposalRepository.save(makeProposal({ id: `p-${index}`, generatedAt: `2026-01-01T00:00:${String(index).padStart(2, '0')}.000Z` }))
 
-    const response = await app.request(`/workspaces/${workspaceId}/proposals?view=full`)
+    const first = await readJson<ListBody<{ id: string }> & { total: number }>(await app.request(`/workspaces/${workspaceId}/proposals`))
+    const rest = await readJson<ListBody<{ id: string }> & { total: number }>(await app.request(`/workspaces/${workspaceId}/proposals?offset=20`))
 
-    const [item] = (await readJson<ListBody<Record<string, unknown>>>(response)).items
-    expect(item).toMatchObject({ id: 'p-1', operations: [{ operation: 'addNode' }] })
-    expect(item).not.toHaveProperty('changeCounts')
+    expect(first.total).toBe(25)
+    expect(first.items).toHaveLength(20)
+    expect(first.items[0]?.id).toBe('p-24')
+    expect(rest.items.map(item => item.id)).toEqual(['p-4', 'p-3', 'p-2', 'p-1', 'p-0'])
+  })
+
+  it('keeps only what one run filed when asked by run', async () => {
+    const { app, deps } = await buildTestApp()
+    await deps.proposalRepository.save(makeProposal({ id: 'p-mine', skillRunId: 'run-1' }))
+    await deps.proposalRepository.save(makeProposal({ id: 'p-other', skillRunId: 'run-2' }))
+
+    const body = await readJson<ListBody<{ id: string }> & { total: number }>(await app.request(`/workspaces/${workspaceId}/proposals?skillRunId=run-1`))
+
+    expect(body).toMatchObject({ total: 1, items: [{ id: 'p-mine' }] })
+  })
+
+  it('refuses a page larger than one call may return', async () => {
+    const { app } = await buildTestApp()
+
+    expect((await app.request(`/workspaces/${workspaceId}/proposals?limit=101`)).status).toBe(400)
+  })
+})
+
+describe('GET /workspaces/:ws/clarifications', () => {
+  it('keeps only one run\'s questions when asked by run, and counts them', async () => {
+    const { app, deps } = await buildTestApp()
+    await deps.clarificationRepository.save(makeClarification(workspaceId, { id: 'ct-mine', skillRunId: 'run-1' }))
+    await deps.clarificationRepository.save(makeClarification(workspaceId, { id: 'ct-other', skillRunId: 'run-2' }))
+
+    const body = await readJson<ListBody<{ id: string }> & { total: number }>(await app.request(`/workspaces/${workspaceId}/clarifications?status=pending&skillRunId=run-1`))
+
+    expect(body).toMatchObject({ total: 1, items: [{ id: 'ct-mine' }] })
   })
 })
 
@@ -395,6 +431,8 @@ describe('list endpoints return their empty shape for a fresh workspace', () => 
     { path: `/workspaces/${workspaceId}/nodes`, empty: { items: [], total: 0 } },
     { path: `/workspaces/${workspaceId}/edges`, empty: { items: [] } },
     { path: `/workspaces/${workspaceId}/source-unit-states`, empty: { items: [] } },
+    { path: `/workspaces/${workspaceId}/proposals`, empty: { items: [], total: 0 } },
+    { path: `/workspaces/${workspaceId}/clarifications`, empty: { items: [], total: 0 } },
   ] as const
 
   it.each(cases)('GET $path returns 200 + $empty', async ({ path, empty }) => {

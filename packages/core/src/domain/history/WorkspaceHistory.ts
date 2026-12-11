@@ -9,15 +9,19 @@ import type {
 import type { Workspace } from '../workspace/Workspace.js'
 
 export interface ListCommitsOptions {
-  readonly since?: CommitSha
   readonly limit?: number
+  /** How many of the newest to skip, for reading past the first page. */
+  readonly offset?: number
 }
 
 export interface WorkspaceHistory {
   ensureInitialised: (workspace: Workspace) => Promise<void>
   /** No-op (returns current HEAD) when working tree is clean. */
   commit: (workspace: Workspace, message: CommitMessage) => Promise<CommitSha>
+  /** Newest first. */
   listCommits: (workspace: Workspace, options?: ListCommitsOptions) => Promise<readonly CommitMeta[]>
+  /** Every commit `listCommits` could return, so a reader knows how far the pages go. */
+  countCommits: (workspace: Workspace) => Promise<number>
   getCommit: (workspace: Workspace, sha: CommitSha) => Promise<CommitMeta | null>
   getCommitDiff: (workspace: Workspace, sha: CommitSha) => Promise<readonly FileDiff[]>
   /**

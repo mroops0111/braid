@@ -159,6 +159,20 @@ export const GeneratedView = z.object({
 }).openapi('GeneratedView')
 export type GeneratedView = z.infer<typeof GeneratedView>
 
+/** Everything written out of one subject, however many forms of it there are. */
+export const DocumentGroup = z.object({
+  kind: ViewKind,
+  subject: NodeId,
+  views: z.array(GeneratedView).describe('One per form, sorted by form.'),
+  /**
+   * Whether the graph has moved on since these were written.
+   * Said over the subject rather than over each form, because one subject projects into one material,
+   * so every form of it goes out of date together or not at all.
+   */
+  stale: z.boolean(),
+}).openapi('DocumentGroup')
+export type DocumentGroup = z.infer<typeof DocumentGroup>
+
 export const ListViewsResponse = z.object({
   items: z.array(GeneratedView),
 }).openapi('ListViewsResponse')

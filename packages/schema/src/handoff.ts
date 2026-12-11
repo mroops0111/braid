@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Actor, UserId, WorkspaceId } from './common.js'
+import { Actor, SkillRunId, UserId, WorkspaceId } from './common.js'
 import { UserKind } from './user.js'
 
 /**
@@ -40,8 +40,7 @@ export type HandoffOwner = z.infer<typeof HandoffOwner>
  */
 export const HandoffFilter = z.object({
   workspaceId: WorkspaceId.optional(),
-  limit: z.number().int().positive().optional(),
-  offset: z.number().int().nonnegative().optional(),
   viewerId: UserId.optional(),
+  skillRunId: SkillRunId.optional().describe('Keep only what this run produced.'),
 })
 export type HandoffFilter = z.infer<typeof HandoffFilter>

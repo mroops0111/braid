@@ -177,9 +177,6 @@ export const ProposalSummary = Proposal.omit({ operations: true }).extend({
 }).describe('A proposal without its operations, counted by kind of change instead. Fetch the proposal by id to read its operations.').openapi('ProposalSummary')
 export type ProposalSummary = z.infer<typeof ProposalSummary>
 
-export const ProposalListView = z.enum(['summary', 'full']).describe('`summary` lists each proposal without its operations, counted by kind instead. `full` includes the operations, for a reviewer\'s queue that previews them.')
-export type ProposalListView = z.infer<typeof ProposalListView>
-
 /**
  * Everything a proposal is filed with, as the service that stores it takes it.
  *

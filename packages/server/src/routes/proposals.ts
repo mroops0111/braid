@@ -1,21 +1,19 @@
 import type { HITLService, ModelRepository, ModelValidationService, Proposal as ProposalEntity, ProposalRepository, WorkspaceService } from '@braidhq/core'
 import type { Context } from 'hono'
-import { handoffVisibleTo, NotFoundError } from '@braidhq/core'
-import { Proposal, ProposalId, ProposalListView, ProposalStatus, ProposalSummary, UserId, ValidationResult } from '@braidhq/schema'
+import { handoffVisibleTo, NotFoundError, paginate } from '@braidhq/core'
+import { Proposal, ProposalId, ProposalStatus, ProposalSummary, SkillRunId, UserId, ValidationResult } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { defaultPermissionRegistry } from '../policy/index.js'
-import { forRuns, NotFoundResponse, WorkspaceIdParam } from './_shared.js'
+import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
+import { forRuns, NotFoundResponse, Page, PageQuery, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
-const ListQuery = z.object({
+const ListQuery = PageQuery.extend({
   status: z.union([ProposalStatus, z.array(ProposalStatus)]).optional().openapi({ description: 'Filter by proposal status. Pass one or many.' }),
-  limit: z.coerce.number().int().positive().optional().describe('How many to return at most, newest first. Absent returns the server\'s own page size.'),
-  offset: z.coerce.number().int().nonnegative().optional().describe('How many to skip before returning any, for reading past the first page.'),
+  skillRunId: SkillRunId.optional().openapi({ description: 'Keep only what this run filed.' }),
   showAll: z.coerce.boolean().optional().openapi({ description: 'Requires workspace.manage: drop the personal filter, so every member\'s unsettled work is visible.' }),
-  view: ProposalListView.default('summary'),
 })
 
 // Body `userId` is a back-compat shim.
@@ -37,9 +35,7 @@ const ProposalIdParam = WorkspaceIdParam.extend({
   proposalId: ProposalId.openapi({ param: { name: 'proposalId', in: 'path' } }),
 })
 
-const ProposalListResponse = z.object({
-  items: z.array(z.union([ProposalSummary, Proposal])).describe('Summaries, or whole proposals under the `full` view.'),
-}).openapi('ProposalListResponse')
+const ProposalListResponse = Page(ProposalSummary, 'ProposalListResponse')
 
 export interface ProposalsRouterDeps {
   hitlService: HITLService
@@ -53,8 +49,8 @@ const listProposalsRoute = createRoute({
   method: 'get',
   path: '/',
   operationId: 'listProposals',
-  summary: 'List proposals for a workspace, optionally filtered by status.',
-  description: 'Each proposal comes as a summary, counted by kind of change, unless the `full` view is asked for. Fetch one proposal by id to read its operations.',
+  summary: 'List proposals for a workspace, newest first, optionally filtered by status.',
+  description: 'Each proposal comes as a summary, counted by kind of change. Fetch one proposal by id to read its operations.',
   tags: ['proposals'],
   request: {
     params: WorkspaceIdParam,
@@ -148,12 +144,6 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
   router.use('/:proposalId/apply', requirePermission('handoff.write'))
   router.use('/:proposalId/reject', requirePermission('handoff.write'))
 
-  /** Whether this caller sees every member's work, rather than only their own. */
-  function seesEveryone(context: Context): boolean {
-    const viewer = getViewerContext(context)
-    return viewer !== undefined && defaultPermissionRegistry.can('workspace.manage', viewer)
-  }
-
   /**
    * Refuse a proposal that belongs to somebody else.
    *
@@ -168,22 +158,17 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
 
   router.openapi(listProposalsRoute, async (context) => {
     const workspaceId = getWorkspaceId(context)
-    const { status, limit, offset, showAll, view } = context.req.valid('query')
+    const { status, skillRunId, limit, offset, showAll } = context.req.valid('query')
     const statuses = status === undefined ? undefined : Array.isArray(status) ? status : [status]
-    // Show All is the one way to read another person's unsettled work, so everyone else is narrowed whatever they send.
-    // No viewer is an open composition (in-memory), which narrows nothing.
-    const viewerId = (!getViewerContext(context) || (showAll && seesEveryone(context)))
-      ? undefined
-      : getUserId(context)
+    const viewerId = handoffViewerId(context, showAll)
     const proposals = await deps.proposalRepository.list({
       workspaceId,
       statuses,
-      limit,
-      offset,
+      ...(skillRunId ? { skillRunId } : {}),
       ...(viewerId ? { viewerId } : {}),
     })
-    const items = proposals.map(proposal => view === 'full' ? proposal.toData() : proposal.toSummary())
-    return context.json({ items }, 200)
+    const page = paginate(proposals, limit, offset)
+    return context.json({ items: page.items.map(proposal => proposal.toSummary()), total: page.total }, 200)
   })
 
   router.openapi(getProposalRoute, async (context) => {

@@ -1,20 +1,19 @@
 import type { Clarification as ClarificationEntity, ClarificationRepository, HITLService } from '@braidhq/core'
 import type { Context } from 'hono'
 import type { RunOutputGate } from '../infrastructure/skill/RunOutputGate.js'
-import { handoffVisibleTo, newClarificationCandidateId, NotFoundError } from '@braidhq/core'
-import { Clarification, ClarificationCandidateId, ClarificationCreateBody, ClarificationId, ClarificationStatus, ProposalId, UserId } from '@braidhq/schema'
+import { handoffVisibleTo, newClarificationCandidateId, NotFoundError, paginate } from '@braidhq/core'
+import { Clarification, ClarificationCandidateId, ClarificationCreateBody, ClarificationId, ClarificationStatus, ProposalId, SkillRunId, UserId } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getSkillRunId, getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { defaultPermissionRegistry } from '../policy/index.js'
-import { forRuns, NotFoundResponse, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
+import { forRuns, NotFoundResponse, Page, PageQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
-const ListQuery = z.object({
+const ListQuery = PageQuery.extend({
   status: z.union([ClarificationStatus, z.array(ClarificationStatus)]).optional().openapi({ description: 'Filter by clarification status. Pass one or many.' }),
-  limit: z.coerce.number().int().positive().optional().describe('How many to return at most, newest first. Absent returns the server\'s own page size.'),
-  offset: z.coerce.number().int().nonnegative().optional().describe('How many to skip before returning any, for reading past the first page.'),
+  skillRunId: SkillRunId.optional().openapi({ description: 'Keep only what this run asked.' }),
   showAll: z.coerce.boolean().optional().openapi({ description: 'Requires workspace.manage: drop the personal filter, so every member\'s open questions are visible.' }),
 })
 
@@ -57,9 +56,7 @@ const ClarificationIdParam = WorkspaceIdParam.extend({
   clarificationId: ClarificationId.openapi({ param: { name: 'clarificationId', in: 'path' } }),
 })
 
-const ClarificationListResponse = z.object({
-  items: z.array(Clarification),
-}).openapi('ClarificationListResponse')
+const ClarificationListResponse = Page(Clarification, 'ClarificationListResponse')
 
 export interface ClarificationRouterDeps {
   hitlService: HITLService
@@ -95,7 +92,7 @@ const listClarificationRoute = createRoute({
   method: 'get',
   path: '/',
   operationId: 'listClarifications',
-  summary: 'List clarifications for a workspace, optionally filtered by status.',
+  summary: 'List clarifications for a workspace, newest first, optionally filtered by status.',
   tags: ['clarify'],
   request: {
     params: WorkspaceIdParam,
@@ -229,12 +226,6 @@ export function createClarificationRouter(deps: ClarificationRouterDeps): OpenAP
   router.use('/:clarificationId/skip', requirePermission('handoff.write'))
   router.use('/:clarificationId/defer', requirePermission('handoff.write'))
 
-  /** Whether this caller sees every member's work, rather than only their own. */
-  function seesEveryone(context: Context): boolean {
-    const viewer = getViewerContext(context)
-    return viewer !== undefined && defaultPermissionRegistry.can('workspace.manage', viewer)
-  }
-
   /**
    * Refuse a clarification that belongs to somebody else.
    *
@@ -273,21 +264,17 @@ export function createClarificationRouter(deps: ClarificationRouterDeps): OpenAP
 
   router.openapi(listClarificationRoute, async (context) => {
     const workspaceId = getWorkspaceId(context)
-    const { status, limit, offset, showAll } = context.req.valid('query')
+    const { status, skillRunId, limit, offset, showAll } = context.req.valid('query')
     const statuses = status === undefined ? undefined : Array.isArray(status) ? status : [status]
-    // Show All is the one way to read another person's unsettled work, so everyone else is narrowed whatever they send.
-    // No viewer is an open composition (in-memory), which narrows nothing.
-    const viewerId = (!getViewerContext(context) || (showAll && seesEveryone(context)))
-      ? undefined
-      : getUserId(context)
+    const viewerId = handoffViewerId(context, showAll)
     const clarifications = await deps.clarificationRepository.list({
       workspaceId,
       statuses,
-      limit,
-      offset,
+      ...(skillRunId ? { skillRunId } : {}),
       ...(viewerId ? { viewerId } : {}),
     })
-    return context.json({ items: clarifications.map(clarification => clarification.toData()) }, 200)
+    const page = paginate(clarifications, limit, offset)
+    return context.json({ items: page.items.map(clarification => clarification.toData()), total: page.total }, 200)
   })
 
   router.openapi(getClarificationRoute, async (context) => {

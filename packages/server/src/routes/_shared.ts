@@ -14,6 +14,33 @@ export const WorkspaceIdParam = z.object({
   }),
 })
 
+// A list returns this many unless asked for more, so an unbounded one cannot fill a caller's context by default.
+export const DEFAULT_PAGE_SIZE = 20
+// A ceiling on what one call can cost a caller's context.
+export const MAX_PAGE_SIZE = 100
+
+/** The paging every list shares, newest first unless the list says otherwise. */
+export const PageQuery = z.object({
+  limit: z.coerce.number().int().positive().max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).openapi({
+    description: `How many to return at most. Defaults to ${DEFAULT_PAGE_SIZE}, and ${MAX_PAGE_SIZE} is the most one call returns.`,
+  }),
+  offset: z.coerce.number().int().nonnegative().default(0).openapi({
+    description: 'How many to skip before returning any, for reading past the first page. Read on while `offset` plus the items returned is below `total`.',
+  }),
+})
+
+/**
+ * A page of a list, with how many matched in all.
+ *
+ * Without the total a complete answer reads like the first page of a wide one.
+ */
+export function Page<T extends z.ZodType>(item: T, name: string): z.ZodObject<{ items: z.ZodArray<T>, total: z.ZodNumber }> {
+  return z.object({
+    items: z.array(item),
+    total: z.number().int().nonnegative().openapi({ description: 'Everything matching the filters, before `limit` and `offset` cut the page.' }),
+  }).openapi(name)
+}
+
 export const ProblemJsonResponseContent = {
   'application/problem+json': { schema: BraidProblemJson },
 }

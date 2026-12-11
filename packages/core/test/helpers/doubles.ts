@@ -21,6 +21,7 @@ export class SpyWorkspaceHistory implements WorkspaceHistory {
   readonly ensureInitialised = vi.fn(async (_workspace: Workspace): Promise<void> => {})
   readonly commit = vi.fn(async (_workspace: Workspace, _message: CommitMessage): Promise<CommitSha> => ZERO_SHA)
   readonly listCommits = vi.fn(async (_ws: Workspace, _opts?: ListCommitsOptions): Promise<readonly CommitMeta[]> => [])
+  readonly countCommits = vi.fn(async (): Promise<number> => 0)
   readonly getCommit = vi.fn(async (): Promise<CommitMeta | null> => null)
   readonly getCommitDiff = vi.fn(async (): Promise<readonly FileDiff[]> => [])
   readonly readGraphAtCommit = vi.fn(async (): Promise<ModelSnapshot> => ({ nodes: [], edges: [] }))

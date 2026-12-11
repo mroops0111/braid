@@ -601,6 +601,24 @@ export const SessionMetadata = z.object({
 export type SessionMetadata = z.infer<typeof SessionMetadata>
 
 /**
+ * One conversation, which is every run recorded under a single session.
+ *
+ * A run that errored before the agent reported a session has none to join, so it stands alone under its own run id,
+ * and the surfaces render it as a conversation of one.
+ */
+export const SessionGroup = z.object({
+  groupId: z.string().min(1).describe('Stable id for selection, which is the real sessionId when present and the runId otherwise.'),
+  sessionId: z.string().min(1).nullable(),
+  records: z.array(RunRecord).describe('The runs, oldest first, so the replay reads top to bottom.'),
+  firstPrompt: z.string(),
+  skillId: SkillId,
+  lastStartedAt: Timestamp,
+  title: z.string().min(1).nullable().describe('Reviewer-set title, null falling back to `firstPrompt`.'),
+  startedBy: z.string().min(1).nullable().describe('Who opened the conversation, taken from its first run. Null on runs recorded before attribution existed, and on any run with no caller behind it.'),
+}).openapi('SessionGroup')
+export type SessionGroup = z.infer<typeof SessionGroup>
+
+/**
  * One person let into one conversation.
  *
  * The session is the unit rather than the run, because a resumed conversation spans several runs,

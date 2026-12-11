@@ -5,10 +5,10 @@ import type {
   Workspace,
   WorkspaceRepository,
 } from '@braidhq/core'
-import type { SessionMetadata, SessionShare, SkillEvent, SkillRunId as SkillRunIdType } from '@braidhq/schema'
+import type { SessionGroup, SessionMetadata, SessionShare, SkillEvent, SkillRunId as SkillRunIdType } from '@braidhq/schema'
 import type { Context } from 'hono'
 import type { WorkspaceRegistryFile } from '../infrastructure/workspace/WorkspaceRegistryFile.js'
-import { ConflictError, NotFoundError, ValidationError } from '@braidhq/core'
+import { ConflictError, groupBySession, NotFoundError, paginate, sessionGroupsMatching, ValidationError } from '@braidhq/core'
 import { SkillRunId, UserId } from '@braidhq/schema'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -17,6 +17,7 @@ import { createAsyncQueue } from '../infrastructure/skill/asyncQueue.js'
 import { getUserId } from '../middleware/auth.js'
 import { requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
+import { PageQuery } from './_shared.js'
 import { loadWorkspaceById } from './helpers.js'
 import {
   requireOwnedRun as requireRunOwned,
@@ -174,6 +175,43 @@ export function createRunsRouter(deps: RunsRouterDeps): Hono {
         .map(record => record.sessionId),
     )
     return context.json({ items: items.filter(metadata => readable.has(metadata.sessionId)) })
+  })
+
+  const ConversationQuery = PageQuery.extend({
+    skillId: z.string().min(1).optional(),
+    q: z.string().optional(),
+  })
+
+  /** The conversations this caller may read, newest first, each holding only runs the caller may read. */
+  async function readableConversations(context: Context, workspace: Workspace): Promise<SessionGroup[]> {
+    const canSee = await visibleToCaller(context, workspace, deps.sessionShareRepository)
+    const [records, titles] = await Promise.all([
+      deps.runRepository.listRecords(workspace),
+      deps.runRepository.listSessionMetadata(workspace),
+    ])
+    return groupBySession(records.filter(canSee), titles)
+  }
+
+  // A page of whole conversations rather than of runs, so a conversation is never split across two pages.
+  router.get('/conversations', async (context) => {
+    const parsed = ConversationQuery.safeParse(context.req.query())
+    if (!parsed.success)
+      throw new ValidationError(parsed.error.issues.map(i => i.message).join('; '))
+    const { skillId, q, limit, offset } = parsed.data
+    const workspace = await loadWorkspaceById(getWorkspaceId(context), deps.workspaceRepository)
+    const conversations = (await readableConversations(context, workspace))
+      .filter(group => skillId === undefined || group.skillId === skillId)
+    return context.json(paginate(sessionGroupsMatching(conversations, q ?? ''), limit, offset))
+  })
+
+  // Reported as absent whether it does not exist or belongs to somebody else, as a run is.
+  router.get('/conversations/:groupId', async (context) => {
+    const groupId = context.req.param('groupId')
+    const workspace = await loadWorkspaceById(getWorkspaceId(context), deps.workspaceRepository)
+    const conversation = (await readableConversations(context, workspace)).find(group => group.groupId === groupId)
+    if (!conversation)
+      throw new NotFoundError(`Conversation "${groupId}" not found`)
+    return context.json(conversation)
   })
 
   router.patch('/sessions/:sessionId', async (context) => {

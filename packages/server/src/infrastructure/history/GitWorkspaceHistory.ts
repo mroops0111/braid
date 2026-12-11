@@ -100,9 +100,7 @@ export class GitWorkspaceHistory implements WorkspaceHistory {
   ): Promise<readonly CommitMeta[]> {
     const git = openGit(workspace.rootPath)
     const limit = options?.limit ?? 50
-    const args = ['log', `--max-count=${limit}`, GIT_LOG_FORMAT_ARG]
-    if (options?.since)
-      args.splice(1, 0, `${options.since}^`)
+    const args = ['log', `--max-count=${limit}`, `--skip=${options?.offset ?? 0}`, GIT_LOG_FORMAT_ARG]
     const raw = await git.raw(args).catch((err: unknown) => {
       // Fresh repo with no commits, `git log` exits non-zero. Treat as empty.
       if (looksLikeNoCommits(err))
@@ -112,6 +110,17 @@ export class GitWorkspaceHistory implements WorkspaceHistory {
     if (!raw.trim())
       return []
     return splitLogRecords(raw).map(rec => parseLogRecord(rec, workspace.id))
+  }
+
+  async countCommits(workspace: Workspace): Promise<number> {
+    const git = openGit(workspace.rootPath)
+    const raw = await git.raw(['rev-list', '--count', 'HEAD']).catch((err: unknown) => {
+      // Fresh repo with no commits, `HEAD` names nothing yet. Treat as empty.
+      if (looksLikeNoCommits(err) || looksLikeUnknownRevision(err))
+        return '0'
+      throw err
+    })
+    return Number.parseInt(raw.trim(), 10)
   }
 
   async getCommit(workspace: Workspace, sha: CommitSha): Promise<CommitMeta | null> {
