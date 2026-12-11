@@ -26,6 +26,9 @@ import { type AsyncQueue, createAsyncQueue } from './asyncQueue.js'
 import { BUILTIN_SKILL_NAMESPACE } from './FsSkillRegistry.js'
 import { attachOutputBuffers, type LineParser } from './subprocessEventStream.js'
 
+// Teardown has no run left to report to, so what goes wrong there goes to the server log.
+const runnerLog = createLogger('server').child({ mod: 'skill-runner' })
+
 export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
 
 /**
@@ -37,9 +40,6 @@ export interface SkillReferenceDir {
   readonly skillNamespace: string
   readonly path: AbsolutePath
 }
-
-// Teardown has no run left to report to, so what goes wrong there goes to the server log.
-const runnerLog = createLogger('server').child({ mod: 'skill-runner' })
 
 export interface SubprocessSkillRunnerDeps {
   readonly skillRegistry: SkillRegistry
@@ -567,7 +567,7 @@ export class SubprocessSkillRunner implements SkillRunner {
             sawError = true
             await this.emit(input.workspace, input.runId, SkillEventSchema.parse({
               type: 'error',
-              message: `The run's unsubmitted proposal drafts could not be cleared: ${error instanceof Error ? error.message : String(error)}`,
+              message: `Clearing the run's unsubmitted proposal drafts failed as the run completed, so any draft that held changes went unreported: ${error instanceof Error ? error.message : String(error)}`,
               at: event.at,
             }))
             return []

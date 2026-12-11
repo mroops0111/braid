@@ -182,17 +182,20 @@ export type ProposalFilter = z.infer<typeof ProposalFilter>
  * and a bulk arm would put several targets under one key.
  */
 export const ProposalChange = z.discriminatedUnion('operation', [
-  addNodeOperation.extend({
+  // Built flat from the arm's parts rather than extending the registered arm, so the spec states `id` once, as required.
+  z.object({
+    operation: addNodeOperation.shape.operation,
     payload: GraphNodeCreate.omit({ id: true }).extend({
       id: NodeId.describe('Id of the new node. Later changes and drops in the draft name it by this, and putting the same id again replaces it.'),
-    }),
+    }).describe('A node to add to the graph.'),
   }).openapi('AddNodeChange'),
   updateNodeOperation,
   removeNodeOperation,
-  addEdgeOperation.extend({
+  z.object({
+    operation: addEdgeOperation.shape.operation,
     payload: GraphEdgeCreate.omit({ id: true }).extend({
       id: EdgeId.describe('Id of the new edge. Later changes and drops in the draft name it by this, and putting the same id again replaces it.'),
-    }),
+    }).describe('An edge to add to the graph.'),
   }).openapi('AddEdgeChange'),
   updateEdgeOperation,
   removeEdgeOperation,

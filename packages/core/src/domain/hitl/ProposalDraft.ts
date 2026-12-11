@@ -44,7 +44,7 @@ const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
 }
 
 /** One string per owner, the same for every call by the same run, or by the same person writing without one. */
-export function draftOwnerKey(author: DraftAuthor): string {
+function draftOwnerKey(author: DraftAuthor): string {
   switch (author.kind) {
     case 'run':
       return `run:${author.runId}`

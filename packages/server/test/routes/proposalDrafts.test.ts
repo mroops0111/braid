@@ -136,4 +136,16 @@ describe('proposal drafts', () => {
     expect((await app.request(memberBase, { method: 'POST', headers: as(users.guest.id), body })).status).toBe(403)
     expect((await app.request(memberBase, { method: 'POST', headers: as(users.maintainer.id), body })).status).toBe(201)
   })
+
+  // Extending a registered schema would emit an allOf that states the id twice, once optional, once required.
+  it('states each addition\'s id once, as required, in the spec a run is given', async () => {
+    const { app } = await buildMultiUserApp()
+    const spec = await (await app.request('/openapi/runs/build/blocks/openapi.json')).json() as { components: { schemas: Record<string, Record<string, unknown>> } }
+    for (const name of ['AddNodeChange', 'AddEdgeChange']) {
+      const change = spec.components.schemas[name]!
+      expect(change.allOf).toBeUndefined()
+      const payload = (change.properties as Record<string, { required?: string[] }>).payload!
+      expect(payload.required).toContain('id')
+    }
+  })
 })
