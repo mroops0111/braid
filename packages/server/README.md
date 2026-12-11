@@ -242,7 +242,7 @@ Nothing here implements MCP. An off-the-shelf translator, `openapi-mcp-gateway`,
 
 Skills run as coding-agent subprocesses and reach this server's REST API as MCP tools, not by curl. That gateway speaks stdio, is spawned per run and torn down with it, and is registered as `braid-core`. No long-lived process, no open port, no network auth to manage.
 
-What it reads is not the whole spec. An operation declares which run categories may see it, beside the route it describes, and `GET /openapi/runs/:category/openapi.json` serves the narrowed result. An `ask` run is not asked to refrain from proposing, the proposal draft operations are not in the spec it is handed. An absent operation costs neither a place in the tool list nor the tokens to describe it. That route is public, since the gateway reads it before a run exists to authenticate as. This scopes what a run is offered, not what the API accepts.
+What it reads is not the whole spec. An operation declares which run categories may see it, beside the route it describes, and `GET /openapi/runs/:category/:form/openapi.json` serves the narrowed result, with each operation's summary folded into its description, since the gateway describes a tool by its description alone. An `ask` run is not asked to refrain from proposing, the proposal draft operations are not in the spec it is handed. An absent operation costs neither a place in the tool list nor the tokens to describe it. That route is public, since the gateway reads it before a run exists to authenticate as. This scopes what a run is offered, not what the API accepts.
 
 SSE streams and the OAuth HTML callback are deliberately absent from the spec, they are not one-shot MCP tools. The `GET /openapi.json` test in `test/app.test.ts` pins that boundary.
 
@@ -252,7 +252,7 @@ Naming an authorization server also starts a long-lived gateway over streamable-
 
 It answers on this server's own port. The gateway binds loopback and this server forwards to it, so a deployment exposes one address, one port, and one certificate. Set `BRAID_MCP_ENABLED=false` to turn it off.
 
-That endpoint is read-only, and much narrower than the spec. An operation is a tool only if its route carries `x-mcp-integration`, since the gateway runs with `marked_only`. Seven operations carry it today: the workspace list, node search, a single node, a node's neighbourhood, the edge list, the ontology, and the full snapshot. Everything else stays invisible, including proposals, clarifications, invites, and everything under `/admin`. `test/routes/mcpToolSurface.test.ts` asserts that set exactly, so widening it is a decision someone makes on purpose.
+That endpoint is read-only, and much narrower than the spec. An operation is a tool only if its route carries `x-mcp-integration`, since the gateway runs with `annotated_only`. Six operations carry it today, which are the workspace list, node search, a single node, a node's neighbourhood, the edge list, and the ontology. Everything else stays invisible, including proposals, clarifications, invites, and everything under `/admin`. `test/routes/mcpToolSurface.test.ts` asserts that set exactly, so widening it is a decision someone makes on purpose.
 
 The marking lives beside the route it describes rather than in an allowlist somewhere else, which is what stops the two drifting.
 

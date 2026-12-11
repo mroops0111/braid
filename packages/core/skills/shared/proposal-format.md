@@ -35,11 +35,14 @@ The order is consumed by Studio's detail panel and the document forms as "the li
 A proposal is written as a draft, a change at a time, and submitted once. Nothing sent into a draft needs sending again, so a correction costs only the change it corrects.
 
 1. **Open**: call the `braid-core` draft capability with the `rationale`, plus any `externalReferences` and `clarificationId`. It returns the draft's id, which the proposal keeps. A run holds one draft, and files one proposal.
-2. **Put**: add changes with the put capability, in batches of whatever size reads well. Each change is one node or one edge, held under its id, so give every new node and edge an `id` you can name later. Send a new node and the edges that need it in the same call.
-3. **Correct**: to change something already put, put it again. The new change replaces the old one for that node or edge. To take one out, drop it by its key, `node:<id>` or `edge:<id>`, and drop a node together with the edges that need it.
+2. **Put**: add changes with the put capability, in batches of whatever size reads well. Each change is one node or one edge, so a bulk operation is sent as its singular changes. Every new node and edge carries its own `id`, which later changes and drops name it by. Send a new node and the edges that need it in the same call, and change any one node or edge at most once per call.
+3. **Correct**: to correct a node or edge you added or removed, put it again, and the new change replaces the old. An update to something the draft already changes is merged into that change, as applying both in turn would. To take a change out, drop it by its key, `node:<id>` or `edge:<id>`, together with the edges that need it.
 4. **Rationale**: change it with the update capability whenever the draft's scope shifts.
-5. **Submit**: call the submit capability once, when the draft holds everything. A draft left unsubmitted when the run ends is discarded, and none of it reaches review.
+5. **Submit**: call the submit capability once, when the draft holds everything and validation finds no error in it. If you decide to raise a question or stop instead, discard the draft with the discard capability. A draft still held when the run ends is discarded, the run is recorded as failed, and none of the draft reaches review.
 
-Every put and drop is checked against the graph as it would stand with the draft applied. A write that would leave an error is refused whole and changes nothing, and its `issues[]` name the node or edge at fault. Fix those changes and put only them. A write that succeeds returns the warnings on what it touched. Fix them by putting that node again, or say in the `rationale` why one stands.
+Every put and drop is checked against the graph as it would stand with the draft applied.
+
+- **Refused**: a write that would leave an edge without one of its ends is refused whole and changes nothing. So is one that breaks a rule of the call itself, such as an addition with no `id`. The refusal's `issues[]` say why, and a `structural.preview-failed` issue names the missing node or edge in its message rather than in `nodeId` or `edgeId`.
+- **Kept**: anything else validation finds, error or warning, is kept with the draft and returned on the changes it concerns, along with any issue the write newly caused elsewhere in the draft. Fix an error by putting that node or edge again, since submitting is refused while one remains. A warning may stand, and the `rationale` says why.
 
 Read the draft back with the get capability only when what it holds is no longer in front of you. There is no cap on how many changes a draft holds.
