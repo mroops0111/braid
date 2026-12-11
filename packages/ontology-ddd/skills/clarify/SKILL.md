@@ -85,7 +85,7 @@ A "minor" supplementary op is one that preserves the reviewer's intent (their an
 Write the Proposal as a draft and submit it, as `proposal-format.md` § Writing in Pieces describes:
 
 - Open the draft with the `rationale` `"Materialised from Clarification <id>, candidate <candidateId>."` and the `clarificationId`.
-- Put the resolution's changes, then any Step-2 supplementary ones in a separate put. A candidate's bulk operation goes in as its singular changes, one per node or edge.
+- Put the resolution's changes, then any Step-2 supplementary ones in a separate put. A candidate's bulk operation goes in as its singular changes, one per node or edge. A draft names every addition by its id, so give one the candidate left without an id a fresh one. That names the addition, and changes nothing the reviewer chose.
 - Submit, and on 201 proceed to Step 4.
 
 When a put returns an error in its `issues[]`, or is refused outright:

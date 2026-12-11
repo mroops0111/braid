@@ -1,6 +1,6 @@
 # Validator Rules
 
-The server runs four validators on every write to a proposal draft, on submit, and on Apply. A draft write keeps what they find with the draft and returns it on the changes it touched, and only a write that would break the graph's shape is refused. Submit and Apply return `400` with a `code: BRAID-VALIDATION` body and an `issues[]` array naming each violation when any issue has `severity: 'error'`. `warning` issues don't block either, and appear on the proposal review pane.
+The server runs four validators on every write to a proposal draft, on submit, and on Apply. A draft write keeps what they find with the draft and returns it on the changes it touched. Only a write that would break the graph's shape, including `draft.edge-to-removed-node` for an edge change the draft's own node removal would undo, or that breaks a rule of the call itself, is refused. Submit and Apply return `400` with a `code: BRAID-VALIDATION` body and an `issues[]` array naming each violation when any issue has `severity: 'error'`. `warning` issues don't block either, and appear on the proposal review pane.
 
 Reading this doc lets a skill self-check its changes before putting them, avoiding round-trips on issues the LLM can spot locally.
 

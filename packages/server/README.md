@@ -204,18 +204,19 @@ Each capability owns one pure check in `checks.ts`, a stateless const object. Pl
 
 Workspace roles resolve from membership. `admin` is the server role, which short-circuits to an `owner` effectiveRole in any workspace, so an admin holds every workspace capability below.
 
-| Capability | owner | maintainer | member | Notes |
+| Capability | owner | maintainer | guest | Notes |
 |---|:--:|:--:|:--:|---|
-| `server.admin` | n/a | n/a | n/a | Server role `admin` only. Gates `/admin`, read from the server role, not `effectiveRole`, since a workspace owner also resolves to `owner`. |
-| `workspace.create` | n/a | n/a | n/a | Server scope, resolved with no member, so only a server admin passes. |
-| `workspace.read` | yes | yes | yes | Any member. |
-| `workspace.write` | yes | | | Owner only. |
-| `proposal.read` | yes | yes | | Owner or maintainer. |
-| `proposal.write` | yes | yes | | Owner or maintainer. |
-| `clarification.read` | yes | yes | | Owner or maintainer. |
-| `clarification.write` | yes | yes | | Owner or maintainer. |
-| `history.write` | yes | | | Owner only. |
+| `server.write` | n/a | n/a | n/a | Server role `admin` only. Scaffolds a workspace. |
+| `server.manage` | n/a | n/a | n/a | Server role `admin` only. Manages users and invites. |
+| `handoff.read` | yes | yes | | Lists and reads proposals and clarifications. |
+| `handoff.write` | yes | yes | | Applies, rejects, answers, skips, and defers them. Also lets a person with no run write a proposal draft, while a run passes on its `skill.run`. |
+| `workspace.write` | yes | | | Edits PRODUCT.md, sources, and MCP servers, or deletes the workspace. |
+| `workspace.manage` | yes | | | Members and roles, plus everyone's handoffs and conversations. |
+| `history.write` | yes | | | Restores a past commit and manages tags. |
 | `skill.run` | yes | maybe | maybe | Owner always. Otherwise the skill's `allowedRoles`, overridden per member by `skillOverrides`. |
+| `run.share` | | | | Settled by authorship rather than role, so only whoever started the run may share it. |
+
+Reading a workspace has no capability of its own. Any member may, and `workspaceAccessMiddleware` refuses everyone else.
 
 ## Boundaries
 
