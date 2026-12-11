@@ -153,6 +153,33 @@ export const Proposal = HandoffOwner.extend({
 }).describe('A set of graph changes waiting on a person to apply or reject.').openapi('Proposal')
 export type Proposal = z.infer<typeof Proposal>
 
+const changeCount = (kind: string): z.ZodNumber => z.number().int().nonnegative().describe(`How many ${kind}.`)
+
+/** How many nodes and edges a proposal touches, by kind of change. A bulk operation counts once per entry. */
+export const ProposalChangeCounts = z.object({
+  addNode: changeCount('nodes it adds'),
+  updateNode: changeCount('nodes it changes'),
+  removeNode: changeCount('nodes it removes'),
+  addEdge: changeCount('edges it adds'),
+  updateEdge: changeCount('edges it changes'),
+  removeEdge: changeCount('edges it removes'),
+}).describe('How many nodes and edges the proposal touches, by kind of change.').openapi('ProposalChangeCounts')
+export type ProposalChangeCounts = z.infer<typeof ProposalChangeCounts>
+
+/**
+ * A proposal as a list shows it, saying what it is and how big without its operations.
+ *
+ * Operations carry every description and piece of evidence,
+ * so a list of whole proposals outgrows what a run reads from one call.
+ */
+export const ProposalSummary = Proposal.omit({ operations: true }).extend({
+  changeCounts: ProposalChangeCounts,
+}).describe('A proposal without its operations, counted by kind of change instead. Fetch the proposal by id to read its operations.').openapi('ProposalSummary')
+export type ProposalSummary = z.infer<typeof ProposalSummary>
+
+export const ProposalListView = z.enum(['summary', 'full']).describe('`summary` lists each proposal without its operations, counted by kind instead. `full` includes the operations, for a reviewer\'s queue that previews them.')
+export type ProposalListView = z.infer<typeof ProposalListView>
+
 /**
  * Everything a proposal is filed with, as the service that stores it takes it.
  *

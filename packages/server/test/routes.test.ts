@@ -214,6 +214,32 @@ describe('GET /workspaces/:ws/proposals', () => {
     expect(body.items).toHaveLength(1)
     expect(body.items[0]?.id).toBe('p-1')
   })
+
+  const withOneNode = (): Proposal => makeProposal({
+    operations: [{ operation: 'addNode', payload: { id: 'n-1' as NodeId, type: 'aggregate' as NodeTypeId, name: 'Order', status: 'draft' as NodeStatus } }],
+  })
+
+  it('lists each proposal as a summary by default, with counts in place of its operations', async () => {
+    const { app, deps } = await buildTestApp()
+    await deps.proposalRepository.save(withOneNode())
+
+    const response = await app.request(`/workspaces/${workspaceId}/proposals`)
+
+    const [item] = (await readJson<ListBody<Record<string, unknown>>>(response)).items
+    expect(item).not.toHaveProperty('operations')
+    expect(item).toMatchObject({ id: 'p-1', changeCounts: { addNode: 1, removeEdge: 0 } })
+  })
+
+  it('lists whole proposals, operations included, when the caller asks for the full view', async () => {
+    const { app, deps } = await buildTestApp()
+    await deps.proposalRepository.save(withOneNode())
+
+    const response = await app.request(`/workspaces/${workspaceId}/proposals?view=full`)
+
+    const [item] = (await readJson<ListBody<Record<string, unknown>>>(response)).items
+    expect(item).toMatchObject({ id: 'p-1', operations: [{ operation: 'addNode' }] })
+    expect(item).not.toHaveProperty('changeCounts')
+  })
 })
 
 describe('POST /workspaces/:ws/clarifications/:id/answer', () => {

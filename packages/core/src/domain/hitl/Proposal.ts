@@ -3,10 +3,12 @@ import type {
   ClarificationId,
   ExternalReference,
   GraphOperation,
+  ProposalChangeCounts,
   ProposalCreate,
   Proposal as ProposalData,
   ProposalId,
   ProposalStatus,
+  ProposalSummary,
   SkillId,
   SkillRunId,
   SourceUnit,
@@ -70,9 +72,52 @@ export class Proposal {
     return this.data
   }
 
+  /** This proposal as a list shows it, with its operations counted by kind rather than carried. */
+  toSummary(): ProposalSummary {
+    const { operations, ...rest } = this.data
+    return { ...rest, changeCounts: countChanges(operations) }
+  }
+
   private requireStatus(expectedStatus: ProposalStatus): void {
     if (this.data.status !== expectedStatus) {
       throw new ConflictError(`Proposal "${this.data.id}" is ${this.data.status}, not ${expectedStatus}`)
     }
   }
+}
+
+function countChanges(operations: readonly GraphOperation[]): ProposalChangeCounts {
+  const counts: ProposalChangeCounts = { addNode: 0, updateNode: 0, removeNode: 0, addEdge: 0, updateEdge: 0, removeEdge: 0 }
+  for (const operation of operations) {
+    switch (operation.operation) {
+      case 'addNode': counts.addNode += 1
+        break
+      case 'addNodes': counts.addNode += operation.payloads.length
+        break
+      case 'updateNode': counts.updateNode += 1
+        break
+      case 'updateNodes': counts.updateNode += operation.updates.length
+        break
+      case 'removeNode': counts.removeNode += 1
+        break
+      case 'removeNodes': counts.removeNode += operation.nodeIds.length
+        break
+      case 'addEdge': counts.addEdge += 1
+        break
+      case 'addEdges': counts.addEdge += operation.payloads.length
+        break
+      case 'updateEdge': counts.updateEdge += 1
+        break
+      case 'updateEdges': counts.updateEdge += operation.updates.length
+        break
+      case 'removeEdge': counts.removeEdge += 1
+        break
+      case 'removeEdges': counts.removeEdge += operation.edgeIds.length
+        break
+      default: {
+        const exhaustive: never = operation
+        throw new Error(`Unknown operation ${JSON.stringify(exhaustive)}`)
+      }
+    }
+  }
+  return counts
 }

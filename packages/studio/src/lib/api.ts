@@ -413,14 +413,14 @@ export const api = {
   getOntologies: () =>
     fetchJson<OntologyListResponse>(`/ontologies`),
 
+  // The full view, since the queue places each proposal on the map from its operations.
   listProposals: (workspaceId: string, status?: string, showAll?: boolean) => {
-    const params = new URLSearchParams()
+    const params = new URLSearchParams({ view: 'full' })
     if (status)
       params.set('status', status)
     if (showAll)
       params.set('showAll', 'true')
-    const query = params.toString() ? `?${params.toString()}` : ''
-    return fetchJson<ItemList<Proposal>>(`/workspaces/${workspaceId}/proposals${query}`)
+    return fetchJson<ItemList<Proposal>>(`/workspaces/${workspaceId}/proposals?${params.toString()}`)
   },
   applyProposal: (workspaceId: string, proposalId: string) =>
     fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}/apply`, {

@@ -1,7 +1,7 @@
 import type { HITLService, ModelRepository, ModelValidationService, Proposal as ProposalEntity, ProposalRepository, WorkspaceService } from '@braidhq/core'
 import type { Context } from 'hono'
 import { handoffVisibleTo, NotFoundError } from '@braidhq/core'
-import { Proposal, ProposalId, ProposalStatus, UserId, ValidationResult } from '@braidhq/schema'
+import { Proposal, ProposalId, ProposalListView, ProposalStatus, ProposalSummary, UserId, ValidationResult } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
@@ -15,6 +15,7 @@ const ListQuery = z.object({
   limit: z.coerce.number().int().positive().optional().describe('How many to return at most, newest first. Absent returns the server\'s own page size.'),
   offset: z.coerce.number().int().nonnegative().optional().describe('How many to skip before returning any, for reading past the first page.'),
   showAll: z.coerce.boolean().optional().openapi({ description: 'Requires workspace.manage: drop the personal filter, so every member\'s unsettled work is visible.' }),
+  view: ProposalListView.default('summary'),
 })
 
 // Body `userId` is a back-compat shim.
@@ -37,7 +38,7 @@ const ProposalIdParam = WorkspaceIdParam.extend({
 })
 
 const ProposalListResponse = z.object({
-  items: z.array(Proposal),
+  items: z.array(z.union([ProposalSummary, Proposal])).describe('Summaries, or whole proposals under the `full` view.'),
 }).openapi('ProposalListResponse')
 
 export interface ProposalsRouterDeps {
@@ -53,6 +54,7 @@ const listProposalsRoute = createRoute({
   path: '/',
   operationId: 'listProposals',
   summary: 'List proposals for a workspace, optionally filtered by status.',
+  description: 'Each proposal comes as a summary, counted by kind of change, unless the `full` view is asked for. Fetch one proposal by id to read its operations.',
   tags: ['proposals'],
   request: {
     params: WorkspaceIdParam,
@@ -166,7 +168,7 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
 
   router.openapi(listProposalsRoute, async (context) => {
     const workspaceId = getWorkspaceId(context)
-    const { status, limit, offset, showAll } = context.req.valid('query')
+    const { status, limit, offset, showAll, view } = context.req.valid('query')
     const statuses = status === undefined ? undefined : Array.isArray(status) ? status : [status]
     // Show All is the one way to read another person's unsettled work, so everyone else is narrowed whatever they send.
     // No viewer is an open composition (in-memory), which narrows nothing.
@@ -180,7 +182,8 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
       offset,
       ...(viewerId ? { viewerId } : {}),
     })
-    return context.json({ items: proposals.map(proposal => proposal.toData()) }, 200)
+    const items = proposals.map(proposal => view === 'full' ? proposal.toData() : proposal.toSummary())
+    return context.json({ items }, 200)
   })
 
   router.openapi(getProposalRoute, async (context) => {
