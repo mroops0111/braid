@@ -1,7 +1,7 @@
 import type { Clarification, CoverageStage, Locale, ProposalId, RunRecord } from '@braidhq/schema'
 import type { Placement } from '@/components/handoff/placement'
 import type { HandoffReceipt } from '@/components/handoff/receipt'
-import type { Item } from '@/lib/inboxItems'
+import type { InboxTab, Item, LinkedState } from '@/lib/inboxItems'
 import { localize, MAX_PAGE_SIZE } from '@braidhq/schema'
 import { Inbox as InboxIcon, Loader2 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -27,7 +27,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { useLocaleFormat } from '@/lib/i18n'
-import { buildItems, pinFor } from '@/lib/inboxItems'
+import { buildItems, focusStep, pinFor } from '@/lib/inboxItems'
 import { isInsideOverlay, isTypingTarget } from '@/lib/keyboard'
 import { pageCountOf } from '@/lib/pagedList'
 import { firstSentence } from '@/lib/prose'
@@ -35,8 +35,6 @@ import { useClarificationCount, useCoverage, useInbox, useMe, useProposal, useRu
 import { runStore } from '@/lib/runStore'
 import { useRun } from '@/lib/useRun'
 import { useWorkspacePolicy } from '@/policy'
-
-type KindFilter = 'all' | 'clarifications' | 'proposals'
 
 /** The group key for items no run raised. */
 const NO_RUN = '__no-run__'
@@ -48,7 +46,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   onFocusConsumed?: () => void
 }) {
   const { t, i18n } = useTranslation()
-  const [kind, setKind] = useState<KindFilter>('all')
+  const [kind, setKind] = useState<InboxTab>('all')
   const [listOpen, setListOpen] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
@@ -61,7 +59,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   const seesEveryone = useWorkspacePolicy(workspaceId).can('workspace.manage')
 
   // Paged on the server, which also filters by kind, so a tab reads past its first page as the whole queue does.
-  const queue = useInbox(workspaceId, kind === 'all' ? undefined : kind, showAll)
+  const queue = useInbox(workspaceId, kind, showAll)
   const { data: waitingOnClarify = 0 } = useClarificationCount(workspaceId, 'answered')
   const coverage = useCoverage(workspaceId)
   // A proposal linked from elsewhere may sit pages down, so it is fetched on its own and pinned until its page arrives.
@@ -70,6 +68,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   const focused = useProposal(workspaceId, focusedProposalId ?? pinnedId)
   // Only while it still waits, so a pinned proposal that was just applied leaves the queue like any other.
   const pinned = focused.data?.status === 'pending' ? focused.data : undefined
+  const linked: LinkedState = pinned ? 'pending' : focused.data || focused.isError ? 'gone' : 'loading'
   const isLoading = queue.isLoading
   const queueCount = pageCountOf(queue)
 
@@ -89,18 +88,20 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   useEffect(() => {
     if (!focusedProposalId)
       return
-    // The Questions tab pins no proposal, so a link that arrives there first moves the reader to the whole queue, where it lands.
-    if (kind === 'clarifications') {
+    const step = focusStep(kind, linked, items.some(item => item.id === focusedProposalId))
+    if (step === 'show-all') {
       setKind('all')
-      return
     }
-    if (!items.some(item => item.id === focusedProposalId))
-      return
-    setKind('all')
-    setPinnedId(focusedProposalId)
-    setSelectedId(focusedProposalId)
-    onFocusConsumed?.()
-  }, [focusedProposalId, kind, items, onFocusConsumed])
+    else if (step === 'land') {
+      setKind('all')
+      setPinnedId(focusedProposalId)
+      setSelectedId(focusedProposalId)
+      onFocusConsumed?.()
+    }
+    else if (step === 'let-go') {
+      onFocusConsumed?.()
+    }
+  }, [focusedProposalId, kind, linked, items, onFocusConsumed])
 
   // Land on something rather than an empty pane, and re-land after answering clears the current one.
   // Working a queue should not cost a click per item.
@@ -236,7 +237,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
               </div>
             )}
             >
-              <Tabs value={kind} onValueChange={value => setKind(value as KindFilter)}>
+              <Tabs value={kind} onValueChange={value => setKind(value as InboxTab)}>
                 {/* Tight enough that the three filters and their counts fit beside the band's controls in either language. */}
                 <TabsList variant="line" className="gap-0">
                   <TabsTrigger value="all" className="flex-none px-1.5">{t('inbox.filter.all', { count: clarificationCount + proposalCount + running.length })}</TabsTrigger>

@@ -33,7 +33,7 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       invalidateCoverage()
     }
     const invalidateProposals = (): void => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.proposalsAll(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.proposals(workspaceId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
       invalidateCoverage()
     }
@@ -48,7 +48,7 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       queryClient.invalidateQueries({ queryKey: queryKeys.edges(workspaceId) })
       // Pre-validation results depend on the current graph.
       // Re-fetch after any mutation, so the Proposals tab can't show stale "no issues" after a change.
-      queryClient.invalidateQueries({ queryKey: queryKeys.proposalsAll(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.proposals(workspaceId) })
       invalidateCoverage()
     }
     const invalidateWorkspace = (): void => {

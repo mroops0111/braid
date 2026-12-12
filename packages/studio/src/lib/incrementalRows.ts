@@ -1,4 +1,6 @@
+import type { NearViewRef } from './useNearView'
 import { useCallback, useState } from 'react'
+import { useNearView } from './useNearView'
 
 /** Rows drawn at first, enough to fill a tall screen several times over. */
 export const INITIAL_ROWS = 150
@@ -22,39 +24,6 @@ export function growWindow(shown: number, total: number): number {
   return Math.min(total, shown + ROW_STEP)
 }
 
-/** The nearest ancestor that scrolls, which is what a sentinel inside it is seen against. */
-export function scrollParent(element: HTMLElement): HTMLElement | null {
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const { overflowY } = getComputedStyle(parent)
-    if (overflowY === 'auto' || overflowY === 'scroll')
-      return parent
-  }
-  return null
-}
-
-/** A callback ref that observes the element it is set on, and cleans up when the element leaves or the ref changes. */
-export type NearViewRef = (element: HTMLElement | null) => (() => void) | undefined
-
-/**
- * Calls `onReach` as the element the returned ref is set on comes within `rootMargin` of view.
- *
- * Seen against its nearest scrolling ancestor, so a sentinel at the foot of a list fires as that list scrolls.
- * The ref changes with `onReach`, so a caller that passes a new `onReach` once the list grew observes afresh,
- * and a sentinel still in view after the growth fires again rather than waiting for a scroll.
- */
-export function useNearView(onReach: () => void, enabled: boolean, rootMargin: string): NearViewRef {
-  return useCallback((element: HTMLElement | null) => {
-    if (!element || !enabled)
-      return undefined
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some(entry => entry.isIntersecting))
-        onReach()
-    }, { root: scrollParent(element), rootMargin })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [onReach, enabled, rootMargin])
-}
-
 /**
  * Draws a long list a window at a time, growing as a sentinel after the last row nears view.
  *
@@ -68,8 +37,8 @@ export function useIncrementalRows(total: number, requiredIndex: number): {
 } {
   const [count, setCount] = useState(INITIAL_ROWS)
   const shown = rowsToRender(count, total, requiredIndex)
-  // Keyed on `shown`, so each growth hands the sentinel a new ref and it observes afresh.
   const grow = useCallback(() => setCount(growWindow(shown, total)), [shown, total])
-  const sentinelRef = useNearView(grow, shown < total, '600px 0px')
+  // Keyed on `shown`, so each growth hands the sentinel a new ref and it observes afresh.
+  const sentinelRef = useNearView(grow, shown < total, '600px 0px', shown)
   return { shown, sentinelRef }
 }

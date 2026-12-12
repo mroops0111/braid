@@ -76,7 +76,7 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
     setRunId(null)
     void queryClient.invalidateQueries({ queryKey: queryKeys.views(workspaceId) })
     if (openPath !== null)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.view(workspaceId, openPath) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.viewDetail(workspaceId, openPath) })
   }, [run?.phase, runId, workspaceId, openPath, queryClient])
 
   // Held once found, so a search the open document no longer matches narrows the list without closing what is being read.

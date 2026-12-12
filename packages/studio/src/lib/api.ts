@@ -1,4 +1,4 @@
-import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxCounts, InboxItem, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, Page, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
+import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxResponse, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, Page, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
 import { getAuthToken } from './authToken.js'
 import { getCurrentUserId } from './currentUser.js'
 import { getTokenFor } from './remotes.js'
@@ -13,11 +13,6 @@ export function workspaceEventsUrl(workspaceId: string): string {
 }
 
 export interface ItemList<T> { items: T[] }
-
-/** The page of the queue the Inbox reads, with how many of each kind wait. */
-export interface InboxPage extends Page<InboxItem> {
-  counts: InboxCounts
-}
 
 /** Query parameters with the unset ones left out. */
 function queryString(params: Record<string, string | number | boolean | undefined>): string {
@@ -434,7 +429,7 @@ export const api = {
   getProposal: (workspaceId: string, proposalId: string) =>
     fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}`),
   listInbox: (workspaceId: string, filter: { kind?: 'clarifications' | 'proposals', showAll?: boolean, offset?: number, limit?: number } = {}) =>
-    fetchJson<InboxPage>(`/workspaces/${workspaceId}/inbox${queryString(filter)}`),
+    fetchJson<InboxResponse>(`/workspaces/${workspaceId}/inbox${queryString(filter)}`),
   applyProposal: (workspaceId: string, proposalId: string) =>
     fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}/apply`, {
       method: 'POST',

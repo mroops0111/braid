@@ -65,7 +65,7 @@ export function usePagedList<T, P extends Page<T> = Page<T>>(options: {
   const pages = query.data?.pages
   const items = useMemo(() => (pages ?? []).flatMap(page => page.items), [pages])
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query
-  // Stable across renders, so a sentinel observing with it is not torn down and re-armed on every one.
+  // A no-op while no further page is to be had or one is already on its way, so a sentinel that fires twice asks once.
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage)
       void fetchNextPage()

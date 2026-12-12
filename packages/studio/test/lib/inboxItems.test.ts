@@ -1,7 +1,7 @@
 import type { CoverageCard, InboxItem, Proposal, SkillRunId, WorkspaceId } from '@braidhq/schema'
 import { makeCoverageCard, makeCoverageRun, makeProposal } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { buildItems, pinFor } from '@/lib/inboxItems'
+import { buildItems, focusStep, pinFor } from '@/lib/inboxItems'
 
 const WORKSPACE = 'w-1' as WorkspaceId
 
@@ -50,5 +50,29 @@ describe('pinFor', () => {
   it('pins the linked proposal in the whole queue and the proposals tab', () => {
     expect(pinFor('all', change('p-far'))?.id).toBe('p-far')
     expect(pinFor('proposals', change('p-far'))?.id).toBe('p-far')
+  })
+})
+
+describe('focusStep', () => {
+  it('lands once a row for the linked proposal is in the list', () => {
+    expect(focusStep('all', 'pending', true)).toBe('land')
+    expect(focusStep('proposals', 'pending', true)).toBe('land')
+  })
+
+  // A link that arrives on Questions moves to the whole queue only when the proposal still waits there.
+  it('moves off the Questions tab for a proposal that still waits', () => {
+    expect(focusStep('clarifications', 'pending', false)).toBe('show-all')
+  })
+
+  // An applied, rejected, or missing proposal never appears in any tab, so holding the link would pull the reader off Questions on every click.
+  it('lets go of a proposal that is decided or missing, on any tab', () => {
+    expect(focusStep('clarifications', 'gone', false)).toBe('let-go')
+    expect(focusStep('all', 'gone', false)).toBe('let-go')
+  })
+
+  it('waits while the proposal is still on its way, or until the pin brings its row in', () => {
+    expect(focusStep('clarifications', 'loading', false)).toBe('wait')
+    expect(focusStep('all', 'loading', false)).toBe('wait')
+    expect(focusStep('all', 'pending', false)).toBe('wait')
   })
 })

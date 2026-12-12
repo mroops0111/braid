@@ -1,4 +1,7 @@
-import type { CoverageCard, InboxItem, Proposal } from '@braidhq/schema'
+import type { CoverageCard, InboxItem, InboxKind, Proposal } from '@braidhq/schema'
+
+/** The tab the queue is read through, one kind or the whole of it. */
+export type InboxTab = InboxKind | 'all'
 
 /**
  * One waiting thing, whichever kind it is.
@@ -38,6 +41,30 @@ export function buildItems(input: {
  * The Questions tab lists clarifications only, so a proposal pinned there would lead a list it does not belong to,
  * and the rows would outnumber the count on the tab.
  */
-export function pinFor(kind: 'all' | 'clarifications' | 'proposals', proposal: Proposal | undefined): Proposal | undefined {
-  return kind === 'clarifications' ? undefined : proposal
+export function pinFor(tab: InboxTab, proposal: Proposal | undefined): Proposal | undefined {
+  return tab === 'clarifications' ? undefined : proposal
+}
+
+/** Where a linked proposal stands, as its own fetch reports it, with a settled or missing one both gone. */
+export type LinkedState = 'loading' | 'pending' | 'gone'
+
+/** What the queue does next with a linked proposal. */
+export type FocusStep = 'wait' | 'show-all' | 'land' | 'let-go'
+
+/**
+ * The next step toward landing on a linked proposal.
+ *
+ * It lands once a row for it is in the list, which the pin brings about on any tab but Questions.
+ * On Questions it moves to the whole queue, but only for a proposal that still waits,
+ * since one already decided or missing would never appear there and the reader would be pulled off Questions for nothing.
+ * Such a link is let go, so the reader is free to pick any tab afterwards.
+ */
+export function focusStep(tab: InboxTab, linked: LinkedState, listed: boolean): FocusStep {
+  if (listed && tab !== 'clarifications')
+    return 'land'
+  if (linked === 'gone')
+    return 'let-go'
+  if (linked === 'pending' && tab === 'clarifications')
+    return 'show-all'
+  return 'wait'
 }

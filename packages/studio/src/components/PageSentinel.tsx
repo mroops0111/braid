@@ -1,7 +1,7 @@
 import type { PagedList } from '@/lib/pagedList'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useNearView } from '@/lib/incrementalRows'
+import { useNearView } from '@/lib/useNearView'
 
 /**
  * The foot of a list read a page at a time.
@@ -12,12 +12,12 @@ import { useNearView } from '@/lib/incrementalRows'
  * A list with nothing further renders nothing.
  */
 export function PageSentinel({ list }: {
-  list: Pick<PagedList<unknown>, 'hasMore' | 'isFetchingMore' | 'loadMore'>
+  list: Pick<PagedList<unknown>, 'items' | 'hasMore' | 'isFetchingMore' | 'loadMore'>
 }) {
   const { t } = useTranslation()
-  // `loadMore` changes as each page starts and lands, so the sentinel observes afresh after a page arrives,
+  // Held off while a page is on its way and keyed on how many items are in, so the sentinel observes afresh after each page,
   // and one still in view fires again rather than waiting for a scroll.
-  const sentinelRef = useNearView(list.loadMore, list.hasMore, '300px 0px')
+  const sentinelRef = useNearView(list.loadMore, list.hasMore && !list.isFetchingMore, '300px 0px', list.items.length)
 
   if (!list.hasMore)
     return null
