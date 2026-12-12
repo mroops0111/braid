@@ -25,16 +25,20 @@ export const PageQuery = z.object({
 })
 
 /**
- * Show All, which `workspace.manage` holds and everyone else is narrowed past whatever they send.
+ * A yes-or-no query parameter, absent unless `default` is given.
  *
  * Parsed as a string because a query parameter is one, and declared as a boolean because that is what it means.
  * `coerce.boolean` gets the first half wrong, running `Boolean(value)` so that "false" arrives as true.
+ * Spelling out `type` replaces the generated schema rather than merging with it, so the default is restated there or it is lost.
  */
-export const ShowAllQuery = z.stringbool().optional().openapi({
-  // Spelling out `type` replaces the generated schema, it does not merge.
-  type: 'boolean',
-  description: 'Requires workspace.manage. Drops the personal filter, so every member\'s unsettled work is visible.',
-})
+export function queryFlag(flag: { description: string }): z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodBoolean>>
+export function queryFlag(flag: { description: string, default: boolean }): z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodBoolean>>
+export function queryFlag(flag: { description: string, default?: boolean }): z.ZodType {
+  const parsed = z.stringbool()
+  if (flag.default === undefined)
+    return parsed.optional().openapi({ type: 'boolean', description: flag.description })
+  return parsed.default(flag.default).openapi({ type: 'boolean', default: flag.default, description: flag.description })
+}
 
 export const ProblemJsonResponseContent = {
   'application/problem+json': { schema: BraidProblemJson },

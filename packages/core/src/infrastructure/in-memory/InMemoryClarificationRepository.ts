@@ -1,7 +1,7 @@
 import type { ClarificationFilter, ClarificationId } from '@braidhq/schema'
 import type { Clarification } from '../../domain/hitl/Clarification.js'
 import type { ClarificationRepository } from '../../domain/hitl/ClarificationRepository.js'
-import { listedHandoffs } from '../../domain/hitl/handoffListing.js'
+import { narrowAndOrderHandoffs } from '../../domain/hitl/handoffListing.js'
 import { InMemoryKeyedStore } from './InMemoryKeyedStore.js'
 
 export class InMemoryClarificationRepository implements ClarificationRepository {
@@ -17,7 +17,7 @@ export class InMemoryClarificationRepository implements ClarificationRepository 
       const statuses = filter.statuses
       clarifications = clarifications.filter(clarification => statuses.includes(clarification.status))
     }
-    return listedHandoffs(clarifications, filter)
+    return narrowAndOrderHandoffs(clarifications, filter)
   }
 
   async load(clarificationId: ClarificationId): Promise<Clarification> {

@@ -1,7 +1,7 @@
 import type { ProposalFilter, ProposalId } from '@braidhq/schema'
 import type { Proposal } from '../../domain/hitl/Proposal.js'
 import type { ProposalRepository } from '../../domain/hitl/ProposalRepository.js'
-import { listedHandoffs } from '../../domain/hitl/handoffListing.js'
+import { narrowAndOrderHandoffs } from '../../domain/hitl/handoffListing.js'
 import { InMemoryKeyedStore } from './InMemoryKeyedStore.js'
 
 export class InMemoryProposalRepository implements ProposalRepository {
@@ -21,7 +21,7 @@ export class InMemoryProposalRepository implements ProposalRepository {
       const skillIds = filter.generatedBy
       proposals = proposals.filter(proposal => skillIds.includes(proposal.generatedBy))
     }
-    return listedHandoffs(proposals, filter)
+    return narrowAndOrderHandoffs(proposals, filter)
   }
 
   async load(proposalId: ProposalId): Promise<Proposal> {

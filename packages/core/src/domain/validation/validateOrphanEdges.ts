@@ -1,5 +1,7 @@
 import type {
+  EdgeId,
   ModelSnapshot,
+  NodeId,
   ValidationCode,
   ValidationIssue,
 } from '@braidhq/schema'
@@ -13,25 +15,41 @@ import type {
  * Not a plugin, the host runs it unconditionally as a framework invariant.
  */
 export function validateOrphanEdges(snapshot: ModelSnapshot): readonly ValidationIssue[] {
+  return danglingEnds(snapshot).map(end => end.issue)
+}
+
+/**
+ * The orphans `after` holds that `before` did not, such as an edge pointed at a missing node.
+ *
+ * An orphan counts as held already only when the same edge misses the same end at the same node,
+ * so an edge pointed from one missing node at another missing one still counts as new.
+ */
+export function orphanEdgesIntroduced(before: ModelSnapshot, after: ModelSnapshot): readonly ValidationIssue[] {
+  const held = new Set(danglingEnds(before).map(end => end.key))
+  return danglingEnds(after).filter(end => !held.has(end.key)).map(end => end.issue)
+}
+
+/** Each end of an edge that names a node the graph lacks, with a key made of the issue's code, the edge, and the missing node. */
+function danglingEnds(snapshot: ModelSnapshot): { key: string, issue: ValidationIssue }[] {
   const nodeIds = new Set(snapshot.nodes.map(node => node.id))
-  const issues: ValidationIssue[] = []
-  for (const edge of snapshot.edges) {
-    if (!nodeIds.has(edge.fromNodeId)) {
-      issues.push({
-        code: 'edge.dangling-source' as ValidationCode,
-        severity: 'error',
-        message: `Edge "${edge.id}" references source node "${edge.fromNodeId}" which does not exist.`,
-        edgeId: edge.id,
-      })
-    }
-    if (!nodeIds.has(edge.toNodeId)) {
-      issues.push({
-        code: 'edge.dangling-target' as ValidationCode,
-        severity: 'error',
-        message: `Edge "${edge.id}" references target node "${edge.toNodeId}" which does not exist.`,
-        edgeId: edge.id,
-      })
-    }
+  return snapshot.edges.flatMap((edge) => {
+    const ends = [
+      { side: 'source', nodeId: edge.fromNodeId },
+      { side: 'target', nodeId: edge.toNodeId },
+    ] as const
+    return ends.filter(end => !nodeIds.has(end.nodeId)).map(end => dangling(edge.id, end.side, end.nodeId))
+  })
+}
+
+function dangling(edgeId: EdgeId, side: 'source' | 'target', nodeId: NodeId): { key: string, issue: ValidationIssue } {
+  const code = `edge.dangling-${side}` as ValidationCode
+  return {
+    key: [code, edgeId, nodeId].join('|'),
+    issue: {
+      code,
+      severity: 'error',
+      message: `Edge "${edgeId}" references ${side} node "${nodeId}" which does not exist.`,
+      edgeId,
+    },
   }
-  return issues
 }

@@ -8,13 +8,13 @@ import { getSkillRunId, getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
-import { forRuns, NotFoundResponse, PageQuery, ShowAllQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { forRuns, NotFoundResponse, PageQuery, queryFlag, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
 const ListQuery = PageQuery.extend({
   status: z.union([ClarificationStatus, z.array(ClarificationStatus)]).optional().openapi({ description: 'Filter by clarification status. Pass one or many.' }),
   skillRunId: SkillRunId.optional().openapi({ description: 'Keep only what this run asked.' }),
-  showAll: ShowAllQuery,
+  showAll: queryFlag({ description: 'Requires workspace.manage. Drops the personal filter, so every member\'s open questions are visible.' }),
 })
 
 // Reviewer-facing answer body.

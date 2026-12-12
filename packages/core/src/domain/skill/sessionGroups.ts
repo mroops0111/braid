@@ -1,5 +1,5 @@
 import type { NodeId, RunRecord, SessionGroup, SessionMetadata } from '@braidhq/schema'
-import { NODE_REFERENCE_KIND, scanReferences } from '@braidhq/schema'
+import { NODE_REFERENCE_KIND, splitReferences } from '@braidhq/schema'
 
 /**
  * Every run gathered into the conversation it belongs to, the latest conversation first.
@@ -52,7 +52,7 @@ export function groupBySession(
 }
 
 /**
- * The conversations whose title or opening question holds the text, ignoring case.
+ * The conversations whose title or opening question holds the text, ignoring case. A blank text keeps every conversation.
  *
  * Both are searched, since a renamed conversation is still remembered by what was asked.
  * A mention is searched by the name `nameOf` gives its node as well as by its raw token,
@@ -60,11 +60,11 @@ export function groupBySession(
  */
 export function sessionGroupsMatching(
   groups: readonly SessionGroup[],
+  nameOf: (nodeId: NodeId) => string | undefined,
   query: string,
-  nameOf: (nodeId: NodeId) => string | undefined = () => undefined,
 ): SessionGroup[] {
   const needle = query.trim().toLocaleLowerCase()
-  if (!needle)
+  if (needle === '')
     return [...groups]
   const holds = (text: string): boolean =>
     text.toLocaleLowerCase().includes(needle) || readable(text, nameOf).toLocaleLowerCase().includes(needle)
@@ -73,12 +73,9 @@ export function sessionGroupsMatching(
 
 /** The text with each node mention read as its node's name, leaving a mention of an unknown node as written. */
 function readable(text: string, nameOf: (nodeId: NodeId) => string | undefined): string {
-  let read = ''
-  let cursor = 0
-  for (const match of scanReferences(text)) {
-    const name = match.reference.kind === NODE_REFERENCE_KIND ? nameOf(match.reference.id as NodeId) : undefined
-    read += text.slice(cursor, match.start) + (name ?? text.slice(match.start, match.end))
-    cursor = match.end
-  }
-  return read + text.slice(cursor)
+  return splitReferences(text)
+    .map(segment => segment.type === 'reference' && segment.reference.kind === NODE_REFERENCE_KIND
+      ? nameOf(segment.reference.id as NodeId) ?? segment.text
+      : segment.text)
+    .join('')
 }

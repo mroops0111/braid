@@ -3,7 +3,7 @@ import type { PluginRegistry } from '../domain/plugin/PluginRegistry.js'
 import type { Workspace } from '../domain/workspace/Workspace.js'
 import { Model } from '../domain/model/Model.js'
 import { validateEvidence } from '../domain/validation/validateEvidence.js'
-import { validateOrphanEdges } from '../domain/validation/validateOrphanEdges.js'
+import { orphanEdgesIntroduced, validateOrphanEdges } from '../domain/validation/validateOrphanEdges.js'
 
 export interface ModelValidationServiceDeps {
   pluginRegistry: PluginRegistry
@@ -68,18 +68,15 @@ export class ModelValidationService {
    *
    * The structural floor beneath the content rules `validateOperations` adds,
    * for a change still being written, which may break content rules while it is incomplete but never the graph's shape.
-   * An orphan the graph already held, left as it was, is not the operations' doing,
-   * so it is not held against them. Otherwise one stray edge would refuse every write to the workspace.
+   * An orphan the graph already held, left as it was, is not the operations' doing, so it does not refuse them.
+   * `validateOperations` still finds it, so it is reported and blocks the submit like any other error the graph held.
+   * Refusing it here would refuse every write to a workspace with one stray edge.
    */
   integrityIssues(snapshot: ModelSnapshot, operations: readonly GraphOperation[]): ValidationIssue[] {
     const preview = previewOperations(snapshot, operations)
     if ('failure' in preview)
       return [preview.failure]
-    // Keyed by the message as well as the code, since it names the missing node,
-    // so an orphan pointed at a different missing node still counts as new.
-    const keyOf = (issue: ValidationIssue): string => `${issue.code}|${issue.message}`
-    const heldAlready = new Set(validateOrphanEdges(snapshot).map(keyOf))
-    return validateOrphanEdges(preview.next).filter(issue => !heldAlready.has(keyOf(issue)))
+    return [...orphanEdgesIntroduced(snapshot, preview.next)]
   }
 }
 

@@ -80,22 +80,22 @@ describe('sessionGroupsMatching', () => {
   it('finds a conversation by its title or by the question that opened it, ignoring case', () => {
     const groups = [group('a', 'How are orders voided?'), group('b', 'Unrelated', 'Order lifecycle'), group('c', 'Nothing here')]
 
-    expect(sessionGroupsMatching(groups, 'ORDER').map(found => found.groupId)).toEqual(['a', 'b'])
+    expect(sessionGroupsMatching(groups, () => undefined, 'ORDER').map(found => found.groupId)).toEqual(['a', 'b'])
   })
 
   it('finds a mention by the name it reads as', () => {
     const mentioned = [group('c', 'Explain @node:ctx.publicForm')]
     const nameOf = (nodeId: string): string | undefined => nodeId === 'ctx.publicForm' ? 'Public Form' : undefined
 
-    expect(sessionGroupsMatching(mentioned, 'public form', nameOf).map(found => found.groupId)).toEqual(['c'])
-    expect(sessionGroupsMatching(mentioned, 'public form')).toEqual([])
+    expect(sessionGroupsMatching(mentioned, nameOf, 'public form').map(found => found.groupId)).toEqual(['c'])
+    expect(sessionGroupsMatching(mentioned, () => undefined, 'public form')).toEqual([])
   })
 
   it('still finds a mention by its raw token', () => {
-    expect(sessionGroupsMatching([group('c', 'Explain @node:ctx.publicForm')], 'ctx.publicform', () => 'Public Form')).toHaveLength(1)
+    expect(sessionGroupsMatching([group('c', 'Explain @node:ctx.publicForm')], () => 'Public Form', 'ctx.publicform')).toHaveLength(1)
   })
 
   it('keeps every conversation for a blank query', () => {
-    expect(sessionGroupsMatching([group('a', 'x')], '  ')).toHaveLength(1)
+    expect(sessionGroupsMatching([group('a', 'x')], () => undefined, '  ')).toHaveLength(1)
   })
 })

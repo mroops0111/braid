@@ -1,6 +1,6 @@
 import type { EdgeId, EdgeTypeId, ModelSnapshot, NodeId, NodeStatus, NodeTypeId } from '@braidhq/schema'
 import { describe, expect, it } from 'vitest'
-import { validateOrphanEdges } from '../../../src/domain/validation/validateOrphanEdges.js'
+import { orphanEdgesIntroduced, validateOrphanEdges } from '../../../src/domain/validation/validateOrphanEdges.js'
 
 const aggregate = 'aggregate' as NodeTypeId
 const draft = 'draft' as NodeStatus
@@ -46,5 +46,26 @@ describe('validateOrphanEdges', () => {
       [{ id: 'e1' as EdgeId, type: contains, fromNodeId: 'x' as NodeId, toNodeId: 'y' as NodeId, metadata: { sourceReferences: [] } }],
     ))
     expect(issues.map(i => i.code).sort()).toEqual(['edge.dangling-source', 'edge.dangling-target'])
+  })
+})
+
+describe('orphanEdgesIntroduced', () => {
+  const node = { id: 'a' as NodeId, type: aggregate, name: 'A', status: draft, metadata: { sourceReferences: [] } }
+  const edge = (id: string, to: string) => ({ id: id as EdgeId, type: contains, fromNodeId: 'a' as NodeId, toNodeId: to as NodeId, metadata: { sourceReferences: [] } })
+  const before = snapshot([node], [edge('e-old', 'gone')])
+
+  it('leaves out an orphan the graph already held as it was', () => {
+    expect(orphanEdgesIntroduced(before, snapshot([node], [edge('e-old', 'gone')]))).toEqual([])
+  })
+
+  it('names an orphan the graph did not hold', () => {
+    const after = snapshot([node], [edge('e-old', 'gone'), edge('e-new', 'missing')])
+    expect(orphanEdgesIntroduced(before, after).map(issue => issue.edgeId)).toEqual(['e-new'])
+  })
+
+  // The issue's code and edge match, so only the missing node tells the two apart.
+  it('names a held orphan pointed at another missing node', () => {
+    const after = snapshot([node], [edge('e-old', 'elsewhere')])
+    expect(orphanEdgesIntroduced(before, after)).toEqual([expect.objectContaining({ code: 'edge.dangling-target', edgeId: 'e-old' })])
   })
 })

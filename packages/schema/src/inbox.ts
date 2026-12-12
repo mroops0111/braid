@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Clarification } from './clarification.js'
 import { ClarificationId, ProposalId, SkillRunId, Timestamp } from './common.js'
+import { pageOf } from './page.js'
 import { Proposal } from './proposal.js'
 
 /**
@@ -37,5 +38,16 @@ export type InboxKind = z.infer<typeof InboxKind>
 export const InboxCounts = z.object({
   clarifications: z.number().int().nonnegative().describe('Parked runs and standing questions.'),
   proposals: z.number().int().nonnegative().describe('Proposals waiting to be applied or rejected.'),
-}).openapi('InboxCounts')
+}).describe('How many items of each kind wait, whatever `kind` keeps.').openapi('InboxCounts')
 export type InboxCounts = z.infer<typeof InboxCounts>
+
+/**
+ * A page of the inbox, with how many of each kind wait.
+ *
+ * `total` counts the kind asked for, so it pages the list, while `counts` ignores `kind`, so every tab can show its own.
+ */
+export const InboxResponse = pageOf(InboxItem).extend({
+  total: z.number().int().nonnegative().openapi({ description: 'Items of the asked `kind` matching the filters, before `limit` and `offset` cut the page.' }),
+  counts: InboxCounts,
+}).openapi('InboxResponse')
+export type InboxResponse = z.infer<typeof InboxResponse>

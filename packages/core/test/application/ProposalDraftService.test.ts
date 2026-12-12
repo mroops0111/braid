@@ -1,7 +1,7 @@
 import type { SkillRunId, UserId, WorkspaceId } from '@braidhq/schema'
 import type { DraftAuthor, Workspace } from '../../src/index.js'
 import { ProposalChange, ProposalDraftCreate } from '@braidhq/schema'
-import { FixedClock, makeProposal, makeWorkspace, mintTestId } from '@braidhq/test-utils'
+import { FixedClock, makeEdge, makeProposal, makeWorkspace, mintTestId } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import {
   InMemoryClarificationRepository,
@@ -73,7 +73,7 @@ async function setup() {
   const drafts = new ProposalDraftService({ hitlService, draftRepository, modelRepository, modelValidationService, workspaceService })
   const workspaceId: WorkspaceId = workspace.id
   const opened = await drafts.open({ workspaceId, author, fields })
-  return { drafts, draftRepository, workspaceId, draftId: opened.id, proposalRepository, modelRepository, eventBus }
+  return { drafts, draftRepository, hitlService, workspaceId, draftId: opened.id, proposalRepository, modelRepository, eventBus }
 }
 
 describe('ProposalDraftService', () => {
@@ -129,6 +129,22 @@ describe('ProposalDraftService', () => {
     const first = await drafts.put(workspaceId, draftId, author, [addNode('n-order')])
     expect(first.issues).toEqual([expect.objectContaining({ nodeId: 'n-bare-in-graph', severity: 'error' })])
     expect((await drafts.put(workspaceId, draftId, author, [addNode('n-line')])).issues).toEqual([])
+  })
+
+  // A stray edge refusing every write would lock the workspace, so it is reported instead and blocks only the submit.
+  it('keeps a write to a graph that already holds an orphan edge, reports the orphan, and refuses to submit', async () => {
+    const { drafts, workspaceId, draftId, modelRepository } = await setup()
+    await modelRepository.applyOperations(workspaceId, [addNode('n-a')])
+    const load = modelRepository.load.bind(modelRepository)
+    modelRepository.load = async (id) => {
+      const snapshot = await load(id)
+      return { ...snapshot, edges: [...snapshot.edges, makeEdge('e-old', 'n-a', 'n-gone')] }
+    }
+    const first = await drafts.put(workspaceId, draftId, author, [addNode('n-order')])
+    expect(first.changeCount).toBe(1)
+    expect(first.issues).toEqual([expect.objectContaining({ code: 'edge.dangling-target', edgeId: 'e-old', severity: 'error' })])
+    expect((await drafts.put(workspaceId, draftId, author, [addNode('n-line')])).issues).toEqual([])
+    await expect(drafts.submit(workspaceId, draftId, author)).rejects.toThrow(ValidationError)
   })
 
   it('reports nothing for a drop that causes nothing new', async () => {
@@ -245,6 +261,30 @@ describe('ProposalDraftService', () => {
     const opened = await opening
     expect(await discarding).toEqual([])
     expect(await draftRepository.find(opened.id)).toBeUndefined()
+  })
+
+  // The check that the run may submit is read before the open takes its turn, so the run can end while it is read.
+  it('refuses an open that was checking the run when the run ended, so no draft outlives it', async () => {
+    const { drafts, draftRepository, hitlService, workspaceId } = await setup()
+    const ending = 'skill-run-ending' as SkillRunId
+    const late: DraftAuthor = { kind: 'run', runId: ending, userId: 'u-1' as UserId }
+    let release: () => void = () => {}
+    const checking = new Promise<void>((resolve) => {
+      const assertRunMaySubmit = hitlService.assertRunMaySubmit.bind(hitlService)
+      hitlService.assertRunMaySubmit = async (...args) => {
+        resolve()
+        await new Promise<void>((resume) => {
+          release = resume
+        })
+        return assertRunMaySubmit(...args)
+      }
+    })
+    const opening = drafts.open({ workspaceId, author: late, fields })
+    await checking
+    expect(await drafts.discardRun(ending)).toEqual([])
+    release()
+    await expect(opening).rejects.toThrow(ConflictError)
+    expect(await draftRepository.findOpen(workspaceId, late)).toBeUndefined()
   })
 
   it('does not report a draft as lost when a submit in flight filed it', async () => {

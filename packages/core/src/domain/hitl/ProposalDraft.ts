@@ -47,15 +47,34 @@ const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
 function draftOwnerKey(author: DraftAuthor): string {
   switch (author.kind) {
     case 'run':
-      return `run:${author.runId}`
+      return runOwnerKey(author.runId)
     case 'person':
       return `person:${author.userId}`
   }
 }
 
-/** The one open draft an author may hold in a workspace, as a key, so whatever guards it uses the same notion of "the same slot". */
+function runOwnerKey(runId: SkillRunId): string {
+  return `run:${runId}`
+}
+
+/** The one open draft an author may hold in a workspace, as a key. */
 export function openDraftSlot(workspaceId: WorkspaceId, author: DraftAuthor): string {
   return `${workspaceId}|${draftOwnerKey(author)}`
+}
+
+/**
+ * The turn an author takes to open a draft, which is the author's slot, or the run itself when a run is writing.
+ *
+ * A run writes in one workspace only, so keying it by the run alone guards the same slot,
+ * and lets the discard at its end, which knows only the run, take the same turn through `runDraftTurn`.
+ */
+export function draftTurn(workspaceId: WorkspaceId, author: DraftAuthor): string {
+  return author.kind === 'run' ? runDraftTurn(author.runId) : openDraftSlot(workspaceId, author)
+}
+
+/** The turn every open by one run takes, and the discard at its end. */
+export function runDraftTurn(runId: SkillRunId): string {
+  return runOwnerKey(runId)
 }
 
 /** The run behind an author, when there is one. */

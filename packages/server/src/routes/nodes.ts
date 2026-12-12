@@ -4,7 +4,7 @@ import { DEFAULT_PAGE_SIZE, GraphNode, MAX_PAGE_SIZE, ModelSnapshot, NodeId, Nod
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { ontologyFor, type OntologyLookupDeps } from './_ontology.js'
-import { mcpReadTool, NotFoundResponse, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { mcpReadTool, NotFoundResponse, queryFlag, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 
 function capped(nodes: readonly GraphNode[], limit: number): GraphNode[] {
   return nodes.slice(0, limit)
@@ -82,12 +82,7 @@ const listQuery = z.object({
   }),
   status: z.union([NodeStatus, z.array(NodeStatus)]).optional().openapi({ description: 'Filter by node status. Pass one or many.' }),
   q: z.string().optional().openapi({ description: 'Case-insensitive substring match against node name and description.' }),
-  // Parsed as a string because a query parameter is one, and declared as a boolean because that is what it means.
-  // `coerce.boolean` gets the first half wrong, running `Boolean(value)` so that "false" arrives as true.
-  semantic: z.stringbool().default(true).openapi({
-    // Spelling out `type` replaces the generated schema, it does not merge,
-    // so the default has to be restated here or it is lost.
-    type: 'boolean',
+  semantic: queryFlag({
     default: true,
     description: 'Rank by meaning as well as by substring, fusing the two. On by default, and ignored where the deployment configures no embedding backend or the query is empty. Pass false for substring matching alone.',
   }),

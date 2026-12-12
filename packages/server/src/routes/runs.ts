@@ -9,7 +9,7 @@ import type {
 import type { SessionGroup, SessionMetadata, SessionShare, SkillEvent, SkillRunId as SkillRunIdType } from '@braidhq/schema'
 import type { Context } from 'hono'
 import type { WorkspaceRegistryFile } from '../infrastructure/workspace/WorkspaceRegistryFile.js'
-import { ConflictError, groupBySession, NotFoundError, paginate, sessionGroupsMatching, ValidationError } from '@braidhq/core'
+import { ConflictError, conversationsMatching, groupBySession, NotFoundError, paginate, ValidationError } from '@braidhq/core'
 import { SkillId, SkillRunId, UserId } from '@braidhq/schema'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -207,12 +207,7 @@ export function createRunsRouter(deps: RunsRouterDeps): Hono {
     const workspace = await loadWorkspaceById(getWorkspaceId(context), deps.workspaceRepository)
     const conversations = (await readableConversations(context, workspace))
       .filter(group => skillId === undefined || group.skillId === skillId)
-    const query = q ?? ''
-    // The graph is read only for a search, since a blank query keeps every conversation.
-    const names = query.trim() === ''
-      ? new Map<string, string>()
-      : new Map<string, string>((await deps.modelService.getSnapshot(workspace.id)).nodes.map(node => [node.id, node.name]))
-    return context.json(paginate(sessionGroupsMatching(conversations, query, nodeId => names.get(nodeId)), limit, offset))
+    return context.json(paginate(await conversationsMatching(deps.modelService, workspace.id, conversations, q ?? ''), limit, offset))
   })
 
   // Found by any of its runs as well, since a new conversation is known by its first run until the agent reports a session.

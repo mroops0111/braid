@@ -1,11 +1,11 @@
 import type { ClarificationRepository, ProposalRepository } from '@braidhq/core'
 import { countInbox, inboxKindOf, paginate, queueInbox } from '@braidhq/core'
-import { InboxCounts, InboxItem, InboxKind, pageOf } from '@braidhq/schema'
+import { InboxKind, InboxResponse } from '@braidhq/schema'
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi'
 import { requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { handoffViewerId } from './_handoffViewer.js'
-import { forRuns, PageQuery, ShowAllQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { forRuns, PageQuery, queryFlag, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 
 export interface InboxRouterDeps {
   proposalRepository: ProposalRepository
@@ -14,12 +14,8 @@ export interface InboxRouterDeps {
 
 const InboxQuery = PageQuery.extend({
   kind: InboxKind.optional(),
-  showAll: ShowAllQuery,
+  showAll: queryFlag({ description: 'Requires workspace.manage. Drops the personal filter, so every member\'s waiting questions and proposals are visible.' }),
 })
-
-// The page is named apart from the response, because the response extends it,
-// and sharing one name would make the spec's response a reference to itself.
-const InboxResponse = pageOf(InboxItem, 'InboxPage').extend({ counts: InboxCounts }).openapi('InboxResponse')
 
 /**
  * Studio's review queue, which no run is shown.

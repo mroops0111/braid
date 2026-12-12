@@ -7,13 +7,13 @@ import { getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
-import { forRuns, NotFoundResponse, PageQuery, ShowAllQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { forRuns, NotFoundResponse, PageQuery, queryFlag, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
 const ListQuery = PageQuery.extend({
   status: z.union([ProposalStatus, z.array(ProposalStatus)]).optional().openapi({ description: 'Filter by proposal status. Pass one or many.' }),
   skillRunId: SkillRunId.optional().openapi({ description: 'Keep only what this run filed.' }),
-  showAll: ShowAllQuery,
+  showAll: queryFlag({ description: 'Requires workspace.manage. Drops the personal filter, so every member\'s proposals are visible.' }),
 })
 
 // Body `userId` is a back-compat shim.

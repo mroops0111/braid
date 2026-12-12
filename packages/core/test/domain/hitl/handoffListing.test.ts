@@ -1,7 +1,7 @@
 import type { SkillRunId, UserId, WorkspaceId } from '@braidhq/schema'
 import { makeClarification, makeProposal } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { Clarification, listedHandoffs } from '../../../src/index.js'
+import { Clarification, narrowAndOrderHandoffs } from '../../../src/index.js'
 
 const WORKSPACE = 'w-1' as WorkspaceId
 
@@ -10,9 +10,9 @@ function owned(clarification: Clarification, owner: string): Clarification {
   return new Clarification({ ...clarification.toData(), owner: owner as UserId })
 }
 
-describe('listedHandoffs', () => {
+describe('narrowAndOrderHandoffs', () => {
   it('orders clarifications newest first by when they were asked', () => {
-    const listed = listedHandoffs([
+    const listed = narrowAndOrderHandoffs([
       makeClarification(WORKSPACE, { id: 'ct-old', generatedAt: '2026-01-01T00:00:00.000Z' }),
       makeClarification(WORKSPACE, { id: 'ct-new', generatedAt: '2026-02-01T00:00:00.000Z' }),
     ])
@@ -20,7 +20,7 @@ describe('listedHandoffs', () => {
   })
 
   it('orders proposals newest first by when they were filed', () => {
-    const listed = listedHandoffs([
+    const listed = narrowAndOrderHandoffs([
       makeProposal(WORKSPACE, { id: 'p-old', generatedAt: '2026-01-01T00:00:00.000Z' }),
       makeProposal(WORKSPACE, { id: 'p-new', generatedAt: '2026-02-01T00:00:00.000Z' }),
     ])
@@ -29,7 +29,7 @@ describe('listedHandoffs', () => {
 
   // Nothing says when such a record was made, so it cannot claim to be recent.
   it('sorts a clarification with no generatedAt last', () => {
-    const listed = listedHandoffs([
+    const listed = narrowAndOrderHandoffs([
       makeClarification(WORKSPACE, { id: 'ct-undated' }),
       makeClarification(WORKSPACE, { id: 'ct-dated', generatedAt: '2026-01-01T00:00:00.000Z' }),
     ])
@@ -37,7 +37,7 @@ describe('listedHandoffs', () => {
   })
 
   it('keeps only the run a filter names', () => {
-    const listed = listedHandoffs([
+    const listed = narrowAndOrderHandoffs([
       makeProposal(WORKSPACE, { id: 'p-1', skillRunId: 'r-1' }),
       makeProposal(WORKSPACE, { id: 'p-2', skillRunId: 'r-2' }),
     ], { workspaceId: WORKSPACE, skillRunId: 'r-1' as SkillRunId })
@@ -45,7 +45,7 @@ describe('listedHandoffs', () => {
   })
 
   it('narrows to what the viewer may see', () => {
-    const listed = listedHandoffs([
+    const listed = narrowAndOrderHandoffs([
       owned(makeClarification(WORKSPACE, { id: 'ct-mine' }), 'u-1'),
       owned(makeClarification(WORKSPACE, { id: 'ct-theirs' }), 'u-2'),
     ], { workspaceId: WORKSPACE, viewerId: 'u-1' as UserId })
@@ -53,7 +53,7 @@ describe('listedHandoffs', () => {
   })
 
   it('narrows nothing without a viewer', () => {
-    const listed = listedHandoffs([
+    const listed = narrowAndOrderHandoffs([
       owned(makeClarification(WORKSPACE, { id: 'ct-1', generatedAt: '2026-02-01T00:00:00.000Z' }), 'u-1'),
       owned(makeClarification(WORKSPACE, { id: 'ct-2', generatedAt: '2026-01-01T00:00:00.000Z' }), 'u-2'),
     ], { workspaceId: WORKSPACE })
