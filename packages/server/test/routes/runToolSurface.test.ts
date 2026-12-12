@@ -115,6 +115,23 @@ describe('the spec a run is given', () => {
     }
   })
 
+  // Studio's queue and document list cost a run tokens it has no use for, and a run reads through its own calls.
+  it('offers no run the inbox or the document list', async () => {
+    for (const category of ['ask', 'build', 'generate']) {
+      const ids = operations(await surface(category))
+      expect(ids).not.toContain('listInbox')
+      expect(ids).not.toContain('listDocuments')
+    }
+  })
+
+  // The gateway keeps a summary only as a title, so an operation with nothing else would reach a model undescribed.
+  it('describes an operation that has only a summary by its summary', async () => {
+    const operation = Object.values(await surface('build'))
+      .flatMap(item => Object.values(item))
+      .find(value => (value as { operationId?: string }).operationId === 'listClarifications') as { summary: string, description?: string }
+    expect(operation.description).toBe(operation.summary)
+  })
+
   // Braid's own bookkeeping, answered by the time the document is built.
   it('does not ship its own markers to the gateway', async () => {
     const body = JSON.stringify(await surface('build'))

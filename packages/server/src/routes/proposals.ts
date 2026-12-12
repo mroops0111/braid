@@ -1,19 +1,19 @@
 import type { HITLService, ModelRepository, ModelValidationService, Proposal as ProposalEntity, ProposalRepository, WorkspaceService } from '@braidhq/core'
 import type { Context } from 'hono'
 import { handoffVisibleTo, NotFoundError, paginate } from '@braidhq/core'
-import { Proposal, ProposalId, ProposalStatus, ProposalSummary, SkillRunId, UserId, ValidationResult } from '@braidhq/schema'
+import { pageOf, Proposal, ProposalId, ProposalStatus, ProposalSummary, SkillRunId, UserId, ValidationResult } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
-import { forRuns, NotFoundResponse, Page, PageQuery, WorkspaceIdParam } from './_shared.js'
+import { forRuns, NotFoundResponse, PageQuery, ShowAllQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
 const ListQuery = PageQuery.extend({
   status: z.union([ProposalStatus, z.array(ProposalStatus)]).optional().openapi({ description: 'Filter by proposal status. Pass one or many.' }),
   skillRunId: SkillRunId.optional().openapi({ description: 'Keep only what this run filed.' }),
-  showAll: z.coerce.boolean().optional().openapi({ description: 'Requires workspace.manage: drop the personal filter, so every member\'s unsettled work is visible.' }),
+  showAll: ShowAllQuery,
 })
 
 // Body `userId` is a back-compat shim.
@@ -35,7 +35,7 @@ const ProposalIdParam = WorkspaceIdParam.extend({
   proposalId: ProposalId.openapi({ param: { name: 'proposalId', in: 'path' } }),
 })
 
-const ProposalListResponse = Page(ProposalSummary, 'ProposalListResponse')
+const ProposalListResponse = pageOf(ProposalSummary, 'ProposalListResponse')
 
 export interface ProposalsRouterDeps {
   hitlService: HITLService
@@ -61,6 +61,7 @@ const listProposalsRoute = createRoute({
       description: 'A page of matching proposals.',
       content: { 'application/json': { schema: ProposalListResponse } },
     },
+    400: ValidationFailureResponse,
   },
 })
 

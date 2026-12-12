@@ -4,7 +4,7 @@ import type {
   ClarificationId,
   WorkspaceId,
 } from '@braidhq/schema'
-import { Clarification, type ClarificationRepository, narrowHandoffs } from '@braidhq/core'
+import { Clarification, type ClarificationRepository, listedHandoffs } from '@braidhq/core'
 import { Clarification as ClarificationSchema } from '@braidhq/schema'
 import { clarificationDir, CLARIFY_STATUSES } from '../_shared/paths.js'
 import { StatusedJsonStore } from './StatusedJsonStore.js'
@@ -37,7 +37,7 @@ export class FsClarificationRepository implements ClarificationRepository {
       ...(filter?.workspaceId !== undefined ? { workspaceId: filter.workspaceId } : {}),
       ...(filter?.statuses !== undefined ? { statuses: filter.statuses } : {}),
     })
-    return narrowHandoffs(clarifications, filter)
+    return listedHandoffs(clarifications, filter)
   }
 
   load(clarificationId: ClarificationId): Promise<Clarification> {

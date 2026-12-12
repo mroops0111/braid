@@ -307,6 +307,7 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
       pluginRegistry: deps.pluginRegistry,
     }))
     workspaceScoped.route('/runs', createRunsRouter({
+      modelService: deps.modelService,
       runRepository: deps.runRepository,
       sessionShareRepository: deps.sessionShareRepository,
       skillRunner: deps.skillRunner,

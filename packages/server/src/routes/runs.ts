@@ -1,4 +1,5 @@
 import type {
+  ModelService,
   RunRepository,
   SessionShareRepository,
   SkillRunner,
@@ -9,7 +10,7 @@ import type { SessionGroup, SessionMetadata, SessionShare, SkillEvent, SkillRunI
 import type { Context } from 'hono'
 import type { WorkspaceRegistryFile } from '../infrastructure/workspace/WorkspaceRegistryFile.js'
 import { ConflictError, groupBySession, NotFoundError, paginate, sessionGroupsMatching, ValidationError } from '@braidhq/core'
-import { SkillRunId, UserId } from '@braidhq/schema'
+import { SkillId, SkillRunId, UserId } from '@braidhq/schema'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
@@ -32,6 +33,8 @@ export interface RunsRouterDeps {
   readonly sessionShareRepository: SessionShareRepository
   readonly skillRunner: SkillRunner
   readonly workspaceRepository: WorkspaceRepository
+  /** Names the nodes a conversation mentions, so a search finds a mention by the name it reads as. */
+  readonly modelService: ModelService
   /**
    * Asked whether the person a grant names is really a member here.
    * Absent in in-memory compositions, which hold no member rows, and those skip every other gate on this router too.
@@ -165,6 +168,9 @@ export function createRunsRouter(deps: RunsRouterDeps): Hono {
     title: z.string().min(1).max(200).nullable(),
   })
 
+  // The titles of the sessions a caller may read, on their own.
+  // Studio reads titles through `/conversations` now, so this stays as API surface for any other client,
+  // and as the plainest place to check which sessions a caller is shown.
   router.get('/sessions', async (context) => {
     const workspace = await loadWorkspaceById(getWorkspaceId(context), deps.workspaceRepository)
     const items = await deps.runRepository.listSessionMetadata(workspace)
@@ -178,7 +184,7 @@ export function createRunsRouter(deps: RunsRouterDeps): Hono {
   })
 
   const ConversationQuery = PageQuery.extend({
-    skillId: z.string().min(1).optional(),
+    skillId: SkillId.optional(),
     q: z.string().optional(),
   })
 
@@ -201,7 +207,12 @@ export function createRunsRouter(deps: RunsRouterDeps): Hono {
     const workspace = await loadWorkspaceById(getWorkspaceId(context), deps.workspaceRepository)
     const conversations = (await readableConversations(context, workspace))
       .filter(group => skillId === undefined || group.skillId === skillId)
-    return context.json(paginate(sessionGroupsMatching(conversations, q ?? ''), limit, offset))
+    const query = q ?? ''
+    // The graph is read only for a search, since a blank query keeps every conversation.
+    const names = query.trim() === ''
+      ? new Map<string, string>()
+      : new Map<string, string>((await deps.modelService.getSnapshot(workspace.id)).nodes.map(node => [node.id, node.name]))
+    return context.json(paginate(sessionGroupsMatching(conversations, query, nodeId => names.get(nodeId)), limit, offset))
   })
 
   // Found by any of its runs as well, since a new conversation is known by its first run until the agent reports a session.

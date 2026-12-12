@@ -1,21 +1,18 @@
+import type { Proposal } from '@braidhq/core'
 import type {
   ClarificationCandidate,
   ClarificationId,
   NodeId,
   NodeStatus,
   NodeTypeId,
-  ProposalId,
-  SkillId,
-  SkillRunId,
   SourceRole,
-  Timestamp,
   UserId,
   WorkspaceId,
 } from '@braidhq/schema'
 import type { ProposalToFile } from './helpers/fileProposal.js'
-import { PluginRegistry, Proposal } from '@braidhq/core'
+import { PluginRegistry } from '@braidhq/core'
 import { dddOntology } from '@braidhq/ontology-ddd'
-import { makeClarification, T0 } from '@braidhq/test-utils'
+import { makeClarification, makeProposal } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { buildTestApp } from './helpers/buildApp.js'
 import { fileProposal } from './helpers/fileProposal.js'
@@ -35,27 +32,6 @@ function validNodePayload(overrides: { type?: NodeTypeId, name?: string, id?: st
     id: overrides.id ?? 'n-1',
     metadata: { sourceReferences: [], missingRoles: ['alpha' as SourceRole] },
   }
-}
-
-function makeProposal(overrides: {
-  id?: string
-  workspaceId?: WorkspaceId
-  status?: 'pending' | 'applied' | 'rejected'
-  operations?: ConstructorParameters<typeof Proposal>[0]['operations']
-  generatedAt?: string
-  skillRunId?: string
-} = {}): Proposal {
-  return new Proposal({
-    id: (overrides.id ?? 'p-1') as ProposalId,
-    workspaceId: overrides.workspaceId ?? workspaceId,
-    status: overrides.status ?? 'pending',
-    operations: overrides.operations ?? [],
-    generatedBy: 'extract' as SkillId,
-    generatedAt: (overrides.generatedAt ?? T0) as Timestamp,
-    rationale: 'r',
-    owner: 'system',
-    ...(overrides.skillRunId ? { skillRunId: overrides.skillRunId as SkillRunId } : {}),
-  })
 }
 
 interface ProposalBody {
@@ -152,18 +128,7 @@ describe('POST /workspaces/:ws/clarifications', () => {
 describe('POST /workspaces/:ws/proposals/:id/apply', () => {
   it('applies a seeded proposal and returns the applied proposal', async () => {
     const { app, deps } = await buildTestApp()
-    await deps.proposalRepository.save(makeProposal({
-      operations: [{
-        operation: 'addNode',
-        payload: {
-          type: COMMAND,
-          name: 'x',
-          id: 'n-1' as NodeId,
-          status: DRAFT,
-          metadata: { sourceReferences: [], missingRoles: ['alpha' as SourceRole] },
-        },
-      }],
-    }))
+    await deps.proposalRepository.save(makeProposal(workspaceId, { id: 'p-1' }))
 
     const response = await app.request(`/workspaces/${workspaceId}/proposals/p-1/apply`, {
       method: 'POST',
@@ -190,7 +155,7 @@ describe('POST /workspaces/:ws/proposals/:id/apply', () => {
 
   it('returns 404 when the proposal belongs to a different workspace', async () => {
     const { app, deps } = await buildTestApp()
-    await deps.proposalRepository.save(makeProposal({ workspaceId: 'other-ws' as WorkspaceId }))
+    await deps.proposalRepository.save(makeProposal('other-ws' as WorkspaceId, { id: 'p-1' }))
 
     const response = await app.request(`/workspaces/${workspaceId}/proposals/p-1/apply`, {
       method: 'POST',
@@ -208,9 +173,9 @@ describe('POST /workspaces/:ws/proposals/:id/apply', () => {
 describe('GET /workspaces/:ws/proposals', () => {
   it('lists proposals scoped to the workspace, filtered by status', async () => {
     const { app, deps } = await buildTestApp()
-    await deps.proposalRepository.save(makeProposal({ id: 'p-1', status: 'pending' }))
-    await deps.proposalRepository.save(makeProposal({ id: 'p-2', status: 'applied' }))
-    await deps.proposalRepository.save(makeProposal({ id: 'p-3', status: 'pending', workspaceId: 'other-ws' as WorkspaceId }))
+    await deps.proposalRepository.save(makeProposal(workspaceId, { id: 'p-1', status: 'pending' }))
+    await deps.proposalRepository.save(makeProposal(workspaceId, { id: 'p-2', status: 'applied' }))
+    await deps.proposalRepository.save(makeProposal('other-ws' as WorkspaceId, { id: 'p-3', status: 'pending' }))
 
     const response = await app.request(`/workspaces/${workspaceId}/proposals?status=pending`)
 
@@ -220,9 +185,8 @@ describe('GET /workspaces/:ws/proposals', () => {
     expect(body.items[0]?.id).toBe('p-1')
   })
 
-  const withOneNode = (): Proposal => makeProposal({
-    operations: [{ operation: 'addNode', payload: { id: 'n-1' as NodeId, type: 'aggregate' as NodeTypeId, name: 'Order', status: 'draft' as NodeStatus } }],
-  })
+  // The factory's one addNode is the single change the summary counts.
+  const withOneNode = (): Proposal => makeProposal(workspaceId, { id: 'p-1' })
 
   it('lists each proposal as a summary by default, with counts in place of its operations', async () => {
     const { app, deps } = await buildTestApp()
@@ -238,7 +202,7 @@ describe('GET /workspaces/:ws/proposals', () => {
   it('pages newest first, twenty by default, and says how many matched in all', async () => {
     const { app, deps } = await buildTestApp()
     for (let index = 0; index < 25; index++)
-      await deps.proposalRepository.save(makeProposal({ id: `p-${index}`, generatedAt: `2026-01-01T00:00:${String(index).padStart(2, '0')}.000Z` }))
+      await deps.proposalRepository.save(makeProposal(workspaceId, { id: `p-${index}`, generatedAt: `2026-01-01T00:00:${String(index).padStart(2, '0')}.000Z` }))
 
     const first = await readJson<ListBody<{ id: string }> & { total: number }>(await app.request(`/workspaces/${workspaceId}/proposals`))
     const rest = await readJson<ListBody<{ id: string }> & { total: number }>(await app.request(`/workspaces/${workspaceId}/proposals?offset=20`))
@@ -251,8 +215,8 @@ describe('GET /workspaces/:ws/proposals', () => {
 
   it('keeps only what one run filed when asked by run', async () => {
     const { app, deps } = await buildTestApp()
-    await deps.proposalRepository.save(makeProposal({ id: 'p-mine', skillRunId: 'run-1' }))
-    await deps.proposalRepository.save(makeProposal({ id: 'p-other', skillRunId: 'run-2' }))
+    await deps.proposalRepository.save(makeProposal(workspaceId, { id: 'p-mine', skillRunId: 'run-1' }))
+    await deps.proposalRepository.save(makeProposal(workspaceId, { id: 'p-other', skillRunId: 'run-2' }))
 
     const body = await readJson<ListBody<{ id: string }> & { total: number }>(await app.request(`/workspaces/${workspaceId}/proposals?skillRunId=run-1`))
 

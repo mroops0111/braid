@@ -1,4 +1,4 @@
-import type { ClarificationCandidate, ClarificationCandidateId, ClarificationId, ClarificationStatus, SkillRunId, UserId, WorkspaceId } from '@braidhq/schema'
+import type { ClarificationCandidate, ClarificationCandidateId, ClarificationId, ClarificationStatus, SkillRunId, Timestamp, UserId, WorkspaceId } from '@braidhq/schema'
 import { Clarification } from '@braidhq/core'
 import { mintTestId } from './ids.js'
 
@@ -12,6 +12,8 @@ export interface MakeClarificationOptions {
   readonly skillRunId?: string
   /** Whether a conversation is parked on the answer. */
   readonly answerMode?: 'resumes' | 'standing'
+  /** When it was asked, for a test that orders by it. Left off, it reads as an older record that lacks one. */
+  readonly generatedAt?: string
 }
 
 /**
@@ -30,6 +32,7 @@ export function makeClarification(workspaceId: WorkspaceId, overrides: MakeClari
     origin: 'skill',
     ...(overrides.skillRunId ? { skillRunId: overrides.skillRunId as SkillRunId } : {}),
     ...(overrides.answerMode ? { answerMode: overrides.answerMode } : {}),
+    ...(overrides.generatedAt ? { generatedAt: overrides.generatedAt as Timestamp } : {}),
     ...(status === 'answered' && overrides.selectedCandidateId
       ? {
           selectedCandidateId: overrides.selectedCandidateId,

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { Clarification } from './clarification.js'
-import { SkillRunId, Timestamp } from './common.js'
+import { ClarificationId, ProposalId, SkillRunId, Timestamp } from './common.js'
 import { Proposal } from './proposal.js'
 
 /**
@@ -18,12 +18,12 @@ export const InboxItem = z.discriminatedUnion('kind', [
   }).openapi('InboxParkedRun'),
   z.object({
     kind: z.literal('question'),
-    id: z.string().min(1).describe('The clarification\'s id.'),
+    id: ClarificationId.describe('The clarification\'s id.'),
     record: Clarification,
   }).openapi('InboxQuestion'),
   z.object({
     kind: z.literal('proposal'),
-    id: z.string().min(1).describe('The proposal\'s id.'),
+    id: ProposalId.describe('The proposal\'s id.'),
     at: Timestamp.describe('When the proposal was filed.'),
     record: Proposal,
   }).openapi('InboxProposal'),

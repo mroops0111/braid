@@ -1,4 +1,4 @@
-import type { Clarification, InboxItem, Proposal, SkillRunId } from '@braidhq/schema'
+import type { Clarification, InboxCounts, InboxItem, InboxKind, Proposal, SkillRunId } from '@braidhq/schema'
 
 /**
  * The waiting things, grouped the way they are actually waited on.
@@ -29,4 +29,19 @@ export function queueInbox(input: {
       .sort((one, other) => other.generatedAt.localeCompare(one.generatedAt))
       .map<InboxItem>(record => ({ kind: 'proposal', id: record.id, at: record.generatedAt, record })),
   ]
+}
+
+/**
+ * Which kind of the inbox an item counts under.
+ *
+ * A parked run is a run waiting on questions, so it counts with the clarifications rather than as a third kind.
+ */
+export function inboxKindOf(item: InboxItem): InboxKind {
+  return item.kind === 'proposal' ? 'proposals' : 'clarifications'
+}
+
+/** How many of each kind wait in a queue, counted before any page or kind filter cuts it. */
+export function countInbox(queue: readonly InboxItem[]): InboxCounts {
+  const proposals = queue.filter(item => inboxKindOf(item) === 'proposals').length
+  return { clarifications: queue.length - proposals, proposals }
 }

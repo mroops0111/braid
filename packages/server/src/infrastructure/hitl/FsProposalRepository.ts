@@ -1,5 +1,5 @@
 import type { AbsolutePath, ProposalFilter, ProposalId, WorkspaceId } from '@braidhq/schema'
-import { narrowHandoffs, Proposal, type ProposalRepository } from '@braidhq/core'
+import { listedHandoffs, Proposal, type ProposalRepository } from '@braidhq/core'
 import { Proposal as ProposalSchema } from '@braidhq/schema'
 import { PROPOSAL_STATUSES, proposalsDir } from '../_shared/paths.js'
 import { StatusedJsonStore } from './StatusedJsonStore.js'
@@ -36,7 +36,7 @@ export class FsProposalRepository implements ProposalRepository {
       const skills = filter.generatedBy
       proposals = proposals.filter(proposal => skills.includes(proposal.generatedBy))
     }
-    return narrowHandoffs(proposals, filter)
+    return listedHandoffs(proposals, filter)
   }
 
   load(proposalId: ProposalId): Promise<Proposal> {

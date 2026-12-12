@@ -1,17 +1,10 @@
 import type { EmbeddingService, ModelService } from '@braidhq/core'
 import { applyNodeFilter, fuseByRank, ValidationError } from '@braidhq/core'
-import { GraphNode, ModelSnapshot, NodeId, NodeStatus, NodeTypeId } from '@braidhq/schema'
+import { DEFAULT_PAGE_SIZE, GraphNode, MAX_PAGE_SIZE, ModelSnapshot, NodeId, NodeStatus, NodeTypeId } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { ontologyFor, type OntologyLookupDeps } from './_ontology.js'
 import { mcpReadTool, NotFoundResponse, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
-
-// Unfiltered, this endpoint returns the whole graph, which on a mature one is most of a megabyte.
-// A caller wanting more says so, and a caller wanting all of it wants the snapshot instead.
-const DEFAULT_LIMIT = 20
-// A ceiling on what one call can cost a caller's context.
-// Reading the whole graph is what the snapshot is for.
-const MAX_LIMIT = 100
 
 function capped(nodes: readonly GraphNode[], limit: number): GraphNode[] {
   return nodes.slice(0, limit)
@@ -98,8 +91,11 @@ const listQuery = z.object({
     default: true,
     description: 'Rank by meaning as well as by substring, fusing the two. On by default, and ignored where the deployment configures no embedding backend or the query is empty. Pass false for substring matching alone.',
   }),
-  limit: z.coerce.number().int().positive().max(MAX_LIMIT).default(DEFAULT_LIMIT).openapi({
-    description: 'Cap on returned nodes, best ranked first. Defaults to 20, so narrow with `q` rather than raising this to read the whole graph.',
+  // Unfiltered, this endpoint returns the whole graph, which on a mature one is most of a megabyte,
+  // so it caps like every list. It takes no offset, because a ranked search is narrowed rather than paged,
+  // and reading the whole graph is what the snapshot is for.
+  limit: z.coerce.number().int().positive().max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).openapi({
+    description: `Cap on returned nodes, best ranked first. Defaults to ${DEFAULT_PAGE_SIZE}, so narrow with \`q\` rather than raising this to read the whole graph.`,
   }),
 })
 

@@ -1,7 +1,7 @@
 import type { Clarification, Proposal, WorkspaceId } from '@braidhq/schema'
 import { makeClarification, makeProposal } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { queueInbox } from '../../../src/index.js'
+import { countInbox, inboxKindOf, queueInbox } from '../../../src/index.js'
 
 const WORKSPACE = 'w-1' as WorkspaceId
 
@@ -16,7 +16,7 @@ function asked(id: string, options: { runId?: string, resumes?: boolean } = {}):
 }
 
 function change(id: string, at: string): Proposal {
-  return { ...makeProposal(WORKSPACE, { id, rationale: id }).toData(), generatedAt: at }
+  return makeProposal(WORKSPACE, { id, generatedAt: at }).toData()
 }
 
 describe('queueInbox', () => {
@@ -56,5 +56,30 @@ describe('queueInbox', () => {
       proposals: [change('p-old', '2026-01-01T00:00:00.000Z'), change('p-new', '2026-02-01T00:00:00.000Z')],
     })
     expect(items.map(item => item.id)).toEqual(['r-1', 'ct-2', 'p-new', 'p-old'])
+  })
+})
+
+describe('inboxKindOf', () => {
+  // A parked run waits on questions, so it is filed with them rather than as a kind of its own.
+  it('files a parked run and a standing question under clarifications, and a proposal under proposals', () => {
+    const items = queueInbox({
+      pending: [asked('ct-1', { runId: 'r-1', resumes: true }), asked('ct-2')],
+      proposals: [change('p-1', '2026-01-01T00:00:00.000Z')],
+    })
+    expect(items.map(inboxKindOf)).toEqual(['clarifications', 'clarifications', 'proposals'])
+  })
+})
+
+describe('countInbox', () => {
+  it('counts a parked run once, however many questions it holds', () => {
+    const queue = queueInbox({
+      pending: [asked('ct-1', { runId: 'r-1', resumes: true }), asked('ct-2', { runId: 'r-1', resumes: true }), asked('ct-3')],
+      proposals: [change('p-1', '2026-01-01T00:00:00.000Z'), change('p-2', '2026-02-01T00:00:00.000Z')],
+    })
+    expect(countInbox(queue)).toEqual({ clarifications: 2, proposals: 2 })
+  })
+
+  it('counts nothing in an empty queue', () => {
+    expect(countInbox([])).toEqual({ clarifications: 0, proposals: 0 })
   })
 })

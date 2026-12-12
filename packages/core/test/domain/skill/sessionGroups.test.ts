@@ -32,7 +32,7 @@ describe('groupBySession', () => {
   })
 
   it('groups runs that share a sessionId and orders runs within a group oldest-first', () => {
-    // API delivers newest-first, and groupBySession reverses inside a session, so the transcript replays top-to-bottom.
+    // Delivered newest first, and replayed oldest first, so the transcript reads top to bottom.
     const groups = groupBySession([
       rec({ runId: 'r3', sessionId: 'sess-1', startedAt: '2026-05-21T10:30:00Z' }),
       rec({ runId: 'r2', sessionId: 'sess-1', startedAt: '2026-05-21T10:20:00Z' }),
@@ -41,6 +41,17 @@ describe('groupBySession', () => {
     expect(groups).toHaveLength(1)
     expect(groups[0]!.records.map(r => r.runId)).toEqual(['r1', 'r2', 'r3'])
     expect(groups[0]!.firstPrompt).toBe('first')
+  })
+
+  // The repository promises no order, so the oldest run must open the session whatever order the records came in.
+  it('opens a session with its oldest run whatever order the records arrive in', () => {
+    const groups = groupBySession([
+      rec({ runId: 'r2', sessionId: 'sess-1', startedAt: '2026-05-21T10:20:00Z' }),
+      rec({ runId: 'r1', sessionId: 'sess-1', args: 'first', startedBy: 'user-abc', startedAt: '2026-05-21T10:10:00Z' }),
+      rec({ runId: 'r3', sessionId: 'sess-1', startedAt: '2026-05-21T10:30:00Z' }),
+    ].reverse())
+    expect(groups[0]!.records.map(r => r.runId)).toEqual(['r1', 'r2', 'r3'])
+    expect(groups[0]).toMatchObject({ firstPrompt: 'first', startedBy: 'user-abc', lastStartedAt: '2026-05-21T10:30:00Z' })
   })
 
   it('orphan runs (no sessionId) each become their own group', () => {
@@ -70,6 +81,18 @@ describe('sessionGroupsMatching', () => {
     const groups = [group('a', 'How are orders voided?'), group('b', 'Unrelated', 'Order lifecycle'), group('c', 'Nothing here')]
 
     expect(sessionGroupsMatching(groups, 'ORDER').map(found => found.groupId)).toEqual(['a', 'b'])
+  })
+
+  it('finds a mention by the name it reads as', () => {
+    const mentioned = [group('c', 'Explain @node:ctx.publicForm')]
+    const nameOf = (nodeId: string): string | undefined => nodeId === 'ctx.publicForm' ? 'Public Form' : undefined
+
+    expect(sessionGroupsMatching(mentioned, 'public form', nameOf).map(found => found.groupId)).toEqual(['c'])
+    expect(sessionGroupsMatching(mentioned, 'public form')).toEqual([])
+  })
+
+  it('still finds a mention by its raw token', () => {
+    expect(sessionGroupsMatching([group('c', 'Explain @node:ctx.publicForm')], 'ctx.publicform', () => 'Public Form')).toHaveLength(1)
   })
 
   it('keeps every conversation for a blank query', () => {

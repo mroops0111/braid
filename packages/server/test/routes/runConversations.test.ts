@@ -1,6 +1,7 @@
 import type { SessionGroup } from '@braidhq/schema'
 import { describe, expect, it } from 'vitest'
-import { asUser, buildMultiUserApp } from '../helpers/multiUser.js'
+import { fileProposal } from '../helpers/fileProposal.js'
+import { asUser, asUserJson, buildMultiUserApp } from '../helpers/multiUser.js'
 import { readJson } from '../helpers/readJson.js'
 import { seedRuns } from '../helpers/runs.js'
 
@@ -36,6 +37,29 @@ describe('GET /workspaces/:ws/runs/conversations', () => {
     ])
 
     const body = await readJson<ConversationPage>(await app.request(`/workspaces/${workspaceId}/runs/conversations?q=VOIDED&limit=1`, asUser(users.owner.id)))
+
+    expect(body).toMatchObject({ total: 1, items: [{ groupId: 'sess-a' }] })
+  })
+
+  // The list shows a mention as its node's name, so that name is what a reader types to find it.
+  it('finds a conversation by the name of a node it mentions', async () => {
+    const { app, workspaceId, workspaceRootPath, users } = await buildMultiUserApp()
+    const filed = await fileProposal(app, workspaceId, {
+      operations: [{
+        operation: 'addNode',
+        payload: { type: 'command', name: 'Void Order', id: 'n-void', metadata: { sourceReferences: [], missingRoles: ['code'] } },
+      }],
+      generatedBy: 'extract',
+      rationale: 'name a node to mention',
+    }, asUser(users.owner.id).headers)
+    const { id } = await readJson<{ id: string }>(filed)
+    expect((await app.request(`/workspaces/${workspaceId}/proposals/${id}/apply`, asUserJson(users.owner.id, 'POST', { userId: users.owner.id }))).status).toBe(200)
+    await seedRuns(workspaceRootPath, workspaceId, [
+      { runId: 'run-a', startedBy: users.owner.id, sessionId: 'sess-a', args: 'Explain @node:n-void', startedAt: at(1) },
+      { runId: 'run-b', startedBy: users.owner.id, sessionId: 'sess-b', args: 'Something else', startedAt: at(2) },
+    ])
+
+    const body = await readJson<ConversationPage>(await app.request(`/workspaces/${workspaceId}/runs/conversations?q=void%20order`, asUser(users.owner.id)))
 
     expect(body).toMatchObject({ total: 1, items: [{ groupId: 'sess-a' }] })
   })

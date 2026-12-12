@@ -1,11 +1,11 @@
 import type { ClarificationRepository, ProposalRepository } from '@braidhq/core'
-import { paginate, queueInbox } from '@braidhq/core'
-import { InboxCounts, InboxItem, InboxKind } from '@braidhq/schema'
-import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
+import { countInbox, inboxKindOf, paginate, queueInbox } from '@braidhq/core'
+import { InboxCounts, InboxItem, InboxKind, pageOf } from '@braidhq/schema'
+import { createRoute, OpenAPIHono } from '@hono/zod-openapi'
 import { requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { handoffViewerId } from './_handoffViewer.js'
-import { forRuns, PageQuery, WorkspaceIdParam } from './_shared.js'
+import { forRuns, PageQuery, ShowAllQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 
 export interface InboxRouterDeps {
   proposalRepository: ProposalRepository
@@ -14,14 +14,12 @@ export interface InboxRouterDeps {
 
 const InboxQuery = PageQuery.extend({
   kind: InboxKind.optional(),
-  showAll: z.coerce.boolean().optional().openapi({ description: 'Requires workspace.manage: drop the personal filter, so every member\'s unsettled work is visible.' }),
+  showAll: ShowAllQuery,
 })
 
-const InboxResponse = z.object({
-  items: z.array(InboxItem),
-  total: z.number().int().nonnegative().openapi({ description: 'Items of the asked kind, before `limit` and `offset` cut the page.' }),
-  counts: InboxCounts,
-}).openapi('InboxResponse')
+// The page is named apart from the response, because the response extends it,
+// and sharing one name would make the spec's response a reference to itself.
+const InboxResponse = pageOf(InboxItem, 'InboxPage').extend({ counts: InboxCounts }).openapi('InboxResponse')
 
 /**
  * Studio's review queue, which no run is shown.
@@ -45,6 +43,7 @@ const listInboxRoute = createRoute(forRuns({
       description: 'A page of the queue.',
       content: { 'application/json': { schema: InboxResponse } },
     },
+    400: ValidationFailureResponse,
   },
 }, []))
 
@@ -65,14 +64,8 @@ export function createInboxRouter(deps: InboxRouterDeps): OpenAPIHono {
       pending: pending.map(clarification => clarification.toData()),
       proposals: proposals.map(proposal => proposal.toData()),
     })
-    const proposalCount = queue.filter(item => item.kind === 'proposal').length
-    const kept = kind === undefined ? queue : queue.filter(item => (item.kind === 'proposal') === (kind === 'proposals'))
-    const page = paginate(kept, limit, offset)
-    return context.json({
-      items: page.items,
-      total: page.total,
-      counts: { clarifications: queue.length - proposalCount, proposals: proposalCount },
-    }, 200)
+    const kept = kind === undefined ? queue : queue.filter(item => inboxKindOf(item) === kind)
+    return context.json({ ...paginate(kept, limit, offset), counts: countInbox(queue) }, 200)
   })
 
   return router

@@ -222,6 +222,31 @@ describe('ProposalDraftService', () => {
     expect(await draftRepository.find(draftId)).toBeUndefined()
   })
 
+  // An open still checking for a held draft when the run ends would otherwise save one after the discard listed none.
+  it('waits for an open in flight before discarding, so its draft cannot outlive the run', async () => {
+    const { drafts, draftRepository, workspaceId } = await setup()
+    const ending = 'skill-run-ending' as SkillRunId
+    const late: DraftAuthor = { kind: 'run', runId: ending, userId: 'u-1' as UserId }
+    let release: () => void = () => {}
+    const checked = new Promise<void>((resolve) => {
+      const findOpen = draftRepository.findOpen.bind(draftRepository)
+      draftRepository.findOpen = async (...args) => {
+        resolve()
+        await new Promise<void>((resume) => {
+          release = resume
+        })
+        return findOpen(...args)
+      }
+    })
+    const opening = drafts.open({ workspaceId, author: late, fields })
+    await checked
+    const discarding = drafts.discardRun(ending)
+    release()
+    const opened = await opening
+    expect(await discarding).toEqual([])
+    expect(await draftRepository.find(opened.id)).toBeUndefined()
+  })
+
   it('does not report a draft as lost when a submit in flight filed it', async () => {
     const { drafts, workspaceId, draftId, proposalRepository } = await setup()
     await drafts.put(workspaceId, draftId, author, [addNode('n-a')])

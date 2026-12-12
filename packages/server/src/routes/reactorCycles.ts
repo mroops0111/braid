@@ -1,15 +1,15 @@
 import type { ReactorCycleRepository } from '@braidhq/core'
 import { NotFoundError, paginate } from '@braidhq/core'
-import { ReactorCycle, ReactorCycleId } from '@braidhq/schema'
+import { pageOf, ReactorCycle, ReactorCycleId } from '@braidhq/schema'
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { NotFoundResponse, Page, PageQuery, WorkspaceIdParam } from './_shared.js'
+import { NotFoundResponse, PageQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 
 const CycleIdParam = WorkspaceIdParam.extend({
   cycleId: ReactorCycleId.openapi({ param: { name: 'cycleId', in: 'path' } }),
 })
 
-const ListResponse = Page(ReactorCycle, 'ReactorCycleListResponse')
+const ListResponse = pageOf(ReactorCycle, 'ReactorCycleListResponse')
 
 export interface ReactorCyclesRouterDeps {
   reactorCycleRepository: ReactorCycleRepository
@@ -28,6 +28,7 @@ const listRoute = createRoute({
       description: 'A page of the reactor passes recorded for this workspace.',
       content: { 'application/json': { schema: ListResponse } },
     },
+    400: ValidationFailureResponse,
   },
 })
 

@@ -1,11 +1,11 @@
 import type { SkillRegistry, ViewService, WorkspaceRepository } from '@braidhq/core'
 import { paginate } from '@braidhq/core'
-import { DocumentGroup, GeneratedView, GenerateViewRequest, GenerateViewResponse, ListViewsResponse, ViewContent } from '@braidhq/schema'
+import { DocumentGroup, GeneratedView, GenerateViewRequest, GenerateViewResponse, ListViewsResponse, pageOf, ViewContent } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { extractBearerToken, getUserId } from '../middleware/auth.js'
 import { requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { ConflictResponse, forRuns, NotFoundResponse, Page, PageQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { ConflictResponse, forRuns, NotFoundResponse, PageQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { loadWorkspaceById } from './helpers.js'
 
 export interface ViewsRouterDeps {
@@ -61,8 +61,9 @@ const listDocumentsRoute = createRoute(forRuns({
   responses: {
     200: {
       description: 'A page of subjects with their documents.',
-      content: { 'application/json': { schema: Page(DocumentGroup, 'DocumentGroupListResponse') } },
+      content: { 'application/json': { schema: pageOf(DocumentGroup, 'DocumentGroupListResponse') } },
     },
+    400: ValidationFailureResponse,
   },
 }, []))
 

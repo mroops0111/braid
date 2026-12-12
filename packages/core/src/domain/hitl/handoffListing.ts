@@ -9,12 +9,12 @@ export interface ListedHandoff extends HandoffVisibility {
 }
 
 /**
- * The handoffs a filter keeps, newest first.
+ * The handoffs a filter keeps, put in the order a list shows them, newest first.
  *
  * Shared by every store, so a list reads in the same order whichever one holds it.
  * One with no `generatedAt` sorts last, since nothing says when it was made.
  */
-export function narrowHandoffs<T extends ListedHandoff>(handoffs: readonly T[], filter?: HandoffFilter): T[] {
+export function listedHandoffs<T extends ListedHandoff>(handoffs: readonly T[], filter?: HandoffFilter): T[] {
   const viewerId = filter?.viewerId
   const skillRunId = filter?.skillRunId
   return handoffs

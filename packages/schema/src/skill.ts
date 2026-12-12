@@ -614,7 +614,7 @@ export const SessionGroup = z.object({
   skillId: SkillId,
   lastStartedAt: Timestamp,
   title: z.string().min(1).nullable().describe('Reviewer-set title, null falling back to `firstPrompt`.'),
-  startedBy: z.string().min(1).nullable().describe('Who opened the conversation, taken from its first run. Null on runs recorded before attribution existed, and on any run with no caller behind it.'),
+  startedBy: UserId.nullable().describe('Who opened the conversation, taken from its first run. Null on runs recorded before attribution existed, and on any run with no caller behind it.'),
 }).openapi('SessionGroup')
 export type SessionGroup = z.infer<typeof SessionGroup>
 

@@ -35,11 +35,11 @@ export function documentsMatching(
   nameOf: (subject: string) => string | undefined,
   query: string,
 ): DocumentGroup[] {
-  const needle = query.trim().toLowerCase()
+  const needle = query.trim().toLocaleLowerCase()
   if (needle === '')
     return [...groups]
   return groups.filter(group =>
-    (nameOf(group.subject) ?? '').toLowerCase().includes(needle) || group.subject.toLowerCase().includes(needle))
+    (nameOf(group.subject) ?? '').toLocaleLowerCase().includes(needle) || group.subject.toLocaleLowerCase().includes(needle))
 }
 
 function writtenAt(group: DocumentGroup): number {

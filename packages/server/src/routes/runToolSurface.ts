@@ -94,10 +94,16 @@ export function toolSurfaceFor(
  * The operation described by its summary and then its description, so the gateway's one description carries both.
  *
  * The summary says what the call does and the description how it behaves, and a model choosing a tool needs the first most.
+ * An operation with a summary and no description is described by the summary alone,
+ * since the gateway keeps a summary only as a title, which a client need not show a model.
  */
 function withSummaryInDescription(operation: Operation): Operation {
   const { summary, description } = operation
-  if (typeof summary !== 'string' || typeof description !== 'string' || description.includes(summary.trim()))
+  if (typeof summary !== 'string')
+    return operation
+  if (typeof description !== 'string')
+    return { ...operation, description: summary.trim() }
+  if (description.includes(summary.trim()))
     return operation
   return { ...operation, description: `${summary.trim()} ${description}` }
 }

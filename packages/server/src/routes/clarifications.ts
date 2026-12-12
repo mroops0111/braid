@@ -2,19 +2,19 @@ import type { Clarification as ClarificationEntity, ClarificationRepository, HIT
 import type { Context } from 'hono'
 import type { RunOutputGate } from '../infrastructure/skill/RunOutputGate.js'
 import { handoffVisibleTo, newClarificationCandidateId, NotFoundError, paginate } from '@braidhq/core'
-import { Clarification, ClarificationCandidateId, ClarificationCreateBody, ClarificationId, ClarificationStatus, ProposalId, SkillRunId, UserId } from '@braidhq/schema'
+import { Clarification, ClarificationCandidateId, ClarificationCreateBody, ClarificationId, ClarificationStatus, pageOf, ProposalId, SkillRunId, UserId } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { getSkillRunId, getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
-import { forRuns, NotFoundResponse, Page, PageQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { forRuns, NotFoundResponse, PageQuery, ShowAllQuery, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
 const ListQuery = PageQuery.extend({
   status: z.union([ClarificationStatus, z.array(ClarificationStatus)]).optional().openapi({ description: 'Filter by clarification status. Pass one or many.' }),
   skillRunId: SkillRunId.optional().openapi({ description: 'Keep only what this run asked.' }),
-  showAll: z.coerce.boolean().optional().openapi({ description: 'Requires workspace.manage: drop the personal filter, so every member\'s open questions are visible.' }),
+  showAll: ShowAllQuery,
 })
 
 // Reviewer-facing answer body.
@@ -56,7 +56,7 @@ const ClarificationIdParam = WorkspaceIdParam.extend({
   clarificationId: ClarificationId.openapi({ param: { name: 'clarificationId', in: 'path' } }),
 })
 
-const ClarificationListResponse = Page(Clarification, 'ClarificationListResponse')
+const ClarificationListResponse = pageOf(Clarification, 'ClarificationListResponse')
 
 export interface ClarificationRouterDeps {
   hitlService: HITLService
@@ -103,6 +103,7 @@ const listClarificationRoute = createRoute({
       description: 'A page of matching clarifications.',
       content: { 'application/json': { schema: ClarificationListResponse } },
     },
+    400: ValidationFailureResponse,
   },
 })
 

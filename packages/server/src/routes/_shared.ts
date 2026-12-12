@@ -1,5 +1,5 @@
 import type { OutputForm, RenderCallName, SkillCategory } from '@braidhq/schema'
-import { BraidProblemJson, RENDER_CALL_CATEGORIES, WorkspaceId } from '@braidhq/schema'
+import { BraidProblemJson, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, RENDER_CALL_CATEGORIES, WorkspaceId } from '@braidhq/schema'
 import { z } from '@hono/zod-openapi'
 
 /**
@@ -14,11 +14,6 @@ export const WorkspaceIdParam = z.object({
   }),
 })
 
-// A list returns this many unless asked for more, so an unbounded one cannot fill a caller's context by default.
-export const DEFAULT_PAGE_SIZE = 20
-// A ceiling on what one call can cost a caller's context.
-export const MAX_PAGE_SIZE = 100
-
 /** The paging every list shares, newest first unless the list says otherwise. */
 export const PageQuery = z.object({
   limit: z.coerce.number().int().positive().max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).openapi({
@@ -30,16 +25,16 @@ export const PageQuery = z.object({
 })
 
 /**
- * A page of a list, with how many matched in all.
+ * Show All, which `workspace.manage` holds and everyone else is narrowed past whatever they send.
  *
- * Without the total a complete answer reads like the first page of a wide one.
+ * Parsed as a string because a query parameter is one, and declared as a boolean because that is what it means.
+ * `coerce.boolean` gets the first half wrong, running `Boolean(value)` so that "false" arrives as true.
  */
-export function Page<T extends z.ZodType>(item: T, name: string): z.ZodObject<{ items: z.ZodArray<T>, total: z.ZodNumber }> {
-  return z.object({
-    items: z.array(item),
-    total: z.number().int().nonnegative().openapi({ description: 'Everything matching the filters, before `limit` and `offset` cut the page.' }),
-  }).openapi(name)
-}
+export const ShowAllQuery = z.stringbool().optional().openapi({
+  // Spelling out `type` replaces the generated schema, it does not merge.
+  type: 'boolean',
+  description: 'Requires workspace.manage. Drops the personal filter, so every member\'s unsettled work is visible.',
+})
 
 export const ProblemJsonResponseContent = {
   'application/problem+json': { schema: BraidProblemJson },

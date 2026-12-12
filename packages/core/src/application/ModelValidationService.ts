@@ -64,16 +64,22 @@ export class ModelValidationService {
   }
 
   /**
-   * Whether the operations can be applied at all, leaving every edge with both its ends.
+   * Whether the operations can be applied at all, without leaving an edge missing one of its ends.
    *
    * The structural floor beneath the content rules `validateOperations` adds,
    * for a change still being written, which may break content rules while it is incomplete but never the graph's shape.
+   * An orphan the graph already held, left as it was, is not the operations' doing,
+   * so it is not held against them. Otherwise one stray edge would refuse every write to the workspace.
    */
   integrityIssues(snapshot: ModelSnapshot, operations: readonly GraphOperation[]): ValidationIssue[] {
     const preview = previewOperations(snapshot, operations)
     if ('failure' in preview)
       return [preview.failure]
-    return [...validateOrphanEdges(preview.next)]
+    // Keyed by the message as well as the code, since it names the missing node,
+    // so an orphan pointed at a different missing node still counts as new.
+    const keyOf = (issue: ValidationIssue): string => `${issue.code}|${issue.message}`
+    const heldAlready = new Set(validateOrphanEdges(snapshot).map(keyOf))
+    return validateOrphanEdges(preview.next).filter(issue => !heldAlready.has(keyOf(issue)))
   }
 }
 

@@ -51,13 +51,14 @@ export class ProposalDraftService {
   // so none of them works from a draft another replaced.
   private readonly lock = new KeyedLock<ProposalId>()
   // Opens by one author take turns, so two at once cannot both find nothing open and each save a draft.
+  // The discard at a run's end takes the same turn, so an open in flight cannot save a draft after it.
   private readonly openLock = new KeyedLock<string>()
 
   constructor(private readonly deps: ProposalDraftServiceDeps) {}
 
   async open(input: { workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): Promise<ProposalDraftData> {
     await this.deps.hitlService.assertRunMaySubmit(input.workspaceId, runOf(input.author), proposalSubmission)
-    return this.openLock.run(openDraftSlot(input.workspaceId, input.author), async () => {
+    return this.openLock.run(openTurn(input.workspaceId, input.author), async () => {
       const held = await this.deps.draftRepository.findOpen(input.workspaceId, input.author)
       if (held)
         throw new ConflictError(`Draft "${held.id}" is already open. Put changes into it, submit it, or discard it, rather than opening another.`)
@@ -120,15 +121,17 @@ export class ProposalDraftService {
    * An empty draft lost nothing, so it goes unreported.
    */
   async discardRun(runId: SkillRunId): Promise<readonly DiscardedDraft[]> {
-    const owned = await this.deps.draftRepository.listByRun(runId)
-    const discarded = await Promise.all(owned.map(draft => this.lock.run(draft.id, async () => {
-      const left = await this.deps.draftRepository.find(draft.id)
-      if (!left)
-        return undefined
-      await this.deps.draftRepository.remove(left.id)
-      return left.changeCount > 0 ? { id: left.id, changeCount: left.changeCount } : undefined
-    })))
-    return discarded.filter((draft): draft is DiscardedDraft => draft !== undefined)
+    return this.openLock.run(runTurn(runId), async () => {
+      const owned = await this.deps.draftRepository.listByRun(runId)
+      const discarded = await Promise.all(owned.map(draft => this.lock.run(draft.id, async () => {
+        const left = await this.deps.draftRepository.find(draft.id)
+        if (!left)
+          return undefined
+        await this.deps.draftRepository.remove(left.id)
+        return left.changeCount > 0 ? { id: left.id, changeCount: left.changeCount } : undefined
+      })))
+      return discarded.filter((draft): draft is DiscardedDraft => draft !== undefined)
+    })
   }
 
   /**
@@ -172,4 +175,19 @@ export class ProposalDraftService {
       throw new NotFoundError(`Draft "${draftId}" not found. A run's draft lasts only as long as the run.`)
     return draft
   }
+}
+
+/**
+ * The turn an open takes, which is the author's slot, or the run itself when a run is writing.
+ *
+ * A run writes in one workspace only, so keying it by the run alone guards the same slot,
+ * and lets the discard at its end, which knows only the run, take the same turn.
+ */
+function openTurn(workspaceId: WorkspaceId, author: DraftAuthor): string {
+  const runId = runOf(author)
+  return runId ? runTurn(runId) : openDraftSlot(workspaceId, author)
+}
+
+function runTurn(runId: SkillRunId): string {
+  return `run:${runId}`
 }

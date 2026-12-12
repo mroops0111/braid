@@ -15,6 +15,8 @@ export interface MakeProposalOptions {
   readonly status?: ProposalStatus
   readonly generatedBy?: string
   readonly reviewedAt?: string
+  /** When it was filed, for a test that orders by it. Defaults to T0. */
+  readonly generatedAt?: string
   /** The units it was derived from, each at the version that was read. */
   readonly sourceUnits?: readonly SourceUnit[]
 }
@@ -42,7 +44,7 @@ export function makeProposal(workspaceId: WorkspaceId, opts: MakeProposalOptions
       },
     }],
     generatedBy: (opts.generatedBy ?? 'extract') as SkillId,
-    generatedAt: T0,
+    generatedAt: (opts.generatedAt ?? T0) as Timestamp,
     rationale: opts.rationale ?? 'add voidTask',
     ...(opts.clarificationId ? { clarificationId: opts.clarificationId as ClarificationId } : {}),
     ...(opts.skillRunId ? { skillRunId: opts.skillRunId as SkillRunId } : {}),
