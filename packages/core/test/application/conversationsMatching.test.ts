@@ -21,11 +21,11 @@ describe('conversationsMatching', () => {
   })
 
   it('keeps every conversation for a blank text without reading the graph', async () => {
-    const modelService = {
+    const modelService: Pick<ModelService, 'getSnapshot'> = {
       getSnapshot: async () => {
         throw new Error('read the graph')
       },
-    } as unknown as ModelService
+    }
 
     expect(await conversationsMatching(modelService, workspaceId, [group('a', 'x')], ' ')).toHaveLength(1)
   })

@@ -27,13 +27,13 @@ export const queryKeys = {
   /** Every proposal query in the workspace, for invalidating them all by prefix. */
   proposals: (workspaceId: string) => ['workspaces', workspaceId, 'proposals'] as const,
   proposalsByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'proposals', 'status', status] as const,
-  proposalCount: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'proposals', 'status', status, 'count'] as const,
-  runPendingProposals: (workspaceId: string, runId: string) => ['workspaces', workspaceId, 'proposals', 'status', 'pending', 'run', runId] as const,
+  proposalCount: (workspaceId: string, status: string) => [...queryKeys.proposalsByStatus(workspaceId, status), 'count'] as const,
+  runPendingProposals: (workspaceId: string, runId: string) => [...queryKeys.proposalsByStatus(workspaceId, 'pending'), 'run', runId] as const,
   proposalDetail: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId] as const,
   proposalValidation: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId, 'validate'] as const,
   clarifications: (workspaceId: string) => ['workspaces', workspaceId, 'clarifications'] as const,
   clarificationsByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'clarifications', 'status', status] as const,
-  clarificationCount: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'clarifications', 'status', status, 'count'] as const,
+  clarificationCount: (workspaceId: string, status: string) => [...queryKeys.clarificationsByStatus(workspaceId, status), 'count'] as const,
   clarificationDetail: (workspaceId: string, clarificationId: string) => ['workspaces', workspaceId, 'clarifications', 'detail', clarificationId] as const,
   runs: (workspaceId: string) => ['workspaces', workspaceId, 'runs'] as const,
   conversationPages: (workspaceId: string, skillId: string, query: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'pages', skillId, query] as const,
@@ -399,7 +399,7 @@ export function useViewKinds() {
 /** The documents gathered under their subjects, a page at a time, matched on the server against `query`. */
 export function useDocuments(workspaceId: string, query: string) {
   return usePagedList<DocumentGroup>({
-    queryKey: queryKeys.documentPages(workspaceId, query),
+    queryKey: workspaceId ? queryKeys.documentPages(workspaceId, query) : queryKeys.idle('document-pages'),
     fetchPage: offset => api.listDocuments(workspaceId, { q: query, offset }),
     enabled: workspaceId !== '',
   })
@@ -407,8 +407,8 @@ export function useDocuments(workspaceId: string, query: string) {
 
 export function useView(workspaceId: string, path: string | undefined) {
   return useQuery({
-    queryKey: path !== undefined ? queryKeys.viewDetail(workspaceId, path) : queryKeys.idle('view-detail'),
-    queryFn: () => api.readView(workspaceId, path ?? ''),
+    queryKey: workspaceId && path !== undefined ? queryKeys.viewDetail(workspaceId, path) : queryKeys.idle('view-detail'),
+    queryFn: () => api.readView(workspaceId, path!),
     enabled: workspaceId !== '' && path !== undefined,
   })
 }

@@ -9,7 +9,7 @@ import { sessionGroupsMatching } from '../domain/skill/sessionGroups.js'
  * The graph is read only for a search, since a blank text needs no names.
  */
 export async function conversationsMatching(
-  modelService: ModelService,
+  modelService: Pick<ModelService, 'getSnapshot'>,
   workspaceId: WorkspaceId,
   conversations: readonly SessionGroup[],
   query: string,

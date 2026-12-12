@@ -1,7 +1,7 @@
 import type { Clarification, CoverageStage, Locale, ProposalId, RunRecord } from '@braidhq/schema'
 import type { Placement } from '@/components/handoff/placement'
 import type { HandoffReceipt } from '@/components/handoff/receipt'
-import type { InboxTab, Item, LinkedState } from '@/lib/inboxItems'
+import type { InboxTab, Item } from '@/lib/inboxItems'
 import { localize, MAX_PAGE_SIZE } from '@braidhq/schema'
 import { Inbox as InboxIcon, Loader2 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -27,7 +27,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { useLocaleFormat } from '@/lib/i18n'
-import { buildItems, focusStep, pinFor } from '@/lib/inboxItems'
+import { buildItems, focusStep, linkedState, pinFor } from '@/lib/inboxItems'
 import { isInsideOverlay, isTypingTarget } from '@/lib/keyboard'
 import { pageCountOf } from '@/lib/pagedList'
 import { firstSentence } from '@/lib/prose'
@@ -68,7 +68,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   const focused = useProposal(workspaceId, focusedProposalId ?? pinnedId)
   // Only while it still waits, so a pinned proposal that was just applied leaves the queue like any other.
   const pinned = focused.data?.status === 'pending' ? focused.data : undefined
-  const linked: LinkedState = pinned ? 'pending' : focused.data || focused.isError ? 'gone' : 'loading'
+  const linked = linkedState(focused)
   const isLoading = queue.isLoading
   const queueCount = pageCountOf(queue)
 

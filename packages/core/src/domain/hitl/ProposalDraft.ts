@@ -47,14 +47,10 @@ const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
 function draftOwnerKey(author: DraftAuthor): string {
   switch (author.kind) {
     case 'run':
-      return runOwnerKey(author.runId)
+      return runDraftTurn(author.runId)
     case 'person':
       return `person:${author.userId}`
   }
-}
-
-function runOwnerKey(runId: SkillRunId): string {
-  return `run:${runId}`
 }
 
 /** The one open draft an author may hold in a workspace, as a key. */
@@ -72,9 +68,9 @@ export function draftTurn(workspaceId: WorkspaceId, author: DraftAuthor): string
   return author.kind === 'run' ? runDraftTurn(author.runId) : openDraftSlot(workspaceId, author)
 }
 
-/** The turn every open by one run takes, and the discard at its end. */
+/** The turn every open by one run takes, and the discard at its end, which is also how a run owns its draft. */
 export function runDraftTurn(runId: SkillRunId): string {
-  return runOwnerKey(runId)
+  return `run:${runId}`
 }
 
 /** The run behind an author, when there is one. */

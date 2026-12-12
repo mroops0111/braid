@@ -1,7 +1,7 @@
 import type { CoverageCard, InboxItem, Proposal, SkillRunId, WorkspaceId } from '@braidhq/schema'
 import { makeCoverageCard, makeCoverageRun, makeProposal } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { buildItems, focusStep, pinFor } from '@/lib/inboxItems'
+import { buildItems, focusStep, linkedState, pinFor } from '@/lib/inboxItems'
 
 const WORKSPACE = 'w-1' as WorkspaceId
 
@@ -74,5 +74,20 @@ describe('focusStep', () => {
     expect(focusStep('clarifications', 'loading', false)).toBe('wait')
     expect(focusStep('all', 'loading', false)).toBe('wait')
     expect(focusStep('all', 'pending', false)).toBe('wait')
+  })
+})
+
+describe('linkedState', () => {
+  it('reads a pending proposal as pending and a decided one as gone', () => {
+    expect(linkedState({ data: change('p1'), isError: false, isFetching: false })).toBe('pending')
+    expect(linkedState({ data: { ...change('p1'), status: 'applied' }, isError: false, isFetching: false })).toBe('gone')
+  })
+
+  it('waits out a retry after an earlier failure rather than letting the link go', () => {
+    expect(linkedState({ data: undefined, isError: true, isFetching: true })).toBe('loading')
+  })
+
+  it('lets a link go once its fetch failed and nothing is fetching', () => {
+    expect(linkedState({ data: undefined, isError: true, isFetching: false })).toBe('gone')
   })
 })

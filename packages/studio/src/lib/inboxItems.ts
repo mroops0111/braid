@@ -48,6 +48,18 @@ export function pinFor(tab: InboxTab, proposal: Proposal | undefined): Proposal 
 /** Where a linked proposal stands, as its own fetch reports it, with a settled or missing one both gone. */
 export type LinkedState = 'loading' | 'pending' | 'gone'
 
+/**
+ * Reads a linked proposal's fetch as a `LinkedState`.
+ *
+ * An error counts as gone only once nothing is fetching, since a link followed again hands back the last failure
+ * while the retry that may well succeed is still on its way.
+ */
+export function linkedState(fetch: { data: Proposal | undefined, isError: boolean, isFetching: boolean }): LinkedState {
+  if (fetch.data)
+    return fetch.data.status === 'pending' ? 'pending' : 'gone'
+  return fetch.isError && !fetch.isFetching ? 'gone' : 'loading'
+}
+
 /** What the queue does next with a linked proposal. */
 export type FocusStep = 'wait' | 'show-all' | 'land' | 'let-go'
 

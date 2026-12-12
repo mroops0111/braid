@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 
 /** The nearest ancestor that scrolls, which is what a sentinel inside it is seen against. */
 export function scrollParent(element: HTMLElement): HTMLElement | null {
@@ -23,7 +23,8 @@ export type NearViewRef = (element: HTMLElement | null) => (() => void) | undefi
  */
 export function useNearView(onReach: () => void, enabled: boolean, rootMargin: string, rearmKey: unknown): NearViewRef {
   const reach = useRef(onReach)
-  useEffect(() => {
+  // Before paint rather than after, so an observer that fires the moment it is attached already sees the newest one.
+  useLayoutEffect(() => {
     reach.current = onReach
   }, [onReach])
   // `rearmKey` is a dependency only, so a new key hands out a new ref, which observes afresh.

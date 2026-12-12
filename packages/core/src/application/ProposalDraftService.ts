@@ -23,6 +23,9 @@ import { newProposalId } from '../domain/ids.js'
 import { issuesWorthReporting } from './issuesWorthReporting.js'
 import { KeyedLock } from './KeyedLock.js'
 
+// How many ended runs are remembered, far more than could have an open still in flight.
+const ENDED_RUNS_KEPT = 1000
+
 /** A draft a run left holding changes, named so the run can say what was lost. */
 export interface DiscardedDraft {
   readonly id: ProposalId
@@ -54,6 +57,7 @@ export class ProposalDraftService {
   // The discard at a run's end takes the same turn, and marks the run ended,
   // so an open in flight cannot save a draft after it, even one still checking whether the run may submit.
   private readonly openLock = new KeyedLock<string>()
+  // Oldest first, and cut at a bound, since the race it closes lasts only as long as an open already under way.
   private readonly endedRuns = new Set<SkillRunId>()
 
   constructor(private readonly deps: ProposalDraftServiceDeps) {}
@@ -129,6 +133,8 @@ export class ProposalDraftService {
   async discardRun(runId: SkillRunId): Promise<readonly DiscardedDraft[]> {
     return this.openLock.run(runDraftTurn(runId), async () => {
       this.endedRuns.add(runId)
+      if (this.endedRuns.size > ENDED_RUNS_KEPT)
+        this.endedRuns.delete(this.endedRuns.values().next().value!)
       const owned = await this.deps.draftRepository.listByRun(runId)
       const discarded = await Promise.all(owned.map(draft => this.lock.run(draft.id, async () => {
         const left = await this.deps.draftRepository.find(draft.id)
