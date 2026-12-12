@@ -1,7 +1,7 @@
 import type { CoverageCard, InboxItem, Proposal, SkillRunId, WorkspaceId } from '@braidhq/schema'
 import { makeCoverageCard, makeCoverageRun, makeProposal } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { buildItems } from '@/lib/inboxItems'
+import { buildItems, pinFor } from '@/lib/inboxItems'
 
 const WORKSPACE = 'w-1' as WorkspaceId
 
@@ -13,7 +13,7 @@ function change(id: string): Proposal {
 
 function queued(id: string): InboxItem {
   const record = change(id)
-  return { kind: 'proposal', id, at: record.generatedAt, record }
+  return { kind: 'proposal', id: record.id, at: record.generatedAt, record }
 }
 
 function inFlight(runId: string): CoverageCard {
@@ -38,5 +38,17 @@ describe('buildItems', () => {
   it('does not pin a linked proposal twice once its page has loaded', () => {
     const items = buildItems({ queue: [queued('p-1')], running: [], focused: change('p-1') })
     expect(items.map(item => item.id)).toEqual(['p-1'])
+  })
+})
+
+describe('pinFor', () => {
+  // The Questions tab lists clarifications only, so a pinned proposal there would lead it and outnumber the tab's count.
+  it('pins nothing in the Questions tab', () => {
+    expect(pinFor('clarifications', change('p-far'))).toBeUndefined()
+  })
+
+  it('pins the linked proposal in the whole queue and the proposals tab', () => {
+    expect(pinFor('all', change('p-far'))?.id).toBe('p-far')
+    expect(pinFor('proposals', change('p-far'))?.id).toBe('p-far')
   })
 })

@@ -1,4 +1,4 @@
-import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxCounts, InboxItem, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
+import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxCounts, InboxItem, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, Page, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
 import { getAuthToken } from './authToken.js'
 import { getCurrentUserId } from './currentUser.js'
 import { getTokenFor } from './remotes.js'
@@ -13,9 +13,6 @@ export function workspaceEventsUrl(workspaceId: string): string {
 }
 
 export interface ItemList<T> { items: T[] }
-
-/** One page of a longer list, with how many matched in all. */
-export interface Page<T> { items: T[], total: number }
 
 /** The page of the queue the Inbox reads, with how many of each kind wait. */
 export interface InboxPage extends Page<InboxItem> {

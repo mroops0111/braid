@@ -1,5 +1,5 @@
+import type { Page } from '@braidhq/schema'
 import type { QueryKey } from '@tanstack/react-query'
-import type { Page } from './api'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 
@@ -15,6 +15,35 @@ export function nextOffset(pages: readonly Page<unknown>[]): number | undefined 
   return loaded < total && !lastEmpty ? loaded : undefined
 }
 
+/** A list read a page at a time from the server, as `usePagedList` hands it to the page that shows it. */
+export interface PagedList<T, P extends Page<T> = Page<T>> {
+  items: T[]
+  total: number
+  /** The first page, for anything the server sends beside its items. */
+  first: P | undefined
+  /** No page has arrived yet, and one is on its way. */
+  isLoading: boolean
+  /** No page and no error yet, whether or not a fetch is under way. */
+  isPending: boolean
+  /** Any page of this list is on its way, the first, the next, or a refetch. */
+  isFetching: boolean
+  error: Error | null
+  hasMore: boolean
+  isFetchingMore: boolean
+  loadMore: () => void
+  /** Fetches every loaded page again, for a retry after the list failed. */
+  refetch: () => Promise<unknown>
+}
+
+/**
+ * How much of a list is in hand, for the band above it, or undefined while its first page is on its way.
+ *
+ * Undefined rather than zero of zero, so the band says nothing until it has a number worth reading.
+ */
+export function pageCountOf(list: Pick<PagedList<unknown>, 'isLoading' | 'items' | 'total'>): { loaded: number, total: number } | undefined {
+  return list.isLoading ? undefined : { loaded: list.items.length, total: list.total }
+}
+
 /**
  * A list read a page at a time from the server, as one growing list.
  *
@@ -25,19 +54,7 @@ export function usePagedList<T, P extends Page<T> = Page<T>>(options: {
   queryKey: QueryKey
   fetchPage: (offset: number) => Promise<P>
   enabled?: boolean
-}): {
-    items: T[]
-    total: number
-    /** The first page, for anything the server sends beside its items. */
-    first: P | undefined
-    isLoading: boolean
-    error: Error | null
-    hasMore: boolean
-    isFetchingMore: boolean
-    loadMore: () => void
-    /** Fetches every loaded page again, for a retry after the list failed. */
-    refetch: () => Promise<unknown>
-  } {
+}): PagedList<T, P> {
   const query = useInfiniteQuery({
     queryKey: options.queryKey,
     queryFn: ({ pageParam }) => options.fetchPage(pageParam),
@@ -58,6 +75,8 @@ export function usePagedList<T, P extends Page<T> = Page<T>>(options: {
     total: pages?.at(-1)?.total ?? 0,
     first: pages?.[0],
     isLoading: query.isLoading,
+    isPending: query.isPending,
+    isFetching: query.isFetching,
     error: query.error,
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,

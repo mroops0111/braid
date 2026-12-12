@@ -35,9 +35,10 @@ import { readStats } from '@/lib/blocks/runStats'
 import { EvidenceDetailContext, WorkspaceScopeContext } from '@/lib/blocks/WorkspaceScopeContext'
 import { useLocaleFormat } from '@/lib/i18n'
 import { formOfConversation, useOutputForm } from '@/lib/outputForm'
+import { pageCountOf } from '@/lib/pagedList'
 import { queryKeys, useConversations, useMe, useModelSnapshot, useOntology, useSessionGroup, useSkills, useUsers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
-import { useDebounced } from '@/lib/useDebounced'
+import { SEARCH_DELAY_MS, useDebounced } from '@/lib/useDebounced'
 import { useGraphNavigation } from '@/lib/useGraphNavigation'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useConversation, useTurns } from '@/lib/useRun'
@@ -51,8 +52,6 @@ const PROMPT_ID = 'ask-prompt'
 // Tailwind's `xl`, the width at which the list, the answer and its outline all fit.
 const WIDE_QUERY = '(min-width: 1280px)'
 const FORMS: readonly OutputForm[] = ['blocks', 'prose']
-// Long enough to wait out a word being typed, short enough that the list keeps up with the reader.
-const SEARCH_DELAY_MS = 250
 
 /** A workspace that declares no audiences hides nothing, so `full` is the floor. */
 function detailFor(view: AnswerView, audiences: readonly AudienceDescriptor[]): EvidenceDetail {
@@ -144,7 +143,7 @@ function AnswerList({ workspaceId, skill, onCollapse }: {
     <>
       <SurfaceBand
         title={t('ask.answersHeading')}
-        count={answers.isLoading || noAnswers ? undefined : { loaded: answers.items.length, total: answers.total }}
+        count={noAnswers ? undefined : pageCountOf(answers)}
         trailing={(
           <>
             <Button
@@ -188,13 +187,7 @@ function AnswerList({ workspaceId, skill, onCollapse }: {
                     {answers.items.map(row)}
                   </ul>
                 )}
-        <PageSentinel
-          loaded={answers.items.length}
-          total={answers.total}
-          hasMore={answers.hasMore}
-          loading={answers.isFetchingMore}
-          onReach={answers.loadMore}
-        />
+        <PageSentinel list={answers} />
       </div>
     </>
   )

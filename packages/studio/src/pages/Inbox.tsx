@@ -2,7 +2,7 @@ import type { Clarification, CoverageStage, Locale, ProposalId, RunRecord } from
 import type { Placement } from '@/components/handoff/placement'
 import type { HandoffReceipt } from '@/components/handoff/receipt'
 import type { Item } from '@/lib/inboxItems'
-import { localize } from '@braidhq/schema'
+import { localize, MAX_PAGE_SIZE } from '@braidhq/schema'
 import { Inbox as InboxIcon, Loader2 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,8 +27,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { useLocaleFormat } from '@/lib/i18n'
-import { buildItems } from '@/lib/inboxItems'
+import { buildItems, pinFor } from '@/lib/inboxItems'
 import { isInsideOverlay, isTypingTarget } from '@/lib/keyboard'
+import { pageCountOf } from '@/lib/pagedList'
 import { firstSentence } from '@/lib/prose'
 import { useClarificationCount, useCoverage, useInbox, useMe, useProposal, useRuns, useWorkspaceMembers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
@@ -70,6 +71,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   // Only while it still waits, so a pinned proposal that was just applied leaves the queue like any other.
   const pinned = focused.data?.status === 'pending' ? focused.data : undefined
   const isLoading = queue.isLoading
+  const queueCount = pageCountOf(queue)
 
   // Runs in flight are not waiting on anyone, so they lead the whole queue and are left out of either kind.
   const running = useMemo(
@@ -77,8 +79,8 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     [kind, coverage.data],
   )
   const items = useMemo<Item[]>(
-    () => buildItems({ queue: queue.items, running, focused: pinned }),
-    [queue.items, running, pinned],
+    () => buildItems({ queue: queue.items, running, focused: pinFor(kind, pinned) }),
+    [queue.items, running, kind, pinned],
   )
   const selected = items.find(item => item.id === selectedId) ?? null
 
@@ -87,13 +89,18 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   useEffect(() => {
     if (!focusedProposalId)
       return
+    // The Questions tab pins no proposal, so a link that arrives there first moves the reader to the whole queue, where it lands.
+    if (kind === 'clarifications') {
+      setKind('all')
+      return
+    }
     if (!items.some(item => item.id === focusedProposalId))
       return
     setKind('all')
     setPinnedId(focusedProposalId)
     setSelectedId(focusedProposalId)
     onFocusConsumed?.()
-  }, [focusedProposalId, items, onFocusConsumed])
+  }, [focusedProposalId, kind, items, onFocusConsumed])
 
   // Land on something rather than an empty pane, and re-land after answering clears the current one.
   // Working a queue should not cost a click per item.
@@ -122,7 +129,8 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     if (!runId || ticket.answerMode !== 'resumes')
       return
     void (async () => {
-      const remaining = await api.listClarification(workspaceId, { status: 'pending', skillRunId: runId, limit: 100 })
+      // Read with the same reach as the list, so a manager seeing everyone does not resume a run whose owner still has questions open.
+      const remaining = await api.listClarification(workspaceId, { status: 'pending', skillRunId: runId, showAll, limit: MAX_PAGE_SIZE })
       const stillOpen = remaining.items.some(item => item.answerMode === 'resumes')
       if (stillOpen)
         return
@@ -137,7 +145,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
       // An answer a run cannot take up is still the clarify skill's to pick up.
       // A deferral or a set-aside is not, and that run stays stopped, which nothing here can currently say.
     })
-  }, [workspaceId])
+  }, [workspaceId, showAll])
 
   const palette = usePalette(workspaceId)
   const regions = useRegions(workspaceId)
@@ -237,7 +245,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
                 </TabsList>
               </Tabs>
               {/* The tabs already give the total, so the band adds how much of it is in hand only while some is not. */}
-              {!queue.isLoading && queue.items.length < queue.total && <PageCount loaded={queue.items.length} total={queue.total} />}
+              {queueCount && queueCount.loaded < queueCount.total && <PageCount {...queueCount} />}
             </SurfaceBand>
             <PaletteProvider value={palette}>
               <ul ref={listRef} aria-keyshortcuts="j k" className="flex-1 overflow-y-auto scrollbar-thin">
@@ -258,13 +266,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
                   </Fragment>
                 ))}
                 <li>
-                  <PageSentinel
-                    loaded={queue.items.length}
-                    total={queue.total}
-                    hasMore={queue.hasMore}
-                    loading={queue.isFetchingMore}
-                    onReach={queue.loadMore}
-                  />
+                  <PageSentinel list={queue} />
                 </li>
               </ul>
             </PaletteProvider>

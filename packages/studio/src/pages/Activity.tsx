@@ -11,6 +11,7 @@ import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { PageCount, SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { useLocaleFormat } from '@/lib/i18n'
+import { pageCountOf } from '@/lib/pagedList'
 import { usePagedReactorCycles, useReactorCycle } from '@/lib/queries'
 import { COMPACT_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
@@ -82,6 +83,7 @@ export function ActivityPage({ workspaceId }: ActivityPageProps) {
   const list = usePagedReactorCycles(workspaceId)
   const [selectedId, setSelectedId] = useState<ReactorCycleId | null>(null)
   const cycles = list.items
+  const count = pageCountOf(list)
   const effectiveSelected = selectedId ?? cycles[0]?.id ?? null
   const detail = useReactorCycle(workspaceId, effectiveSelected)
   const settledEmpty = !list.isLoading && !list.error && cycles.length === 0
@@ -113,7 +115,7 @@ export function ActivityPage({ workspaceId }: ActivityPageProps) {
               trailing={!compact && <CollapseListButton label={t('common.hideList')} onCollapse={() => setListHidden(true)} />}
             >
               <span className="truncate px-1 text-xs font-semibold text-foreground">{t('history.activity.reactorCycles')}</span>
-              {!list.isLoading && <PageCount loaded={list.items.length} total={list.total} />}
+              {count && <PageCount {...count} />}
             </SurfaceBand>
             {list.isLoading && <p className="px-4 py-3 text-xs text-muted-foreground">{t('common.loading')}</p>}
             {list.error && <p className="px-4 py-3 text-xs text-danger-ink">{t('history.activity.failedToLoad')}</p>}
@@ -127,13 +129,7 @@ export function ActivityPage({ workspaceId }: ActivityPageProps) {
                 />
               ))}
               <li>
-                <PageSentinel
-                  loaded={cycles.length}
-                  total={list.total}
-                  hasMore={list.hasMore}
-                  loading={list.isFetchingMore}
-                  onReach={list.loadMore}
-                />
+                <PageSentinel list={list} />
               </li>
             </ul>
           </>

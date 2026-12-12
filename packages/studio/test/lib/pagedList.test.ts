@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nextOffset } from '@/lib/pagedList'
+import { nextOffset, pageCountOf } from '@/lib/pagedList'
 
 const page = (count: number, total: number) => ({ items: Array.from({ length: count }, (_, index) => index), total })
 
@@ -18,5 +18,15 @@ describe('nextOffset', () => {
 
   it('stops on an empty list', () => {
     expect(nextOffset([page(0, 0)])).toBeUndefined()
+  })
+})
+
+describe('pageCountOf', () => {
+  it('says nothing while the first page is on its way', () => {
+    expect(pageCountOf({ isLoading: true, items: [], total: 0 })).toBeUndefined()
+  })
+
+  it('counts what is in hand against the total once a page arrived', () => {
+    expect(pageCountOf({ isLoading: false, items: [1, 2], total: 5 })).toEqual({ loaded: 2, total: 5 })
   })
 })

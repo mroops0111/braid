@@ -1,7 +1,7 @@
+import type { PagedList } from '@/lib/pagedList'
 import { Loader2 } from 'lucide-react'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { scrollParent } from '@/lib/incrementalRows'
+import { useNearView } from '@/lib/incrementalRows'
 
 /**
  * The foot of a list read a page at a time.
@@ -11,33 +11,20 @@ import { scrollParent } from '@/lib/incrementalRows'
  * How much is loaded sits in the list's band instead, since the next page is asked for before this foot comes into view.
  * A list with nothing further renders nothing.
  */
-export function PageSentinel({ loaded, total, hasMore, loading, onReach }: {
-  loaded: number
-  total: number
-  hasMore: boolean
-  loading: boolean
-  onReach: () => void
+export function PageSentinel({ list }: {
+  list: Pick<PagedList<unknown>, 'hasMore' | 'isFetchingMore' | 'loadMore'>
 }) {
   const { t } = useTranslation()
-  // Keyed on `loaded`, so each page observes afresh,
-  // and a sentinel still in view after a page arrived fires again rather than waiting for a scroll.
-  const sentinelRef = useCallback((element: HTMLElement | null) => {
-    if (!element || !hasMore || loaded >= total)
-      return undefined
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some(entry => entry.isIntersecting))
-        onReach()
-    }, { root: scrollParent(element), rootMargin: '300px 0px' })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [hasMore, onReach, loaded, total])
+  // `loadMore` changes as each page starts and lands, so the sentinel observes afresh after a page arrives,
+  // and one still in view fires again rather than waiting for a scroll.
+  const sentinelRef = useNearView(list.loadMore, list.hasMore, '300px 0px')
 
-  if (!hasMore)
+  if (!list.hasMore)
     return null
   return (
     // Held at one height whether or not it spins, so the rows above do not shift as a page starts and lands.
     <div ref={sentinelRef} className="flex h-9 items-center justify-center gap-1.5 text-2xs text-muted-foreground" aria-live="polite">
-      {loading && (
+      {list.isFetchingMore && (
         <>
           <Loader2 className="size-3.5 animate-spin" aria-hidden />
           {t('common.pageLoading')}

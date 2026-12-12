@@ -23,17 +23,16 @@ import { EvidenceDetailContext, WorkspaceScopeContext } from '@/lib/blocks/Works
 import { decodeEntities } from '@/lib/entities'
 import { useLocale } from '@/lib/i18n'
 import { useCanWriteDocuments } from '@/lib/landingSurface'
+import { pageCountOf } from '@/lib/pagedList'
 import { queryKeys, useDocuments, useModelSnapshot, useOntology, useView, useViewKinds } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
-import { useDebounced } from '@/lib/useDebounced'
+import { SEARCH_DELAY_MS, useDebounced } from '@/lib/useDebounced'
 import { useRun } from '@/lib/useRun'
 import { formsOf, shelvesOf } from '@/lib/views'
 import { WriteDocumentDialog } from './documents/WriteDocumentDialog'
 
 /** The form a reader last opened for each document, kept for the session, keyed by the document's kind and subject. */
 const lastRead = new Map<string, string>()
-// Long enough to wait out a word being typed, short enough that the list keeps up with the reader.
-const SEARCH_DELAY_MS = 250
 
 function groupKey(group: Pick<DocumentGroup, 'kind' | 'subject'>): string {
   return `${group.kind}/${group.subject}`
@@ -142,7 +141,7 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
           <>
             <SurfaceBand
               title={t('documents.listHeading')}
-              count={documents.isLoading ? undefined : { loaded: documents.items.length, total: documents.total }}
+              count={pageCountOf(documents)}
               trailing={(
                 <Button
                   variant="ghost"
@@ -195,13 +194,7 @@ export function DocumentsPage({ workspaceId, onSelectNode }: {
                   </ul>
                 </section>
               ))}
-              <PageSentinel
-                loaded={documents.items.length}
-                total={documents.total}
-                hasMore={documents.hasMore}
-                loading={documents.isFetchingMore}
-                onReach={documents.loadMore}
-              />
+              <PageSentinel list={documents} />
             </div>
           </>
         )}

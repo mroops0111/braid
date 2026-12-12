@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next'
 import type { RefObject } from 'react'
 import type { GraphDataSource } from '@/components/graph/GraphDataSource'
 import type { TranslationKey } from '@/lib/i18n'
-import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight, Check, History, Info, Plus, RotateCcw, Tag, Trash2, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,6 +29,7 @@ import { api } from '@/lib/api'
 import { asEdgeId, asNodeId } from '@/lib/brands'
 import { useLocaleFormat } from '@/lib/i18n'
 import { isOverlayOpen } from '@/lib/keyboard'
+import { pageCountOf } from '@/lib/pagedList'
 import { queryKeys, useCommitModelDiff, useHistory, useHistoryCommit, useHistoryTags, useModelSnapshot } from '@/lib/queries'
 import { COMPACT_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
@@ -142,11 +143,8 @@ function targetOf(commit: CommitMeta): string | null {
 
 export function HistoryPage({ workspaceId }: HistoryPageProps) {
   const { t } = useTranslation()
-  const { items: commits, total, first, isLoading, error, hasMore, isFetchingMore, loadMore, refetch } = useHistory(workspaceId)
-  // Counted by the history prefix, so a retry already under way keeps its button disabled whichever page it is fetching.
-  const isFetching = useIsFetching({ queryKey: queryKeys.history(workspaceId) }) > 0
-  // Pending as the query means it, with neither a page nor an error yet.
-  const isPending = !first && !error
+  const history = useHistory(workspaceId)
+  const { items: commits, isLoading, isPending, isFetching, error, refetch } = history
   const { data: tags } = useHistoryTags(workspaceId)
   const [selectedSha, setSelectedSha] = useState<CommitSha | null>(null)
   const [compareSha, setCompareSha] = useState<CommitSha | null>(null)
@@ -223,7 +221,7 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
             <>
               <SurfaceBand
                 title={t('shell.surfaces.history')}
-                count={isLoading ? undefined : { loaded: commits.length, total }}
+                count={pageCountOf(history)}
                 trailing={(
                   <>
                     {/* In the band rather than above the list, because a banner
@@ -270,13 +268,7 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
                           />
                         ))}
                         <li>
-                          <PageSentinel
-                            loaded={commits.length}
-                            total={total}
-                            hasMore={hasMore}
-                            loading={isFetchingMore}
-                            onReach={loadMore}
-                          />
+                          <PageSentinel list={history} />
                         </li>
                       </ul>
                     )}

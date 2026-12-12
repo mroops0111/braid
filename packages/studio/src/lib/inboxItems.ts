@@ -31,3 +31,13 @@ export function buildItems(input: {
     ...input.queue,
   ]
 }
+
+/**
+ * The linked proposal to pin for the tab the reader is on, if any.
+ *
+ * The Questions tab lists clarifications only, so a proposal pinned there would lead a list it does not belong to,
+ * and the rows would outnumber the count on the tab.
+ */
+export function pinFor(kind: 'all' | 'clarifications' | 'proposals', proposal: Proposal | undefined): Proposal | undefined {
+  return kind === 'clarifications' ? undefined : proposal
+}

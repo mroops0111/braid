@@ -1,5 +1,6 @@
 import type { CommitMeta, DocumentGroup, InboxItem, ReactorCycle, ReactorCycleId, SessionGroup } from '@braidhq/schema'
 import type { InboxPage } from './api'
+import { MAX_PAGE_SIZE } from '@braidhq/schema'
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError } from './api'
 import { usePagedList } from './pagedList'
@@ -22,17 +23,24 @@ export const queryKeys = {
   nodes: (workspaceId: string) => ['workspaces', workspaceId, 'nodes'] as const,
   edges: (workspaceId: string) => ['workspaces', workspaceId, 'edges'] as const,
   inbox: (workspaceId: string) => ['workspaces', workspaceId, 'inbox'] as const,
-  proposals: (workspaceId: string, status?: string) => ['workspaces', workspaceId, 'proposals', status ?? 'all'] as const,
+  inboxPages: (workspaceId: string, kind: string, scope: 'all' | 'mine') => ['workspaces', workspaceId, 'inbox', kind, scope] as const,
+  /** Every proposal query in the workspace, for invalidating them all by prefix. */
+  proposalsAll: (workspaceId: string) => ['workspaces', workspaceId, 'proposals'] as const,
+  proposalsByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'proposals', 'status', status] as const,
+  proposalDetail: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId] as const,
   proposalValidation: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', proposalId, 'validate'] as const,
   clarifications: (workspaceId: string) => ['workspaces', workspaceId, 'clarifications'] as const,
   clarificationByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'clarifications', status] as const,
   clarificationDetail: (workspaceId: string, clarificationId: string) => ['workspaces', workspaceId, 'clarifications', 'detail', clarificationId] as const,
   runs: (workspaceId: string) => ['workspaces', workspaceId, 'runs'] as const,
+  conversations: (workspaceId: string, skillId: string, query: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'list', skillId, query] as const,
+  conversation: (workspaceId: string, groupId: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'one', groupId] as const,
   coverage: (workspaceId: string) => ['workspaces', workspaceId, 'coverage'] as const,
   nodeSearch: (workspaceId: string, query: string) => ['nodeSearch', workspaceId, query] as const,
   embeddingCoverage: (workspaceId: string) => ['workspaces', workspaceId, 'embeddings'] as const,
   sessionShares: (workspaceId: string) => ['workspaces', workspaceId, 'runs', 'shares'] as const,
   history: (workspaceId: string) => ['workspaces', workspaceId, 'history'] as const,
+  historyPages: (workspaceId: string) => ['workspaces', workspaceId, 'history', 'pages'] as const,
   historyCommit: (workspaceId: string, sha: string) => ['workspaces', workspaceId, 'history', sha] as const,
   historyModelDiff: (workspaceId: string, fromSha: string, toSha: string) =>
     ['workspaces', workspaceId, 'history', 'graph-diff', fromSha, toSha] as const,
@@ -41,6 +49,12 @@ export const queryKeys = {
   viewKinds: () => ['view-kinds'] as const,
   views: (workspaceId: string) => ['workspaces', workspaceId, 'views'] as const,
   view: (workspaceId: string, path: string) => ['workspaces', workspaceId, 'views', path] as const,
+  documents: (workspaceId: string, query: string) => ['workspaces', workspaceId, 'views', 'documents', query] as const,
+  /** Every reactor pass query in the workspace, for invalidating them all by prefix. */
+  reactorCycles: (workspaceId: string | null) => ['reactor-cycles', workspaceId] as const,
+  reactorCyclesLatest: (workspaceId: string | null) => ['reactor-cycles', workspaceId, 'latest'] as const,
+  reactorCyclePages: (workspaceId: string) => ['reactor-cycles', workspaceId, 'pages'] as const,
+  reactorCycle: (workspaceId: string | null, cycleId: string | null) => ['reactor-cycles', workspaceId, 'one', cycleId] as const,
 }
 
 export function useUsers() {
@@ -175,7 +189,7 @@ export function useRuns(workspaceId: string | undefined) {
 /** One skill's conversations, a page at a time, matched on the server against `query`. */
 export function useConversations(workspaceId: string, skillId: string | undefined, query: string) {
   return usePagedList<SessionGroup>({
-    queryKey: [...queryKeys.runs(workspaceId), 'conversations', skillId ?? 'none', query],
+    queryKey: queryKeys.conversations(workspaceId, skillId ?? 'none', query),
     fetchPage: offset => api.listConversations(workspaceId, { ...(skillId ? { skillId } : {}), q: query, offset }),
     enabled: skillId !== undefined,
   })
@@ -184,7 +198,7 @@ export function useConversations(workspaceId: string, skillId: string | undefine
 /** One conversation with every run in it, for the answer it opens on. */
 export function useSessionGroup(workspaceId: string, groupId: string | null) {
   return useQuery({
-    queryKey: [...queryKeys.runs(workspaceId), 'conversations', 'one', groupId ?? 'none'],
+    queryKey: queryKeys.conversation(workspaceId, groupId ?? 'none'),
     queryFn: () => api.getConversation(workspaceId, groupId!),
     enabled: groupId !== null,
   })
@@ -223,7 +237,7 @@ export function useOntologies() {
 /** How many proposals wait, read off the list's total rather than by fetching the list. */
 export function usePendingProposalCount(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? [...queryKeys.proposals(workspaceId, 'pending'), 'count'] : ['proposals', 'none'],
+    queryKey: workspaceId ? [...queryKeys.proposalsByStatus(workspaceId, 'pending'), 'count'] : ['proposals', 'none'],
     queryFn: async () => (await api.listProposals(workspaceId!, { status: 'pending', limit: 1 })).total,
     enabled: !!workspaceId,
   })
@@ -237,9 +251,9 @@ export function usePendingProposalCount(workspaceId: string | undefined) {
  */
 export function useRunPendingProposals(workspaceId: string, runId: string | undefined) {
   return useQuery({
-    queryKey: [...queryKeys.proposals(workspaceId, 'pending'), 'run', runId ?? 'none'],
+    queryKey: [...queryKeys.proposalsByStatus(workspaceId, 'pending'), 'run', runId ?? 'none'],
     queryFn: async () => {
-      const { items } = await api.listProposals(workspaceId, { status: 'pending', skillRunId: runId!, limit: 100 })
+      const { items } = await api.listProposals(workspaceId, { status: 'pending', skillRunId: runId!, limit: MAX_PAGE_SIZE })
       return Promise.all(items.map(summary => api.getProposal(workspaceId, summary.id)))
     },
     enabled: runId !== undefined,
@@ -248,7 +262,7 @@ export function useRunPendingProposals(workspaceId: string, runId: string | unde
 
 export function useProposal(workspaceId: string, proposalId: string | null) {
   return useQuery({
-    queryKey: [...queryKeys.proposals(workspaceId), 'detail', proposalId ?? 'none'],
+    queryKey: queryKeys.proposalDetail(workspaceId, proposalId ?? 'none'),
     queryFn: () => api.getProposal(workspaceId, proposalId!),
     enabled: proposalId !== null,
   })
@@ -257,7 +271,7 @@ export function useProposal(workspaceId: string, proposalId: string | null) {
 /** The review queue, a page at a time, with how many of each kind wait. */
 export function useInbox(workspaceId: string, kind: 'clarifications' | 'proposals' | undefined, showAll: boolean) {
   return usePagedList<InboxItem, InboxPage>({
-    queryKey: [...queryKeys.inbox(workspaceId), kind ?? 'all', showAll ? 'all' : 'mine'],
+    queryKey: queryKeys.inboxPages(workspaceId, kind ?? 'all', showAll ? 'all' : 'mine'),
     fetchPage: offset => api.listInbox(workspaceId, { ...(kind ? { kind } : {}), showAll, offset }),
   })
 }
@@ -289,7 +303,7 @@ export function useClarificationDetail(workspaceId: string, clarificationId: str
 
 export function useHistory(workspaceId: string) {
   return usePagedList<CommitMeta>({
-    queryKey: [...queryKeys.history(workspaceId), 'pages'],
+    queryKey: queryKeys.historyPages(workspaceId),
     fetchPage: offset => api.listHistory(workspaceId, { offset }),
   })
 }
@@ -350,7 +364,7 @@ export function useCoverage(workspaceId: string | null | undefined) {
 /** The newest reactor passes, the first page only, which is where a pass still under way sits. */
 export function useReactorCycles(workspaceId: string | null | undefined) {
   return useQuery({
-    queryKey: ['reactor-cycles', workspaceId ?? null],
+    queryKey: queryKeys.reactorCyclesLatest(workspaceId ?? null),
     queryFn: () => api.listReactorCycles(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -359,14 +373,14 @@ export function useReactorCycles(workspaceId: string | null | undefined) {
 /** Every reactor pass, a page at a time, for the Activity list. */
 export function usePagedReactorCycles(workspaceId: string) {
   return usePagedList<ReactorCycle>({
-    queryKey: ['reactor-cycles', workspaceId, 'pages'],
+    queryKey: queryKeys.reactorCyclePages(workspaceId),
     fetchPage: offset => api.listReactorCycles(workspaceId, { offset }),
   })
 }
 
 export function useReactorCycle(workspaceId: string | null | undefined, cycleId: ReactorCycleId | null) {
   return useQuery({
-    queryKey: ['reactor-cycles', workspaceId ?? null, cycleId],
+    queryKey: queryKeys.reactorCycle(workspaceId ?? null, cycleId),
     queryFn: () => api.getReactorCycle(workspaceId!, cycleId!),
     enabled: !!workspaceId && cycleId !== null,
   })
@@ -379,7 +393,7 @@ export function useViewKinds() {
 /** The documents gathered under their subjects, a page at a time, matched on the server against `query`. */
 export function useDocuments(workspaceId: string, query: string) {
   return usePagedList<DocumentGroup>({
-    queryKey: [...queryKeys.views(workspaceId), 'documents', query],
+    queryKey: queryKeys.documents(workspaceId, query),
     fetchPage: offset => api.listDocuments(workspaceId, { q: query, offset }),
     enabled: workspaceId !== '',
   })

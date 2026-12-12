@@ -1,11 +1,6 @@
-import type { GraphEdge, GraphNode, NodeId, NodeTypeDescriptor, SessionGroup } from '@braidhq/schema'
+import type { GraphEdge, GraphNode, NodeId, NodeTypeDescriptor } from '@braidhq/schema'
 import { NODE_REFERENCE_KIND, scanReferences } from '@braidhq/schema'
 import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
-
-/** What a past conversation is listed under, the reader's own title before the question that opened it. */
-export function answerTitle(group: SessionGroup): string {
-  return group.title ?? group.firstPrompt
-}
 
 /** One region of the domain a reader can start a question from. */
 export interface StartingRegion {

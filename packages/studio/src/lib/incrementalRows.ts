@@ -32,6 +32,29 @@ export function scrollParent(element: HTMLElement): HTMLElement | null {
   return null
 }
 
+/** A callback ref that observes the element it is set on, and cleans up when the element leaves or the ref changes. */
+export type NearViewRef = (element: HTMLElement | null) => (() => void) | undefined
+
+/**
+ * Calls `onReach` as the element the returned ref is set on comes within `rootMargin` of view.
+ *
+ * Seen against its nearest scrolling ancestor, so a sentinel at the foot of a list fires as that list scrolls.
+ * The ref changes with `onReach`, so a caller that passes a new `onReach` once the list grew observes afresh,
+ * and a sentinel still in view after the growth fires again rather than waiting for a scroll.
+ */
+export function useNearView(onReach: () => void, enabled: boolean, rootMargin: string): NearViewRef {
+  return useCallback((element: HTMLElement | null) => {
+    if (!element || !enabled)
+      return undefined
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some(entry => entry.isIntersecting))
+        onReach()
+    }, { root: scrollParent(element), rootMargin })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [onReach, enabled, rootMargin])
+}
+
 /**
  * Draws a long list a window at a time, growing as a sentinel after the last row nears view.
  *
@@ -41,21 +64,12 @@ export function scrollParent(element: HTMLElement): HTMLElement | null {
  */
 export function useIncrementalRows(total: number, requiredIndex: number): {
   shown: number
-  sentinelRef: (element: HTMLElement | null) => (() => void) | undefined
+  sentinelRef: NearViewRef
 } {
   const [count, setCount] = useState(INITIAL_ROWS)
   const shown = rowsToRender(count, total, requiredIndex)
-  // Keyed on `shown`, so each growth observes afresh,
-  // and a sentinel still in view after rows were added fires again rather than waiting for a scroll.
-  const sentinelRef = useCallback((element: HTMLElement | null) => {
-    if (!element || shown >= total)
-      return undefined
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some(entry => entry.isIntersecting))
-        setCount(growWindow(shown, total))
-    }, { root: scrollParent(element), rootMargin: '600px 0px' })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [shown, total])
+  // Keyed on `shown`, so each growth hands the sentinel a new ref and it observes afresh.
+  const grow = useCallback(() => setCount(growWindow(shown, total)), [shown, total])
+  const sentinelRef = useNearView(grow, shown < total, '600px 0px')
   return { shown, sentinelRef }
 }
