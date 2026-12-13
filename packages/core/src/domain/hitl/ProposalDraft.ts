@@ -43,39 +43,24 @@ const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
   removeNode: 5,
 }
 
-/** One string per owner, the same for every call by the same run, or by the same person writing without one. */
-function draftOwnerKey(author: DraftAuthor): string {
+/** The run behind an author, when there is one. */
+export function runOf(author: DraftAuthor): SkillRunId | undefined {
   switch (author.kind) {
     case 'run':
-      return runDraftTurn(author.runId)
+      return author.runId
     case 'person':
-      return `person:${author.userId}`
+      return undefined
   }
 }
 
-/** The one open draft an author may hold in a workspace, as a key. */
-export function openDraftSlot(workspaceId: WorkspaceId, author: DraftAuthor): string {
-  return `${workspaceId}|${draftOwnerKey(author)}`
-}
-
-/**
- * The turn an author takes to open a draft, which is the author's slot, or the run itself when a run is writing.
- *
- * A run writes in one workspace only, so keying it by the run alone guards the same slot,
- * and lets the discard at its end, which knows only the run, take the same turn through `runDraftTurn`.
- */
-export function draftTurn(workspaceId: WorkspaceId, author: DraftAuthor): string {
-  return author.kind === 'run' ? runDraftTurn(author.runId) : openDraftSlot(workspaceId, author)
-}
-
-/** The turn every open by one run takes, and the discard at its end, which is also how a run owns its draft. */
-export function runDraftTurn(runId: SkillRunId): string {
-  return `run:${runId}`
-}
-
-/** The run behind an author, when there is one. */
-export function runOf(author: DraftAuthor): SkillRunId | undefined {
-  return author.kind === 'run' ? author.runId : undefined
+/** Whether two authors are the same owner, the same run whoever it runs for, or the same person writing without one. */
+export function sameAuthor(one: DraftAuthor, other: DraftAuthor): boolean {
+  switch (one.kind) {
+    case 'run':
+      return other.kind === 'run' && other.runId === one.runId
+    case 'person':
+      return other.kind === 'person' && other.userId === one.userId
+  }
 }
 
 /** The key a change on this node or edge is held under. */
@@ -108,7 +93,7 @@ export class ProposalDraft {
   get changeCount(): number { return this.changes.size }
 
   isOwnedBy(caller: DraftAuthor): boolean {
-    return draftOwnerKey(this.author) === draftOwnerKey(caller)
+    return sameAuthor(this.author, caller)
   }
 
   update(patch: ProposalDraftPatch): ProposalDraft {

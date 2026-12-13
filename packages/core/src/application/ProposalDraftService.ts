@@ -17,10 +17,10 @@ import type { HITLService } from './HITLService.js'
 import type { ModelValidationService } from './ModelValidationService.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import { ConflictError, NotFoundError } from '../domain/errors.js'
-import { draftTurn, ProposalDraft, runDraftTurn, runOf } from '../domain/hitl/ProposalDraft.js'
+import { issuesWorthReporting } from '../domain/hitl/issuesWorthReporting.js'
+import { ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
 import { proposalSubmission } from '../domain/hitl/runSubmission.js'
 import { newProposalId } from '../domain/ids.js'
-import { issuesWorthReporting } from './issuesWorthReporting.js'
 import { KeyedLock } from './KeyedLock.js'
 
 // How many ended runs are remembered, far more than could have an open still in flight.
@@ -33,7 +33,7 @@ export interface DiscardedDraft {
 }
 
 export interface ProposalDraftServiceDeps {
-  hitlService: HITLService
+  hitlService: Pick<HITLService, 'assertRunMaySubmit' | 'buildRefusal' | 'submitProposal'>
   draftRepository: ProposalDraftRepository
   modelRepository: ModelRepository
   modelValidationService: ModelValidationService
@@ -64,7 +64,7 @@ export class ProposalDraftService {
 
   async open(input: { workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): Promise<ProposalDraftData> {
     await this.deps.hitlService.assertRunMaySubmit(input.workspaceId, runOf(input.author), proposalSubmission)
-    return this.openLock.run(draftTurn(input.workspaceId, input.author), async () => {
+    return this.openLock.run(openTurn(input.workspaceId, input.author), async () => {
       const runId = runOf(input.author)
       if (runId && this.endedRuns.has(runId))
         throw new ConflictError(`Run "${runId}" has ended, so it cannot open a draft.`)
@@ -131,7 +131,7 @@ export class ProposalDraftService {
    * The run is marked ended, so an open that reaches its turn later is refused rather than saving a draft nobody will discard.
    */
   async discardRun(runId: SkillRunId): Promise<readonly DiscardedDraft[]> {
-    return this.openLock.run(runDraftTurn(runId), async () => {
+    return this.openLock.run(runTurn(runId), async () => {
       this.endedRuns.add(runId)
       if (this.endedRuns.size > ENDED_RUNS_KEPT)
         this.endedRuns.delete(this.endedRuns.values().next().value!)
@@ -188,4 +188,24 @@ export class ProposalDraftService {
       throw new NotFoundError(`Draft "${draftId}" not found. A run's draft lasts only as long as the run.`)
     return draft
   }
+}
+
+/**
+ * The turn an author takes to open a draft, the author's own slot in the workspace, or the run itself when a run is writing.
+ *
+ * A run writes in one workspace only, so keying it by the run alone guards the same slot,
+ * and lets the discard at its end, which knows only the run, take the same turn.
+ */
+function openTurn(workspaceId: WorkspaceId, author: DraftAuthor): string {
+  switch (author.kind) {
+    case 'run':
+      return runTurn(author.runId)
+    case 'person':
+      return `${workspaceId}|person:${author.userId}`
+  }
+}
+
+/** The turn every open by one run takes, and the discard at its end. */
+function runTurn(runId: SkillRunId): string {
+  return `run:${runId}`
 }

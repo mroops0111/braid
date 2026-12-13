@@ -1,7 +1,7 @@
 import type { ValidationIssue } from '@braidhq/schema'
 import { ValidationIssue as ValidationIssueSchema } from '@braidhq/schema'
 import { describe, expect, it } from 'vitest'
-import { issuesWorthReporting } from '../../src/application/issuesWorthReporting.js'
+import { issuesWorthReporting } from '../../../src/domain/hitl/issuesWorthReporting.js'
 
 /** Parsed rather than cast, so the fixture carries the same brands an issue from a validator would. */
 function issue(overrides: Record<string, unknown>): ValidationIssue {

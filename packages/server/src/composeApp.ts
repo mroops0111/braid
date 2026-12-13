@@ -7,6 +7,7 @@ import type {
   EmbeddingRepository,
   ModelRepository,
   ModelSerializer,
+  ProposalDraftRepository,
   ProposalRepository,
   ReactorCycleRepository,
   RunRepository,
@@ -265,6 +266,7 @@ export interface ComposeOptions {
   modelRepository?: ModelRepository
   workspaceRepository?: WorkspaceRepository
   proposalRepository?: ProposalRepository
+  proposalDraftRepository?: ProposalDraftRepository
   clarificationRepository?: ClarificationRepository
   runRepository?: RunRepository
   sessionShareRepository?: SessionShareRepository
@@ -403,8 +405,8 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
   })
   const proposalDraftService = new ProposalDraftService({
     hitlService,
-    // Drafts are short-lived work in progress, and no durable store exists for them yet, so every composition keeps them in memory.
-    draftRepository: new InMemoryProposalDraftRepository(),
+    // Drafts are short-lived work in progress, and no durable store exists for them yet, so a composition keeps them in memory unless it brings one.
+    draftRepository: options.proposalDraftRepository ?? new InMemoryProposalDraftRepository(),
     modelRepository,
     modelValidationService,
     workspaceService,

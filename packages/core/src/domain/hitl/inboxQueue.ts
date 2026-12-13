@@ -37,7 +37,17 @@ export function queueInbox(input: {
  * A parked run is a run waiting on questions, so it counts with the clarifications rather than as a third kind.
  */
 export function inboxKindOf(item: InboxItem): InboxKind {
-  return item.kind === 'proposal' ? 'proposals' : 'clarifications'
+  switch (item.kind) {
+    case 'proposal':
+      return 'proposals'
+    case 'parked':
+    case 'question':
+      return 'clarifications'
+    default: {
+      const exhaustive: never = item
+      throw new Error(`Unhandled inbox item: ${JSON.stringify(exhaustive)}`)
+    }
+  }
 }
 
 /** How many of each kind wait in a queue, counted before any page or kind filter cuts it. */
