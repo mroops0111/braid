@@ -50,6 +50,11 @@ export class HistoryService {
     return this.deps.history.listCommits(workspace, options)
   }
 
+  async countCommits(workspaceId: WorkspaceId): Promise<number> {
+    const workspace = await this.deps.workspaceService.findById(workspaceId)
+    return this.deps.history.countCommits(workspace)
+  }
+
   async getCommit(workspaceId: WorkspaceId, sha: CommitSha): Promise<CommitMeta | null> {
     const workspace = await this.deps.workspaceService.findById(workspaceId)
     return this.deps.history.getCommit(workspace, sha)

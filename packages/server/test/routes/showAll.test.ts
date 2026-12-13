@@ -57,6 +57,22 @@ async function submitClarification(
 }
 
 describe('GET /workspaces/:ws/proposals?showAll=', () => {
+  // A query parameter is a string, and read as a plain boolean "false" would be true.
+  it('narrows the owner to their own pending when they send showAll=false', async () => {
+    const { app, workspaceId, users } = await buildMultiUserApp()
+    const ownerId = await submitProposal(app, workspaceId, users.owner, 'n-owner')
+    await submitProposal(app, workspaceId, users.maintainer, 'n-maint')
+
+    const response = await app.request(
+      `/workspaces/${workspaceId}/proposals?status=pending&showAll=false`,
+      { headers: { 'X-Braid-User': users.owner.id } },
+    )
+
+    expect(response.status).toBe(200)
+    const body = await readJson<PendingItemList>(response)
+    expect(body.items.map(item => item.id)).toEqual([ownerId])
+  })
+
   it('filters owner to their own pending by default', async () => {
     const { app, workspaceId, users } = await buildMultiUserApp()
     const ownerProposalId = await submitProposal(app, workspaceId, users.owner, 'n-owner')
@@ -108,6 +124,22 @@ describe('GET /workspaces/:ws/proposals?showAll=', () => {
 })
 
 describe('GET /workspaces/:ws/clarifications?showAll=', () => {
+  // A query parameter is a string, and read as a plain boolean "false" would be true.
+  it('narrows the owner to their own pending clarifications when they send showAll=false', async () => {
+    const { app, workspaceId, users } = await buildMultiUserApp()
+    const ownerId = await submitClarification(app, workspaceId, users.owner, 'owner question?')
+    await submitClarification(app, workspaceId, users.maintainer, 'maintainer question?')
+
+    const response = await app.request(
+      `/workspaces/${workspaceId}/clarifications?status=pending&showAll=false`,
+      { headers: { 'X-Braid-User': users.owner.id } },
+    )
+
+    expect(response.status).toBe(200)
+    const body = await readJson<PendingItemList>(response)
+    expect(body.items.map(item => item.id)).toEqual([ownerId])
+  })
+
   it('filters owner to their own pending clarifications by default', async () => {
     const { app, workspaceId, users } = await buildMultiUserApp()
     const ownerClarificationId = await submitClarification(app, workspaceId, users.owner, 'owner question?')

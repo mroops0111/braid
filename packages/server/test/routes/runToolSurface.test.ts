@@ -37,7 +37,7 @@ function operations(paths: Record<string, Record<string, unknown>>): string[] {
 }
 
 // The calls a run writes a proposal with, in pieces.
-const DRAFT_OPERATIONS = ['draftProposal', 'getProposalDraft', 'updateProposal', 'putProposalChanges', 'dropProposalChanges', 'submitProposal']
+const DRAFT_OPERATIONS = ['draftProposal', 'getProposalDraft', 'updateProposalDraft', 'putProposalChanges', 'dropProposalChanges', 'submitProposalDraft', 'discardProposalDraft']
 
 describe('the spec a run is given', () => {
   afterEach(endAllSpawned)
@@ -56,7 +56,6 @@ describe('the spec a run is given', () => {
     const ids = operations(await surface('build'))
     for (const id of DRAFT_OPERATIONS)
       expect(ids).toContain(id)
-    expect(ids).not.toContain('createProposal')
     expect(ids).toContain('createClarification')
     expect(ids).toContain('reportNoClarification')
   })
@@ -116,6 +115,23 @@ describe('the spec a run is given', () => {
     }
   })
 
+  // Studio's queue and document list cost a run tokens it has no use for, and a run reads through its own calls.
+  it('offers no run the inbox or the document list', async () => {
+    for (const category of ['ask', 'build', 'generate']) {
+      const ids = operations(await surface(category))
+      expect(ids).not.toContain('listInbox')
+      expect(ids).not.toContain('listDocuments')
+    }
+  })
+
+  // The gateway keeps a summary only as a title, so an operation with nothing else would reach a model undescribed.
+  it('describes an operation that has only a summary by its summary', async () => {
+    const operation = Object.values(await surface('build'))
+      .flatMap(item => Object.values(item))
+      .find(value => (value as { operationId?: string }).operationId === 'listClarifications') as { summary: string, description?: string }
+    expect(operation.description).toBe(operation.summary)
+  })
+
   // Braid's own bookkeeping, answered by the time the document is built.
   it('does not ship its own markers to the gateway', async () => {
     const body = JSON.stringify(await surface('build'))
@@ -169,7 +185,7 @@ describe('the spec a run is given', () => {
   it('leaves everything that is not a render call alone', async () => {
     const narrowed = operations(await surface('build', 'blocks', ['showAnswer']))
     expect(narrowed).toContain('listNodes')
-    expect(narrowed).toContain('submitProposal')
+    expect(narrowed).toContain('submitProposalDraft')
   })
 
   // A build skill wanting the sources behind a claim can now ask for them,

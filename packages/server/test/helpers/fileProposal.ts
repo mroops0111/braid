@@ -1,6 +1,8 @@
+import { GraphOperation } from '@braidhq/schema'
+
 /** What a test hands over, shaped like the whole proposal it means to file. */
 export interface ProposalToFile {
-  operations: readonly Record<string, unknown>[]
+  operations: readonly unknown[]
   rationale: string
   generatedBy?: string
   externalReferences?: readonly unknown[]
@@ -31,7 +33,11 @@ export async function fileProposal(
   if (opened.status !== 201)
     return opened
   const { id } = await opened.clone().json() as { id: string }
-  const changes = operations.flatMap(singular)
+  // An operation the schema does not know is passed through as it is, so the server is the one to refuse it.
+  const changes = operations.flatMap((operation) => {
+    const parsed = GraphOperation.safeParse(operation)
+    return parsed.success ? singular(parsed.data) : [operation]
+  })
   if (changes.length > 0) {
     const put = await app.request(`${base}/${id}/changes`, { method: 'PUT', headers: send, body: JSON.stringify({ changes }) })
     if (put.status !== 200)
@@ -40,21 +46,27 @@ export async function fileProposal(
   return app.request(`${base}/${id}/submit`, { method: 'POST', headers: send })
 }
 
-function singular(operation: Record<string, unknown>): Record<string, unknown>[] {
+/** The singular changes a bulk operation stands for, as a request body carries them, so the server validates them as it would any caller's. */
+function singular(operation: GraphOperation): unknown[] {
   switch (operation.operation) {
     case 'addNodes':
-      return (operation.payloads as unknown[]).map(payload => ({ operation: 'addNode', payload }))
+      return operation.payloads.map(payload => ({ operation: 'addNode', payload }))
     case 'addEdges':
-      return (operation.payloads as unknown[]).map(payload => ({ operation: 'addEdge', payload }))
+      return operation.payloads.map(payload => ({ operation: 'addEdge', payload }))
     case 'removeNodes':
-      return (operation.nodeIds as unknown[]).map(nodeId => ({ operation: 'removeNode', nodeId }))
+      return operation.nodeIds.map(nodeId => ({ operation: 'removeNode', nodeId }))
     case 'removeEdges':
-      return (operation.edgeIds as unknown[]).map(edgeId => ({ operation: 'removeEdge', edgeId }))
+      return operation.edgeIds.map(edgeId => ({ operation: 'removeEdge', edgeId }))
     case 'updateNodes':
-      return (operation.updates as { nodeId: unknown, patch: unknown }[]).map(update => ({ operation: 'updateNode', ...update }))
+      return operation.updates.map(update => ({ operation: 'updateNode', ...update }))
     case 'updateEdges':
-      return (operation.updates as { edgeId: unknown, patch: unknown }[]).map(update => ({ operation: 'updateEdge', ...update }))
-    default:
+      return operation.updates.map(update => ({ operation: 'updateEdge', ...update }))
+    case 'addNode':
+    case 'removeNode':
+    case 'updateNode':
+    case 'addEdge':
+    case 'removeEdge':
+    case 'updateEdge':
       return [operation]
   }
 }

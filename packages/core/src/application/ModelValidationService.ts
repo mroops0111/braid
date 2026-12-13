@@ -3,7 +3,7 @@ import type { PluginRegistry } from '../domain/plugin/PluginRegistry.js'
 import type { Workspace } from '../domain/workspace/Workspace.js'
 import { Model } from '../domain/model/Model.js'
 import { validateEvidence } from '../domain/validation/validateEvidence.js'
-import { validateOrphanEdges } from '../domain/validation/validateOrphanEdges.js'
+import { orphanEdgesIntroduced, validateOrphanEdges } from '../domain/validation/validateOrphanEdges.js'
 
 export interface ModelValidationServiceDeps {
   pluginRegistry: PluginRegistry
@@ -57,20 +57,45 @@ export class ModelValidationService {
     operations: readonly GraphOperation[],
     workspace: Workspace,
   ): Promise<ValidationResult> {
-    let next: ModelSnapshot
-    try {
-      next = Model.preview(snapshot, operations)
+    const preview = previewOperations(snapshot, operations)
+    if ('failure' in preview)
+      return { ok: false, issues: [preview.failure] }
+    return this.validate(preview.next, workspace)
+  }
+
+  /**
+   * Whether the operations can be applied at all, without leaving an edge missing one of its ends.
+   *
+   * The structural floor beneath the content rules `validateOperations` adds,
+   * for a change still being written, which may break content rules while it is incomplete but never the graph's shape.
+   * An orphan the graph already held, left as it was, is not the operations' doing, so it does not refuse them.
+   * `validateOperations` still finds it, so it is reported and blocks the submit like any other error the graph held.
+   * Refusing it here would refuse every write to a workspace with one stray edge.
+   */
+  integrityIssues(snapshot: ModelSnapshot, operations: readonly GraphOperation[]): ValidationIssue[] {
+    const preview = previewOperations(snapshot, operations)
+    if ('failure' in preview)
+      return [preview.failure]
+    return [...orphanEdgesIntroduced(snapshot, preview.next)]
+  }
+}
+
+/**
+ * The graph the operations would leave, or the reason they cannot apply.
+ *
+ * A failed preview becomes a structural issue rather than an error, since a caller wants a single shape it can render.
+ */
+function previewOperations(snapshot: ModelSnapshot, operations: readonly GraphOperation[]): { next: ModelSnapshot } | { failure: ValidationIssue } {
+  try {
+    return { next: Model.preview(snapshot, operations) }
+  }
+  catch (error) {
+    return {
+      failure: {
+        code: 'structural.preview-failed' as ValidationCode,
+        severity: 'error',
+        message: error instanceof Error ? error.message : String(error),
+      },
     }
-    catch (error) {
-      return {
-        ok: false,
-        issues: [{
-          code: 'structural.preview-failed' as ValidationCode,
-          severity: 'error',
-          message: error instanceof Error ? error.message : String(error),
-        }],
-      }
-    }
-    return this.validate(next, workspace)
   }
 }

@@ -1,4 +1,6 @@
+import type { NearViewRef } from './useNearView'
 import { useCallback, useState } from 'react'
+import { useNearView } from './useNearView'
 
 /** Rows drawn at first, enough to fill a tall screen several times over. */
 export const INITIAL_ROWS = 150
@@ -22,15 +24,6 @@ export function growWindow(shown: number, total: number): number {
   return Math.min(total, shown + ROW_STEP)
 }
 
-function scrollParent(element: HTMLElement): HTMLElement | null {
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const { overflowY } = getComputedStyle(parent)
-    if (overflowY === 'auto' || overflowY === 'scroll')
-      return parent
-  }
-  return null
-}
-
 /**
  * Draws a long list a window at a time, growing as a sentinel after the last row nears view.
  *
@@ -40,21 +33,12 @@ function scrollParent(element: HTMLElement): HTMLElement | null {
  */
 export function useIncrementalRows(total: number, requiredIndex: number): {
   shown: number
-  sentinelRef: (element: HTMLElement | null) => (() => void) | undefined
+  sentinelRef: NearViewRef
 } {
   const [count, setCount] = useState(INITIAL_ROWS)
   const shown = rowsToRender(count, total, requiredIndex)
-  // Keyed on `shown`, so each growth observes afresh,
-  // and a sentinel still in view after rows were added fires again rather than waiting for a scroll.
-  const sentinelRef = useCallback((element: HTMLElement | null) => {
-    if (!element || shown >= total)
-      return undefined
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some(entry => entry.isIntersecting))
-        setCount(growWindow(shown, total))
-    }, { root: scrollParent(element), rootMargin: '600px 0px' })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [shown, total])
+  const grow = useCallback(() => setCount(growWindow(shown, total)), [shown, total])
+  // Keyed on `shown`, so each growth hands the sentinel a new ref and it observes afresh.
+  const sentinelRef = useNearView(grow, shown < total, '600px 0px', shown)
   return { shown, sentinelRef }
 }

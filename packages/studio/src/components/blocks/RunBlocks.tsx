@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { collectBlocks } from '@/lib/blocks/collectBlocks'
 import { summariseActivity } from '@/lib/blocks/runActivity'
 import { EvidenceDetailContext, PendingOperationsContext, WorkspaceScopeContext } from '@/lib/blocks/WorkspaceScopeContext'
-import { usePendingProposals } from '@/lib/queries'
+import { useRunPendingProposals } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useRun } from '@/lib/useRun'
 import { renderBlock } from './renderBlock'
@@ -36,12 +36,10 @@ export function RunBlocks({ workspaceId, runId, heading, note, hideHeading = fal
 }) {
   const { t } = useTranslation()
   const run = useRun(workspaceId, runId ?? null)
-  const proposals = usePendingProposals(workspaceId)
+  const proposals = useRunPendingProposals(workspaceId, runId)
   const pending = useMemo(
-    () => (proposals.data?.items ?? [])
-      .filter(proposal => proposal.skillRunId === runId)
-      .flatMap(proposal => proposal.operations),
-    [proposals.data, runId],
+    () => (proposals.data ?? []).flatMap(proposal => proposal.operations),
+    [proposals.data],
   )
 
   useEffect(() => {

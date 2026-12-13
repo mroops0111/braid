@@ -1,50 +1,4 @@
-import type { GeneratedView, ViewFormDescriptor, ViewKind, ViewKindDescriptor } from '@braidhq/schema'
-
-/** Everything written out of one subject, however many forms of it there are. */
-export interface DocumentGroup {
-  readonly kind: ViewKind
-  readonly subject: string
-  readonly views: readonly GeneratedView[]
-  /**
-   * Whether the graph has moved on since these were written.
-   * Said over the subject rather than over each form, because one subject projects into one material,
-   * so every form of it goes out of date together or not at all.
-   */
-  readonly stale: boolean
-}
-
-/**
- * The documents a reader has, gathered under whatever each was written from.
- *
- * A flat list of paths makes a reader parse a filename to know what it is,
- * and says nothing about the node it came from, which is the thing they would think of it by.
- * The subject written to most recently leads, since a reader coming back is usually coming back to what they just made.
- */
-export function documentsFrom(views: readonly GeneratedView[]): readonly DocumentGroup[] {
-  const gathered = new Map<string, GeneratedView[]>()
-  for (const view of views) {
-    const key = `${view.kind}/${view.subject}`
-    gathered.set(key, [...(gathered.get(key) ?? []), view])
-  }
-
-  return [...gathered.values()]
-    .flatMap((held): DocumentGroup[] => {
-      const [first] = held
-      if (first === undefined)
-        return []
-      return [{
-        kind: first.kind,
-        subject: first.subject,
-        views: [...held].sort((one, other) => one.form.localeCompare(other.form)),
-        stale: held.some(view => view.stale),
-      }]
-    })
-    .sort((one, other) => writtenAt(other) - writtenAt(one))
-}
-
-function writtenAt(group: DocumentGroup): number {
-  return Math.max(...group.views.map(view => Date.parse(view.writtenAt) || 0))
-}
+import type { DocumentGroup, GeneratedView, ViewFormDescriptor, ViewKind, ViewKindDescriptor } from '@braidhq/schema'
 
 /** One kind of subject, and the documents written out of subjects of it. */
 export interface DocumentShelf {
@@ -75,19 +29,6 @@ export function shelvesOf(
     })
   }
   return [...shelved.values()].sort((one, other) => one.label.localeCompare(other.label))
-}
-
-/**
- * Whether a document answers to what the reader typed.
- *
- * Matched against the name they would think of it by, and the id they would paste,
- * since both are things a person reaches for.
- */
-export function matchesQuery(group: DocumentGroup, name: string, query: string): boolean {
-  const needle = query.trim().toLowerCase()
-  if (needle === '')
-    return true
-  return name.toLowerCase().includes(needle) || group.subject.toLowerCase().includes(needle)
 }
 
 export function formsOf(

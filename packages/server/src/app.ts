@@ -25,6 +25,7 @@ import { createEdgesRouter } from './routes/edges.js'
 import { createEmbeddingsRouter } from './routes/embeddings.js'
 import { healthRouter } from './routes/health.js'
 import { createHistoryRouter } from './routes/history.js'
+import { createInboxRouter } from './routes/inbox.js'
 import { createMcpProxyRouter } from './routes/mcpProxy.js'
 import { createMcpStatusRouter } from './routes/mcpStatus.js'
 import { createModelRouter } from './routes/model.js'
@@ -274,6 +275,10 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
     ...(deps.outputGate ? { outputGate: deps.outputGate } : {}),
     clarificationRepository: deps.clarificationRepository,
   }))
+  workspaceScoped.route('/inbox', createInboxRouter({
+    proposalRepository: deps.proposalRepository,
+    clarificationRepository: deps.clarificationRepository,
+  }))
   workspaceScoped.route('/source-unit-states', createSourceUnitObservationsRouter({
     sourceUnitObservationService: deps.sourceUnitObservationService,
     ...(deps.unitLister && deps.sourceUnitDigest
@@ -302,6 +307,7 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
       pluginRegistry: deps.pluginRegistry,
     }))
     workspaceScoped.route('/runs', createRunsRouter({
+      modelService: deps.modelService,
       runRepository: deps.runRepository,
       sessionShareRepository: deps.sessionShareRepository,
       skillRunner: deps.skillRunner,

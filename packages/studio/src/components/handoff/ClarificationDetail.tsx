@@ -166,6 +166,7 @@ export function ClarificationDetail({
     // The 3-element prefix matches every status sub-key, so the freshly-moved ticket disappears from the current list,
     // and re-appears in its new tab without manual reconciliation.
     queryClient.invalidateQueries({ queryKey: queryKeys.clarifications(workspaceId) })
+    queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
   }
 
   const answer = useMutation({

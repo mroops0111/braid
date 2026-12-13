@@ -119,11 +119,11 @@ For each finding, emit one `DriftIssue` per dimension and attach to the node's `
 
 ### Step 4: Structural Validation
 
-Structural violations show up in the `issues[]` of a refused put in Step 7. Fix `error`-severity ones (or raise a Clarification if the right fix is ambiguous); report `warning`-severity in the proposal `rationale`. If a scope-hint is set, filter to nodes in or adjacent to that scope.
+Structural violations show up in the `issues[]` each put returns in Step 7. Fix `error`-severity ones (or raise a Clarification if the right fix is ambiguous); report `warning`-severity in the proposal `rationale`. If a scope-hint is set, filter to nodes in or adjacent to that scope.
 
 ### Step 5: Node-Content Validation
 
-For each `draft` or `unclear` node, check the per-type rules the ontology declares (required attributes, description shape). Promote `draft` to `completed` only when every required field is filled. Schema constraints are enforced server-side on apply; a status flip without filled fields fails with `BRAID-VAL`.
+For each `draft` or `unclear` node, check the per-type rules the ontology declares (required attributes, description shape). Promote `draft` to `completed` only when every required field is filled. Schema constraints are enforced server-side on apply; a status flip without filled fields fails with `BRAID-VALIDATION`.
 
 ### Step 6: Coverage Scan + Stale Drift Cleanup
 
@@ -135,7 +135,7 @@ Write the Proposal as a draft and submit it, as `$BRAID_SHARED_REFERENCE/proposa
 
 - Open the draft with the `rationale` `"global structure pass + validation: <one-line summary of bridges added, drift attached, content fills>"`.
 - Put the bridge / containment / DriftIssue / status-flip changes you derived in Steps 1 to 6.
-- Submit once the draft holds everything.
+- Submit once the draft holds everything and no error remains. If you raise a Clarification instead, discard the draft first.
 
 Change shapes are in the MCP tools' `inputSchema`. Follow them rather than freelancing JSON.
 

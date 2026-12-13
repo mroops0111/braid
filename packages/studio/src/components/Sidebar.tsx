@@ -5,7 +5,7 @@ import { Boxes, ChevronsUpDown, FileText, GitGraph, Globe, Inbox, Laptop, Loader
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSurfaceReach } from '@/lib/landingSurface'
-import { usePendingClarification, usePendingProposals, useRuns, useSkills } from '@/lib/queries'
+import { useClarificationCount, usePendingProposalCount, useRuns, useSkills } from '@/lib/queries'
 import { setActiveRemoteId, useActiveRemoteId } from '@/lib/remotes'
 import { startSignIn } from '@/lib/signIn'
 import { readStored, STORAGE_KEYS, writeStored } from '@/lib/storage'
@@ -574,11 +574,9 @@ function HereSection({
   onSelectSurface: (next: Surface) => void
 }) {
   const { t } = useTranslation()
-  const { data: proposals } = usePendingProposals(workspaceId)
-  const { data: clarifications } = usePendingClarification(workspaceId)
+  const { data: pendingProposals = 0 } = usePendingProposalCount(workspaceId)
+  const { data: pendingClarification = 0 } = useClarificationCount(workspaceId, 'pending')
   const { data: skills } = useSkills(workspaceId)
-  const pendingProposals = proposals?.items.length ?? 0
-  const pendingClarification = clarifications?.items.length ?? 0
   const reaches = useSurfaceReach(workspaceId)
   const inFlight = useRunsInFlight(workspaceId, skills?.items ?? [])
 
@@ -800,11 +798,9 @@ function HereRow({ collapsed, icon: Icon, label, active, count = 0, running = fa
 
 function WorkspaceBadges({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation()
-  const { data: proposals } = usePendingProposals(workspaceId)
-  const { data: clarifications } = usePendingClarification(workspaceId)
+  const { data: pendingProposals = 0 } = usePendingProposalCount(workspaceId)
+  const { data: pendingClarification = 0 } = useClarificationCount(workspaceId, 'pending')
   const { data: runs } = useRuns(workspaceId)
-  const pendingProposals = proposals?.items.length ?? 0
-  const pendingClarification = clarifications?.items.length ?? 0
   const running = runs?.items.filter(r => !r.completedAt).length ?? 0
   const total = pendingProposals + pendingClarification + running
   if (total === 0)

@@ -1,6 +1,6 @@
 # Validator Rules
 
-The server runs four validators on every write to a proposal draft, on submit, and on Apply. If any reports a `severity: 'error'` issue, the call returns `400` with a `code: BRAID-VAL` body and an `issues[]` array naming each violation, and a draft write is refused whole. `warning` issues don't block apply but do appear on the proposal review pane, and a draft write returns the ones on what it touched.
+The server runs four validators on every write to a proposal draft, on submit, and on Apply. A draft write keeps what they find with the draft and returns it on the changes it touched. Only a write that would break the graph's shape, including `draft.edge-to-removed-node` for an edge change the draft's own node removal would undo, or that breaks a rule of the call itself, is refused. Submit and Apply return `400` with a `code: BRAID-VALIDATION` body and an `issues[]` array naming each violation when any issue has `severity: 'error'`. `warning` issues don't block either, and appear on the proposal review pane.
 
 Reading this doc lets a skill self-check its changes before putting them, avoiding round-trips on issues the LLM can spot locally.
 
@@ -74,14 +74,16 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 
 **How to self-check.** When emitting `addEdge`, the endpoints must either already exist in the model snapshot or be added by the draft, in an earlier put or the same one. Removing a node (`removeNode`) without first removing edges that touch it leaves orphans. Prefer `updateNode { status: 'deprecated' }` instead.
 
-## Reading the 400 Response
+## Reading the Issues
+
+A refusal from submit or Apply carries the issues in a problem body like this one.
 
 ```json
 {
   "type": "about:blank",
   "title": "ValidationError",
   "status": 400,
-  "code": "BRAID-VAL",
+  "code": "BRAID-VALIDATION",
   "issues": [
     {
       "code": "structural.endpoint-type-from",
@@ -93,7 +95,7 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 }
 ```
 
-Each issue carries a `nodeId` or `edgeId` pinning the offending artifact. Fix the cited changes and put only those again, never the whole draft. When the same issue survives **3 corrections**, list it in your run summary and stop.
+A draft write returns issues in the same shape, in its body's `issues[]`. Most carry a `nodeId` or `edgeId` pinning the offending artifact, while `structural.preview-failed` names it only in its message. Fix the cited changes and put only those again, never the whole draft. When the same issue survives **3 corrections**, discard the draft, list the issue in your run summary, and stop.
 
 ## What's Not Enforced Server-Side
 

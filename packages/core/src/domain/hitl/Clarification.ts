@@ -41,6 +41,8 @@ export class Clarification {
   get candidates(): readonly ClarificationCandidate[] { return this.data.candidates }
   get status(): ClarificationStatus { return this.data.status }
   get skillRunId(): SkillRunId | undefined { return this.data.skillRunId }
+  /** When it was asked. Older records may lack it, and a list sorts those last. */
+  get generatedAt(): Timestamp | undefined { return this.data.generatedAt }
   get selectedCandidateId(): ClarificationCandidateId | undefined { return this.data.selectedCandidateId }
   get resolution(): readonly GraphOperation[] | undefined { return this.data.resolution }
   get proposalId(): ProposalId | undefined { return this.data.proposalId }
