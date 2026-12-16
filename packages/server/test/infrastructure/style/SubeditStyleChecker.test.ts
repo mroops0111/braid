@@ -100,10 +100,10 @@ describe('SubeditStyleChecker', () => {
 
     await checker.review(config, [document('a', 'One.', NodeTypeId.parse('../../escaped')), document('b', 'Two.')], { fix: false })
 
-    expect(calls[0]!.files).toEqual([join('nodes', 'en', '_', '0.md'), join('nodes', 'en', 'rule', '1.md'), 'subedit.toml'])
+    expect(calls[0]!.files).toEqual([join('nodes', '_untemplated', '0.md'), join('nodes', 'en', 'rule', '1.md'), 'subedit.toml'])
   })
 
-  it('remembers only fixed texts, so a check never stands in for a fix', async () => {
+  it('never lets a check stand in for a fix, and answers a fixed text from memory', async () => {
     const { spawn, calls } = fakeSubedit(async (command, cwd) => {
       if (command === 'fix') {
         for (const file of await listFiles(join(cwd, 'nodes')))
@@ -117,28 +117,38 @@ describe('SubeditStyleChecker', () => {
     await checker.review(config, [document('a', text)], { fix: false })
     const fixed = await checker.review(config, [document('a', text)], { fix: true })
     const again = await checker.review(config, [document('a', '使用MCP 協定。')], { fix: false })
+    const checkedAgain = await checker.review(config, [document('b', 'Plain.')], { fix: false })
+    await checker.review(config, [document('b', 'Plain.')], { fix: false })
     const otherType = await checker.review(composeStyleConfig([rule]), [document('a', '使用MCP 協定。', NodeTypeId.parse('event'))], { fix: false })
 
     expect(fixed.fixed.get('a')).toBe('使用MCP 協定。')
     expect(again.findings).toEqual([])
+    expect(checkedAgain.findings).toEqual([])
     expect(otherType.findings).toEqual([])
-    expect(calls.map(call => call.command)).toEqual(['check', 'fix', 'check', 'check'])
+    // The second check of the plain text is answered from memory, and the other type is read afresh.
+    expect(calls.map(call => call.command)).toEqual(['check', 'fix', 'check', 'check', 'check'])
   })
 
-  it('keeps what subedit printed out of a failure, and fails at once until the pause is over', async () => {
+  it('says what subedit printed, without the batch\'s path, and pauses only the config that failed', async () => {
     let now = 0
-    const { spawn, calls } = fakeSubedit(() => ({ code: 2, stderr: 'error at /private/tmp/secret-path' }))
+    let broken = true
+    const { spawn, calls } = fakeSubedit((_command, cwd) => broken
+      ? { code: 2, stderr: `unknown rule not-a-rule in ${cwd}/subedit.toml` }
+      : { code: 0, stdout: '' })
     const checker = new SubeditStyleChecker({ uvxBin: 'uvx', spawn, now: () => now, failurePauseMs: 1_000 })
+    const other = composeStyleConfig([rule], { rules: { 'subedit.Semicolon': 'off' } })
 
     const failure = await checker.review(config, [document('a', 'One.')], { fix: false }).catch((error: Error) => error)
     await expect(checker.review(config, [document('b', 'Two.')], { fix: false })).rejects.toBe(failure)
+    broken = false
+    await expect(checker.review(other, [document('c', 'Three.')], { fix: false })).resolves.toEqual({ fixed: new Map(), findings: [] })
     now = 1_000
-    await expect(checker.review(config, [document('c', 'Three.')], { fix: false })).rejects.toThrow()
+    await expect(checker.review(config, [document('d', 'Four.')], { fix: false })).resolves.toEqual({ fixed: new Map(), findings: [] })
 
     expect(String(failure)).toContain('exited with 2')
+    expect(String(failure)).toContain('unknown rule not-a-rule in <batch>/subedit.toml')
     expect(String(failure)).toContain('BRAID_SUBEDIT=off')
-    expect(String(failure)).not.toContain('secret-path')
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(3)
   })
 
   it('stops a subedit that never answers', async () => {

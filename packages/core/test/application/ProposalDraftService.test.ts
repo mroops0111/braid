@@ -338,22 +338,47 @@ describe('ProposalDraftService with a writing style', () => {
     expect(written.issues).toEqual([expect.objectContaining({ code: 'style.fixed', severity: 'info', nodeId: 'n-order' })])
   })
 
-  it('reads only the descriptions the put brought, not those the draft already holds', async () => {
-    const seen: string[] = []
-    const watching = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+  it('fixes a description stored while the style could not run, on the next put or at submit', async () => {
+    let up = false
+    const flaky = (pluginRegistry: PluginRegistry) => new WritingStyleService({
       pluginRegistry,
       checker: {
         review: async (_config, documents, { fix }) => {
-          if (fix)
-            seen.push(...documents.map(document => document.text))
-          return { fixed: new Map(), findings: [] }
+          if (!up)
+            throw new Error('subedit is still downloading')
+          return { fixed: new Map(fix ? documents.map(document => [document.key, document.text.replace('MCP協定', 'MCP 協定')]) : []), findings: [] }
         },
       },
     })
-    const { drafts, workspaceId, draftId } = await setup({ writingStyle: watching })
-    await drafts.put(workspaceId, draftId, author, [described('n-order', 'First.')])
-    await drafts.put(workspaceId, draftId, author, [described('n-line', 'Second.')])
-    expect(seen).toEqual(['First.', 'Second.'])
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: flaky })
+    const stored = await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。')])
+    expect(stored.issues).toEqual([expect.objectContaining({ code: 'style.unavailable' })])
+
+    up = true
+    const healed = await drafts.put(workspaceId, draftId, author, [described('n-line', 'Holds lines.')])
+    expect(healed.issues).toEqual([expect.objectContaining({ code: 'style.fixed', nodeId: 'n-order' })])
+    const proposal = await drafts.submit(workspaceId, draftId, author)
+    expect(proposal.operations).toEqual(expect.arrayContaining([expect.objectContaining({ payload: expect.objectContaining({ id: 'n-order', description: '使用MCP 協定。' }) })]))
+  })
+
+  it('fixes at submit what no put after the outage reached', async () => {
+    let up = false
+    const flaky = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+      pluginRegistry,
+      checker: {
+        review: async (_config, documents, { fix }) => {
+          if (!up)
+            throw new Error('subedit is still downloading')
+          return { fixed: new Map(fix ? documents.map(document => [document.key, document.text.replace('MCP協定', 'MCP 協定')]) : []), findings: [] }
+        },
+      },
+    })
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: flaky })
+    await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。')])
+
+    up = true
+    const proposal = await drafts.submit(workspaceId, draftId, author)
+    expect(proposal.operations[0]).toMatchObject({ payload: { description: '使用MCP 協定。' } })
   })
 
   it('reports what needs a rewrite as a warning, and still keeps and files the change', async () => {

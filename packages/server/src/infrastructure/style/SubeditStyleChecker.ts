@@ -21,8 +21,10 @@ const DEFAULT_TIMEOUT_MS = 120_000
 // How long a failed run is remembered, so a deployment that cannot fetch subedit fails each write at once rather than after a timeout.
 const DEFAULT_FAILURE_PAUSE_MS = 300_000
 const CACHE_LIMIT = 2_000
-// The folder for a type no template names. It is not an id, so it can never be read as one.
-const UNTEMPLATED = '_'
+// The folder for a type no template names, beside the language folders, so no template's path can reach it.
+const UNTEMPLATED = '_untemplated'
+// Enough of subedit's own words to name the setting it refused, short enough for a warning line.
+const STDERR_SHOWN = 400
 const OFF_SWITCH = 'set `BRAID_SUBEDIT=off` to run only braid\'s own checks'
 
 const log = createLogger('server').child({ mod: 'subedit' })
@@ -45,18 +47,22 @@ export interface SubeditStyleCheckerOptions {
 interface Checked {
   readonly fixedText: string
   readonly findings: readonly Omit<StyleFinding, 'key'>[]
+  /** Whether the text went through a fix, without which `fixedText` is only the text as it was. */
+  readonly fixed: boolean
 }
 
 /**
  * Runs subedit over a batch of descriptions, as Markdown files laid out so each binds to its type's template.
  *
  * One subprocess pair checks the whole batch, since a cold `uvx` costs more than the check itself.
- * A text already fixed under the same config and template is answered from memory,
+ * A text already read under the same config and template is answered from memory,
  * which is what keeps a review pane opening a proposal from running subedit again.
+ * A run that fails is remembered for a while under its config, so a server that cannot run subedit fails each write at once,
+ * and one workspace's broken file never pauses another's.
  */
 export class SubeditStyleChecker implements StyleChecker {
   private readonly cache = new Map<string, Checked>()
-  private failure: { readonly error: Error, readonly until: number } | undefined
+  private readonly failures = new Map<string, { readonly error: Error, readonly until: number }>()
 
   constructor(private readonly options: SubeditStyleCheckerOptions) {}
 
@@ -66,9 +72,9 @@ export class SubeditStyleChecker implements StyleChecker {
     const results = new Map<string, Checked>()
     const missing: StyleDocument[] = []
     for (const document of documents) {
-      // Only a fixed text is remembered, and its findings hold for a check as well as a fix, as fixing it changes nothing.
+      // A fix needs an answer that went through a fix. A check needs one that read this very text, as a fixed text's findings describe its fixed form.
       const cached = this.cache.get(cacheKey(toml, document, document.text))
-      if (cached && (options.fix || cached.fixedText === document.text))
+      if (cached && (options.fix ? cached.fixed : cached.fixedText === document.text))
         results.set(document.key, cached)
       else
         missing.push(document)
@@ -76,11 +82,11 @@ export class SubeditStyleChecker implements StyleChecker {
     if (missing.length > 0) {
       for (const [key, checked] of await this.run(toml, templated, missing, options.fix)) {
         results.set(key, checked)
-        if (!options.fix)
-          continue
         const document = missing.find(item => item.key === key)!
         this.remember(cacheKey(toml, document, document.text), checked)
-        this.remember(cacheKey(toml, document, checked.fixedText), checked)
+        // The fixed form fixes to itself, so its answer serves a later fix as well as a check.
+        if (checked.fixed)
+          this.remember(cacheKey(toml, document, checked.fixedText), checked)
       }
     }
 
@@ -98,6 +104,9 @@ export class SubeditStyleChecker implements StyleChecker {
   }
 
   private remember(key: string, checked: Checked): void {
+    // A check never replaces what a fix learned about the same text.
+    if (!checked.fixed && this.cache.get(key)?.fixed)
+      return
     if (this.cache.size >= CACHE_LIMIT)
       this.cache.delete(this.cache.keys().next().value!)
     this.cache.set(key, checked)
@@ -105,8 +114,9 @@ export class SubeditStyleChecker implements StyleChecker {
 
   private async run(toml: string, templated: ReadonlySet<string>, documents: readonly StyleDocument[], fix: boolean): Promise<Map<string, Checked>> {
     const now = this.options.now ?? Date.now
-    if (this.failure && now() < this.failure.until)
-      throw this.failure.error
+    const failure = this.failures.get(toml)
+    if (failure && now() < failure.until)
+      throw failure.error
     // Resolved, since macOS hands out temporary folders through a symlink and subedit reports paths resolved.
     const root = await realpath(await mkdtemp(join(tmpdir(), 'braid-style-')))
     try {
@@ -124,7 +134,7 @@ export class SubeditStyleChecker implements StyleChecker {
       if (fix)
         await this.subedit(root, ['fix', '--write', 'nodes'])
       const report = await this.subedit(root, ['check', 'nodes', '--output', 'json'])
-      this.failure = undefined
+      this.failures.delete(toml)
 
       const byPath = new Map<string, Omit<StyleFinding, 'key'>[]>()
       for (const file of parseJsonStream(report)) {
@@ -142,13 +152,15 @@ export class SubeditStyleChecker implements StyleChecker {
         const written = fix ? await readFile(path, 'utf-8') : document.text
         const fixedText = document.text.endsWith('\n') ? written : written.replace(/\n$/, '')
         const findings = (byPath.get(path) ?? []).map(finding => ({ ...finding, message: plainTemplateName(finding.message, document) }))
-        results.set(document.key, { fixedText, findings })
+        results.set(document.key, { fixedText, findings, fixed: fix })
       }
       return results
     }
     catch (error) {
-      const failed = error instanceof Error ? error : new Error(String(error))
-      this.failure = { error: failed, until: now() + (this.options.failurePauseMs ?? DEFAULT_FAILURE_PAUSE_MS) }
+      const failed = new Error((error instanceof Error ? error.message : String(error)).replaceAll(root, '<batch>'))
+      if (this.failures.size >= CACHE_LIMIT)
+        this.failures.delete(this.failures.keys().next().value!)
+      this.failures.set(toml, { error: failed, until: now() + (this.options.failurePauseMs ?? DEFAULT_FAILURE_PAUSE_MS) })
       throw failed
     }
     finally {
@@ -159,8 +171,8 @@ export class SubeditStyleChecker implements StyleChecker {
   /**
    * Runs one subedit command, resolving its output while it exits 0 or 1.
    *
-   * What subedit printed on a failure stays in the server's log,
-   * since it holds paths of this machine, and the caller is told only what to do about it.
+   * A failure carries the end of what subedit printed, since the cause is often a setting in the workspace's own file,
+   * which its author fixes only if they see it. The batch's folder is named in place of its path, by the caller.
    */
   private subedit(cwd: string, args: readonly string[]): Promise<string> {
     const spawnFn = this.options.spawn ?? ((command, spawnArgs, spawnOptions) => spawn(command, [...spawnArgs], spawnOptions))
@@ -183,8 +195,10 @@ export class SubeditStyleChecker implements StyleChecker {
           return
         }
         const outcome = signal ? `was stopped by ${signal}` : `exited with ${code}`
-        log.warn({ command: args[0], outcome, stderr: Buffer.concat(stderr).toString('utf-8').trim() }, 'subedit failed')
-        reject(new Error(`subedit ${args[0]} ${outcome}, and the server log says why. If the server cannot download subedit, ${OFF_SWITCH}.`))
+        const printed = Buffer.concat(stderr).toString('utf-8').trim()
+        log.warn({ command: args[0], outcome, stderr: printed }, 'subedit failed')
+        const said = printed ? ` It said: ${printed.slice(-STDERR_SHOWN)}` : ''
+        reject(new Error(`subedit ${args[0]} ${outcome}.${said} A setting in the workspace's subedit.toml may be one subedit refuses. If the server cannot download subedit, ${OFF_SWITCH}.`))
       })
     })
   }
@@ -210,8 +224,9 @@ export function subeditToml(config: StyleConfig): string {
  * which a `../` in an unchecked id would otherwise turn into a write outside the batch's folder.
  */
 function documentPath(document: StyleDocument, index: number, templated: ReadonlySet<string>): string {
-  const folder = templated.has(`${document.locale}/${document.nodeType}`) ? document.nodeType : UNTEMPLATED
-  return join('nodes', document.locale, folder, `${index}.md`)
+  return templated.has(`${document.locale}/${document.nodeType}`)
+    ? join('nodes', document.locale, document.nodeType, `${index}.md`)
+    : join('nodes', UNTEMPLATED, `${index}.md`)
 }
 
 /** The template a text was read against is part of its answer, as is the config. */
