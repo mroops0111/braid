@@ -11,7 +11,7 @@ import { stringify } from 'smol-toml'
  * The subedit release whose templates, stdin input, and language rules the style is written for.
  * The `vale` extra carries the semicolon and dash rules, which subedit delegates to Vale.
  */
-export const SUBEDIT_REQUIREMENT = 'subedit[vale]>=0.6.0'
+export const SUBEDIT_REQUIREMENT = 'subedit[vale]>=0.6.1'
 
 const DEFAULT_TIMEOUT_MS = 120_000
 const CACHE_LIMIT = 2_000

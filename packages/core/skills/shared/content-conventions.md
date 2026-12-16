@@ -41,7 +41,7 @@ Every string field follows the language of the **source it was extracted from** 
 ### `node.description`
 
 - **Format**: **markdown allowed**. Multiple short paragraphs encouraged. Inline `code`, bold for emphasis, lists, tables, and fenced code (including ```` ```mermaid ```` diagrams) are all fine.
-- **Sections**: after the opening paragraph, a description holds only the `###` sections its type's template lists in the writing style, in that order. Never use `#` or `##`, since the field already sits under a heading in the UI and inside generated documents.
+- **Sections**: after the opening paragraph, a description holds only the `##` sections its type's template lists in the writing style, in that order. Never use `#`, since the node's name is already its title.
 - **First paragraph is always prose**. The very first block must be a plain paragraph (no heading, no list, no blockquote, no fenced code). The Graph view card uses the first paragraph as its preview; non-prose openings render badly in the 200px card. Subsequent blocks can be any markdown.
 - **Prefer structure over run-on prose** when the content has structure:
   - **Enumerations** (preconditions, side effects, allowed values, related nodes): use a bullet list or table. Don't pack 5 items into a comma-separated sentence.

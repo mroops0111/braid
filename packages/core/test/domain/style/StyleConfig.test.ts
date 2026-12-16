@@ -68,8 +68,8 @@ describe('descriptionLocale', () => {
 
 describe('braid\'s own form checks', () => {
   it('asks a description to open with a paragraph', () => {
-    expect(descriptionOpeningProblem('Amount must be positive.\n\n### Rationale\n\nRefunds.')).toBeUndefined()
-    expect(descriptionOpeningProblem('### Rationale\n\nRefunds.')).toContain('a heading')
+    expect(descriptionOpeningProblem('Amount must be positive.\n\n## Rationale\n\nRefunds.')).toBeUndefined()
+    expect(descriptionOpeningProblem('## Rationale\n\nRefunds.')).toContain('a heading')
     expect(descriptionOpeningProblem('- one\n- two')).toContain('a list')
   })
 

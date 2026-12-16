@@ -32,14 +32,14 @@ describe.skipIf(!hasUvx)('SubeditStyleChecker against subedit', () => {
   const checker = new SubeditStyleChecker({ uvxBin: 'uvx' })
   const config = composeStyleConfig([rule])
   const documents = [
-    { key: 'a', nodeType: rule.id, locale: 'zh-Hant' as const, text: '金額必須大於零，使用MCP協定（測試）。\n\n### 業務原因\n\n避免負數退款。' },
-    { key: 'b', nodeType: rule.id, locale: 'en' as const, text: 'Amount must be positive.\n\n### Surfacing\n\nShown as an error.' },
+    { key: 'a', nodeType: rule.id, locale: 'zh-Hant' as const, text: '金額必須大於零，使用MCP協定（測試）。\n\n## 業務原因\n\n避免負數退款。' },
+    { key: 'b', nodeType: rule.id, locale: 'en' as const, text: 'Amount must be positive.\n\n## Surfacing\n\nShown as an error.' },
   ]
 
   it('applies the mechanical fixes and reports only what needs a rewrite', async () => {
     const review = await checker.review(config, documents, { fix: true })
 
-    expect(review.fixed.get('a')).toBe('金額必須大於零，使用 MCP 協定 (測試)。\n\n### 業務原因\n\n避免負數退款。')
+    expect(review.fixed.get('a')).toBe('金額必須大於零，使用 MCP 協定 (測試)。\n\n## 業務原因\n\n避免負數退款。')
     expect(review.fixed.has('b')).toBe(false)
     expect(review.findings.map(finding => [finding.key, finding.rule, finding.line])).toEqual(expect.arrayContaining([
       ['b', 'unexpected-section', 3],
