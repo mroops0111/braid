@@ -1,7 +1,7 @@
 import type { EdgeTypeId, GraphEdge, GraphNode, GraphOperation, ModelSnapshot, NodeId, SourceId, ValidationIssue } from '@braidhq/schema'
 import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { describeProposalChange } from '../../../src/components/handoff/proposalChange'
+import { describeProposalChange, descriptionExcerpt } from '../../../src/components/handoff/proposalChange'
 
 function node(id: string, extra: Partial<GraphNode> = {}): GraphNode {
   return makeNode(id, {
@@ -91,5 +91,12 @@ describe('describeProposalChange', () => {
     const ops = [{ operation: 'addNode', payload: { type: 'rule', name: 'Unnamed', status: 'draft' } }] as GraphOperation[]
     const [added] = describeProposalChange(current, ops).nodes
     expect(added!.provisional).toBe(true)
+  })
+})
+
+describe('descriptionExcerpt', () => {
+  it('previews only the opening paragraph, so a section heading never runs into it', () => {
+    const description = 'Records **who** did what.\nAdmins read it.\n\n## Problem\n\nWithout it nothing is traced.'
+    expect(descriptionExcerpt(description)).toBe('Records who did what. Admins read it.')
   })
 })
