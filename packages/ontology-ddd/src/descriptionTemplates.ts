@@ -3,8 +3,9 @@ import type { DescriptionSection, DescriptionTemplate } from '@braidhq/core'
 /** The closing section every type shares, for what fits no other. */
 const notes: DescriptionSection = {
   title: { 'en': 'Notes', 'zh-Hant': '備註' },
-  hint: 'Edge cases, design trade-offs, and what the sources leave out, when no other section fits them.',
+  hint: 'Edge cases, design trade-offs, and what the sources leave out, when no other section fits them, one point to an item.',
   optional: true,
+  content: ['list'],
 }
 
 /**
@@ -24,7 +25,7 @@ export const DESCRIPTION_TEMPLATES: Readonly<Record<DddNodeType, DescriptionTemp
   boundedContext: {
     sections: [
       { title: { 'en': 'Problem', 'zh-Hant': '問題' }, hint: 'The slice of the business this subsystem exists to handle, and what goes wrong without it.' },
-      { title: { 'en': 'Key Terms', 'zh-Hant': '關鍵詞彙' }, hint: 'The few terms the team uses here, in their own words, with the meaning each carries in this subsystem.', optional: true, content: ['table'] },
+      { title: { 'en': 'Key Terms', 'zh-Hant': '重要詞彙' }, hint: 'The few terms the team uses here, in their own words, with the meaning each carries in this subsystem.', optional: true, content: ['table'] },
       { title: { 'en': 'Assumptions', 'zh-Hant': '前提假設' }, hint: 'What the design takes for granted, and what falls outside this subsystem.', optional: true, content: ['list'] },
       notes,
     ],
@@ -40,7 +41,7 @@ export const DESCRIPTION_TEMPLATES: Readonly<Record<DddNodeType, DescriptionTemp
       { title: { 'en': 'Trigger', 'zh-Hant': '觸發方式' }, hint: 'Who or what starts it, when, and from which screen or entry point. Leave it out when it would only name the actor.', optional: true },
       { title: { 'en': 'Prerequisites', 'zh-Hant': '執行前提' }, hint: 'What must be true before it runs.', optional: true, content: ['list'] },
       { title: { 'en': 'Outcome', 'zh-Hant': '結果' }, hint: 'What changes and what the person sees once it succeeds. Leave it out when it would only name the event it emits.', optional: true },
-      { title: { 'en': 'Error Cases', 'zh-Hant': '錯誤情況' }, hint: 'How it can fail, and what the person sees when it does.', optional: true, content: ['list'] },
+      { title: { 'en': 'Error Cases', 'zh-Hant': '錯誤情境' }, hint: 'How it can fail, and what the person sees when it does.', optional: true, content: ['list'] },
       notes,
     ],
   },
@@ -53,7 +54,7 @@ export const DESCRIPTION_TEMPLATES: Readonly<Record<DddNodeType, DescriptionTemp
   rule: {
     sections: [
       { title: { 'en': 'Rationale', 'zh-Hant': '業務原因' }, hint: 'Why the business cares, the consequence of breaking it rather than the constraint again. Leave it missing when the sources give no reason.' },
-      { title: { 'en': 'Enforcement', 'zh-Hant': '違反時處理' }, hint: 'How a violation is stopped or shown to the person.', optional: true },
+      { title: { 'en': 'Enforcement', 'zh-Hant': '違反處理方式' }, hint: 'How a violation is stopped or shown to the person.', optional: true },
       notes,
     ],
   },
@@ -64,7 +65,7 @@ export const DESCRIPTION_TEMPLATES: Readonly<Record<DddNodeType, DescriptionTemp
       notes,
     ],
   },
-  // An event and an actor read as prose, so the notes section is the only heading they may hold.
+  // An event and an actor read as prose, so the notes list is the only heading they may hold.
   event: { sections: [notes] },
   actor: { sections: [notes] },
 }

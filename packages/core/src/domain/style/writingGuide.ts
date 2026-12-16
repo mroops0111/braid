@@ -17,6 +17,7 @@ export function renderWritingGuide(config: StyleConfig): string {
     '',
     '- **Opening**: the description opens with one paragraph of prose that says what the node is, since the graph card previews it.',
     '- **Sections**: after it come only the sections the type\'s template lists below, each as a `##` heading, in the order listed, with the heading in the language the description is written in.',
+    '- **Lists and Tables**: a section the template holds as a list or a table puts it straight under its heading. Any other section opens with prose, and a list, a table, or a diagram inside it follows a sentence that states what it shows, such as "A failure to write the log does not stop the action it describes.", never one that only announces it, such as "A few points follow."',
     '- **Grounding**: leave out a section your sources do not ground, and never invent content to fill one. A required section the sources cannot fill stays missing, and its warning tells the reviewer what is still unknown.',
     '- **Edges**: do not open a section only to name what an edge already holds, such as the actor that issues a command or the event it emits. Write the section when it adds what the graph cannot hold, such as when something happens or what a person sees.',
     '- **Punctuation**: no colon in mid-sentence, no semicolon, and no em dash or arrow in prose. Split the sentence instead.',
