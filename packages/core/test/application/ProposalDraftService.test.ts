@@ -20,6 +20,7 @@ import {
   ProposalDraftService,
   ValidationError,
   WorkspaceService,
+  WritingStyleService,
 } from '../../src/index.js'
 
 const RUN = 'skill-run-1' as SkillRunId
@@ -50,7 +51,7 @@ function drifting(id: string, driftId: string): ProposalChange {
   })
 }
 
-async function setup() {
+async function setup(options: { writingStyle?: (pluginRegistry: PluginRegistry) => WritingStyleService } = {}) {
   const workspaceRepository = new InMemoryWorkspaceRepository()
   const workspace = makeWorkspace({ id: mintTestId('ws') }) as Workspace
   await workspaceRepository.save(workspace)
@@ -58,7 +59,8 @@ async function setup() {
   const workspaceService = new WorkspaceService({ workspaceRepository, pluginRegistry })
   const proposalRepository = new InMemoryProposalRepository()
   const modelRepository = new InMemoryModelRepository()
-  const modelValidationService = new ModelValidationService({ pluginRegistry })
+  const writingStyle = options.writingStyle?.(pluginRegistry)
+  const modelValidationService = new ModelValidationService({ pluginRegistry, ...(writingStyle ? { writingStyle } : {}) })
   const eventBus = new InMemoryWorkspaceEventBus()
   const hitlService = new HITLService({
     proposalRepository,
@@ -70,7 +72,14 @@ async function setup() {
     eventBus,
   })
   const draftRepository = new InMemoryProposalDraftRepository()
-  const drafts = new ProposalDraftService({ hitlService, draftRepository, modelRepository, modelValidationService, workspaceService })
+  const drafts = new ProposalDraftService({
+    hitlService,
+    draftRepository,
+    modelRepository,
+    modelValidationService,
+    workspaceService,
+    ...(writingStyle ? { writingStyle } : {}),
+  })
   const workspaceId: WorkspaceId = workspace.id
   const opened = await drafts.open({ workspaceId, author, fields })
   return { drafts, draftRepository, hitlService, workspaceId, draftId: opened.id, proposalRepository, modelRepository, eventBus }
@@ -294,5 +303,104 @@ describe('ProposalDraftService', () => {
     expect(await drafts.discardRun(RUN)).toEqual([])
     await submitting
     expect((await proposalRepository.list({ workspaceId })).map(saved => saved.id)).toEqual([draftId])
+  })
+})
+
+describe('ProposalDraftService with a writing style', () => {
+  // A checker that fixes one spacing slip and reports one rewrite, standing in for subedit.
+  const spacing = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+    pluginRegistry,
+    checker: {
+      review: async (_config, documents, { fix }) => ({
+        fixed: new Map(fix ? documents.map(document => [document.key, document.text.replace('MCP協定', 'MCP 協定')]) : []),
+        findings: [],
+      }),
+    },
+  })
+
+  function described(id: string, description: string): ProposalChange {
+    return change({ operation: 'addNode', payload: { id, type: 'aggregate', name: id, description, metadata: evidence } })
+  }
+
+  it('holds a put\'s descriptions with the style\'s mechanical fixes applied', async () => {
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: spacing })
+    await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。'), described('n-line', 'Holds lines.')])
+    const held = (await drafts.get(workspaceId, draftId, author)).changes.map(({ change: put }) => put)
+    expect(held).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ id: 'n-order', description: '使用MCP 協定。' }) }),
+      expect.objectContaining({ payload: expect.objectContaining({ id: 'n-line', description: 'Holds lines.' }) }),
+    ])
+  })
+
+  it('names each change whose description it fixed, and only those', async () => {
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: spacing })
+    const written = await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。'), described('n-line', 'Holds lines.')])
+    expect(written.issues).toEqual([expect.objectContaining({ code: 'style.fixed', severity: 'info', nodeId: 'n-order' })])
+  })
+
+  it('fixes a description stored while the style could not run, on the next put or at submit', async () => {
+    let up = false
+    const flaky = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+      pluginRegistry,
+      checker: {
+        review: async (_config, documents, { fix }) => {
+          if (!up)
+            throw new Error('subedit is still downloading')
+          return { fixed: new Map(fix ? documents.map(document => [document.key, document.text.replace('MCP協定', 'MCP 協定')]) : []), findings: [] }
+        },
+      },
+    })
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: flaky })
+    const stored = await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。')])
+    expect(stored.issues).toEqual([expect.objectContaining({ code: 'style.unavailable' })])
+
+    up = true
+    const healed = await drafts.put(workspaceId, draftId, author, [described('n-line', 'Holds lines.')])
+    expect(healed.issues).toEqual([expect.objectContaining({ code: 'style.fixed', nodeId: 'n-order' })])
+    const proposal = await drafts.submit(workspaceId, draftId, author)
+    expect(proposal.operations).toEqual(expect.arrayContaining([expect.objectContaining({ payload: expect.objectContaining({ id: 'n-order', description: '使用MCP 協定。' }) })]))
+  })
+
+  it('fixes at submit what no put after the outage reached', async () => {
+    let up = false
+    const flaky = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+      pluginRegistry,
+      checker: {
+        review: async (_config, documents, { fix }) => {
+          if (!up)
+            throw new Error('subedit is still downloading')
+          return { fixed: new Map(fix ? documents.map(document => [document.key, document.text.replace('MCP協定', 'MCP 協定')]) : []), findings: [] }
+        },
+      },
+    })
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: flaky })
+    await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。')])
+
+    up = true
+    const proposal = await drafts.submit(workspaceId, draftId, author)
+    expect(proposal.operations[0]).toMatchObject({ payload: { description: '使用MCP 協定。' } })
+  })
+
+  it('reports what needs a rewrite as a warning, and still keeps and files the change', async () => {
+    const rewrite = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+      pluginRegistry,
+      checker: {
+        review: async (_config, documents) => ({
+          fixed: new Map(),
+          findings: documents.map(document => ({ key: document.key, rule: 'missing-section', message: 'The aggregate template lists Lifecycle.', line: 1 })),
+        }),
+      },
+    })
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: rewrite })
+    const written = await drafts.put(workspaceId, draftId, author, [described('n-order', 'Holds orders.')])
+    expect(written.issues).toEqual([expect.objectContaining({ code: 'style.missing-section', severity: 'warning', nodeId: 'n-order' })])
+    await expect(drafts.submit(workspaceId, draftId, author)).resolves.toBeDefined()
+  })
+
+  it('files the fixed text with the proposal', async () => {
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: spacing })
+    await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。')])
+    const proposal = await drafts.submit(workspaceId, draftId, author)
+    expect(proposal.operations[0]).toMatchObject({ payload: { description: '使用MCP 協定。' } })
   })
 })

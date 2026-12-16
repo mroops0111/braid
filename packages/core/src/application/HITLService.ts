@@ -468,7 +468,8 @@ export class HITLService {
   ): Promise<void> {
     const workspace = await this.deps.workspaceService.findById(workspaceId)
     const snapshot = await this.deps.modelRepository.load(workspaceId)
-    const result = await this.deps.modelValidationService.validateOperations(snapshot, operations, workspace)
+    // A refusal is about errors, and style findings are never one, so the check skips them rather than wait on subedit inside the lock.
+    const result = await this.deps.modelValidationService.validateOperations(snapshot, operations, workspace, { style: false })
     if (!result.ok)
       throw await this.buildRefusal(workspaceId, result.issues)
   }

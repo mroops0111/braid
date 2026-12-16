@@ -259,7 +259,7 @@ export const ProposalDraftWrite = z.object({
   id: ProposalId,
   keys: z.array(ProposalChangeKey).describe('The keys this call put or dropped, in the order they were sent.'),
   changeCount: z.number().int().nonnegative().describe('How many changes the draft holds now.'),
-  issues: z.array(ValidationIssue).describe('What validation finds on the changes this call touched, plus anything it newly caused elsewhere in the draft. A write to an empty draft also returns every error the graph already held, since those block submitting too. Errors are kept in the draft and block submitting until fixed. Warnings do not.'),
+  issues: z.array(ValidationIssue).describe('What validation finds on the changes this call touched, plus anything it newly caused elsewhere in the draft. A write to an empty draft also returns every error the graph already held, since those block submitting too. Errors are kept in the draft and block submitting until fixed. Warnings do not. A `style.fixed` note says the draft stores that node\'s description with its spacing or punctuation fixed, so get the draft to read the text it holds.'),
 }).describe('What a write to a draft left it holding.').openapi('ProposalDraftWrite')
 export type ProposalDraftWrite = z.infer<typeof ProposalDraftWrite>
 

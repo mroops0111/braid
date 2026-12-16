@@ -292,3 +292,12 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   else
     map.set(key, [value])
 }
+
+/**
+ * A description's opening paragraph as plain text, for a one- or two-line preview.
+ * Only the opening paragraph says what the node is, so the sections after it never run into the preview.
+ */
+export function descriptionExcerpt(markdown: string): string {
+  const opening = markdown.trim().split(/\n\s*\n/)[0] ?? ''
+  return opening.replace(/[*`#>]+/g, '').replace(/\s+/g, ' ').trim()
+}

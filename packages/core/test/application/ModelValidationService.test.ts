@@ -8,7 +8,7 @@ import type {
 import type { OntologyValidator } from '../../src/index.js'
 import { makeEdge, makeNode, makeOntology, makeWorkspace } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { ModelValidationService, PluginRegistry } from '../../src/index.js'
+import { ModelValidationService, PluginRegistry, WritingStyleService } from '../../src/index.js'
 
 const emptySnapshot: ModelSnapshot = { nodes: [], edges: [] }
 
@@ -104,6 +104,23 @@ describe('ModelValidationService', () => {
       // Two new nodes without sourceReferences trip the EvidenceValidator (framework invariant).
       expect(result.ok).toBe(false)
       expect(observedNodeCount).toBe(2)
+    })
+
+    it('adds the writing style\'s warnings without changing ok, unless the caller leaves the style out', async () => {
+      const pluginRegistry = new PluginRegistry()
+      const writingStyle = new WritingStyleService({ pluginRegistry })
+      const service = new ModelValidationService({ pluginRegistry, writingStyle })
+      const ops = [{
+        operation: 'addNode' as const,
+        payload: { type: 'command' as NodeTypeId, name: '**x**', status: 'draft' as NodeStatus, metadata: { sourceReferences: [], missingRoles: ['code'] } },
+      }]
+
+      const withStyle = await service.validateOperations(emptySnapshot, ops as never, makeWorkspace())
+      const withoutStyle = await service.validateOperations(emptySnapshot, ops as never, makeWorkspace(), { style: false })
+
+      expect(withStyle.ok).toBe(true)
+      expect(withStyle.issues).toEqual([expect.objectContaining({ code: 'style.markdown-in-plain-text', severity: 'warning' })])
+      expect(withoutStyle).toEqual({ ok: true, issues: [] })
     })
   })
   describe('integrityIssues', () => {

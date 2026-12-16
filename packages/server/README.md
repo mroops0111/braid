@@ -124,6 +124,7 @@ The static handler sits ahead of the auth gate, because the app shell is what a 
 | `BRAID_MCP_ENABLED=false` | Turns the MCP endpoint off on a server that could otherwise serve it |
 | `BRAID_MCP_GATEWAY_PORT` | Loopback port the gateway binds behind this server. Unset, `4322` |
 | `BRAID_MCP_GATEWAY_CLIENT_ID` / `_SECRET` | The endpoint's own client at that authorization server, used to exchange a caller's token |
+| `BRAID_SUBEDIT=off` | Checks descriptions with braid's own rules alone, for a server that cannot download subedit |
 
 Naming a real `BRAID_STUDIO_URL` stops localhost being trusted, so a dev origin has to be listed in `BRAID_CORS_ORIGINS` to keep working against that server.
 
@@ -138,6 +139,20 @@ openssl rand -base64 32
 ```
 
 For the desktop client, `pnpm bundle:remote` builds a shell without the embedded server, which is what someone connecting to a deployed server wants.
+
+## Writing Style
+
+Every description a draft holds is checked against a writing style, and the server fixes what is mechanical, such as the space between CJK and Latin text, as each `put` stores it. What needs a rewrite comes back as a warning, so the style never refuses a change.
+
+The style is composed from three layers, each over the one before.
+
+1. **Braid**: Markdown only, with comments and commit messages switched off
+2. **Ontology**: each node type's sections, as its `descriptionTemplate` declares them, with headings in each language
+3. **Workspace**: a `subedit.toml` at the workspace's root, in `$BRAID_HOME/workspaces/<name>/`
+
+The workspace's settings, such as `[rules]`, lay over braid's key by key. A `[templates.<type>]` table replaces that type's template, and braid binds it to the type's descriptions itself, so its `paths` are ignored. A title given as a string serves every language, and one given as a table, such as `{ en = "Reason", zh-Hant = "原因" }`, serves the languages it names. A language some heading leaves unnamed keeps the ontology's template. What the file gets wrong is skipped and listed under Config Problem in the guide each skill session reads, which is the file `$BRAID_WRITING_STYLE` names.
+
+subedit runs through `uvx`, which downloads it and Vale on first use, and the server starts that download when it boots. A server that cannot reach PyPI fails each check, so set `BRAID_SUBEDIT=off` there, which leaves braid's own two checks, that a description opens with a paragraph and that a name holds no Markdown.
 
 ## Sign-In
 

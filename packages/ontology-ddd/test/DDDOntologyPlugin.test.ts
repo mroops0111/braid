@@ -4,6 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { dddOntology } from '../src/DDDOntologyPlugin.js'
 
 describe('dddOntology configuration', () => {
+  it('gives every node type a description template that ends in Notes', () => {
+    for (const nodeType of dddOntology.nodeTypes) {
+      const sections = nodeType.descriptionTemplate?.sections ?? []
+      expect(sections.at(-1)?.title, nodeType.id).toEqual({ 'en': 'Notes', 'zh-Hant': '備註' })
+    }
+  })
+
   it('declares the ddd ontology id and reuses it as the skill namespace', () => {
     expect(dddOntology.ontologyId).toBe('ddd')
     expect(dddOntology.skillNamespace).toBe('ddd')

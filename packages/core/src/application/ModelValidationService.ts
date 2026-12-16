@@ -1,12 +1,15 @@
 import type { GraphOperation, ModelSnapshot, ValidationCode, ValidationIssue, ValidationResult } from '@braidhq/schema'
 import type { PluginRegistry } from '../domain/plugin/PluginRegistry.js'
 import type { Workspace } from '../domain/workspace/Workspace.js'
+import type { WritingStyleService } from './WritingStyleService.js'
 import { Model } from '../domain/model/Model.js'
 import { validateEvidence } from '../domain/validation/validateEvidence.js'
 import { orphanEdgesIntroduced, validateOrphanEdges } from '../domain/validation/validateOrphanEdges.js'
 
 export interface ModelValidationServiceDeps {
   pluginRegistry: PluginRegistry
+  /** Adds the writing-style warnings on the descriptions a set of operations writes. */
+  writingStyle?: WritingStyleService
 }
 
 /**
@@ -51,16 +54,25 @@ export class ModelValidationService {
    * If preview itself rejects, e.g. removeNode of a non-existent node,
    * we convert that into a structural validation issue, rather than letting the route 404.
    * The UI needs a single shape it can render, and a structural mismatch is what the user wants to see anyway.
+   *
+   * `style: false` leaves out the writing style, for a caller that reads only `ok`,
+   * which style findings never change, and which should not wait on subedit for them.
    */
   async validateOperations(
     snapshot: ModelSnapshot,
     operations: readonly GraphOperation[],
     workspace: Workspace,
+    options: { readonly style?: boolean } = {},
   ): Promise<ValidationResult> {
     const preview = previewOperations(snapshot, operations)
     if ('failure' in preview)
       return { ok: false, issues: [preview.failure] }
-    return this.validate(preview.next, workspace)
+    const result = await this.validate(preview.next, workspace)
+    if (!this.deps.writingStyle || options.style === false)
+      return result
+    // Style findings are warnings and notes, so they add to what a reviewer sees without changing `ok`.
+    const style = await this.deps.writingStyle.review(workspace, snapshot, operations)
+    return { ...result, issues: [...result.issues, ...style] }
   }
 
   /**

@@ -38,6 +38,7 @@ interface BuildRunnerInput {
   readonly buildAgentBinding?: (descriptor: AgentBindingDescriptor) => AgentBinding
   readonly coreGateway?: { specUrlFor: (category: SkillCategory, form: OutputForm, calls: readonly RenderCallName[]) => string, uvxBin?: string }
   readonly resolveSourceRoles?: (workspace: Workspace) => readonly SourceRoleDescriptor[]
+  readonly renderWritingStyle?: (workspace: Workspace) => Promise<string>
   readonly category?: SkillCategory
   readonly forms?: readonly OutputForm[]
   readonly calls?: readonly RenderCallName[]
@@ -77,6 +78,7 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.coreGateway ? { coreGateway: input.coreGateway } : {}),
     ...(input.resolveSourceRoles ? { resolveSourceRoles: input.resolveSourceRoles } : {}),
     ...(input.discardRunDrafts ? { discardRunDrafts: input.discardRunDrafts } : {}),
+    ...(input.renderWritingStyle ? { renderWritingStyle: input.renderWritingStyle } : {}),
   })
   const workspace = makeWorkspace({ rootPath: input.rootPath })
   return { runner, workspace, invocations, skillRegistry, runRepository, endAll }
@@ -336,6 +338,21 @@ describe('SubprocessSkillRunner', () => {
 
     expect(events.map(event => event.type)).toEqual(['started', 'error', 'completed'])
     expect(events[1]).toMatchObject({ message: expect.stringContaining('store unavailable') })
+  })
+
+  it('writes the workspace\'s writing style into the session, and names it in BRAID_WRITING_STYLE', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    const { runner, workspace, invocations } = await buildRunner({
+      rootPath,
+      cleanupSession: false,
+      renderWritingStyle: async () => '# Writing Style\n',
+    })
+
+    await collectRunEvents(runner, workspace, '')
+
+    const path = invocations[0]!.options.env?.BRAID_WRITING_STYLE
+    expect(path).toBe(join(invocations[0]?.options.cwd as string, 'writing-style.md'))
+    expect(await readFile(path!, 'utf-8')).toBe('# Writing Style\n')
   })
 
   it('forwards non-zero subprocess exit code into the completed event', async () => {

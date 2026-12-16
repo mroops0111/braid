@@ -97,6 +97,10 @@ A refusal from submit or Apply carries the issues in a problem body like this on
 
 A draft write returns issues in the same shape, in its body's `issues[]`. Most carry a `nodeId` or `edgeId` pinning the offending artifact, while `structural.preview-failed` names it only in its message. Fix the cited changes and put only those again, never the whole draft. When the same issue survives **3 corrections**, discard the draft, list the issue in your run summary, and stop.
 
+## Writing Style
+
+Every description and name a proposal writes is also checked against the workspace's writing style, which `$BRAID_WRITING_STYLE` lays out. Its findings come back as `warning` or `info` issues with a `style.` code, so they never cause a `400` and never block Apply. Before storing a proposal, the server applies the style's mechanical fixes itself, such as CJK spacing and Title Case, so what reaches the review pane is only what needs a rewrite.
+
 ## What's Not Enforced Server-Side
 
 A few rules the SKILL.md files mention (e.g. "no Context Mapping edge auto-emitted") are skill-level conventions, not server validators. They live in the SKILL.md Completion Checklist; the server happily accepts violations.
