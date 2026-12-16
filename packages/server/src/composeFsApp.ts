@@ -1,4 +1,4 @@
-import type { AgentPlugin, OntologyPlugin, SourceLoaderPlugin, StoragePlugin, ViewGeneratorPlugin } from '@braidhq/core'
+import type { AgentPlugin, OntologyPlugin, ProposalDraftService, SourceLoaderPlugin, StoragePlugin, ViewGeneratorPlugin } from '@braidhq/core'
 import type { AbsolutePath, AgentBindingDescriptor, AgentEffort, OntologyId, OutputForm, RenderCallName, SkillCategory, StorageKind, WorkspaceId } from '@braidhq/schema'
 import type { AppDependencies } from './composeApp.js'
 import type { LoginProvider } from './infrastructure/auth/LoginProvider.js'
@@ -14,6 +14,7 @@ import {
   PluginRegistry,
   ValidationError,
   WorkspaceBootstrapService,
+  WritingStyleService,
 } from '@braidhq/core'
 import { InMemoryWorkspaceEventBus } from '@braidhq/core/in-memory'
 import { AgentId, AgentKind, StorageKind as StorageKindSchema } from '@braidhq/schema'
@@ -59,6 +60,8 @@ import { FsSourceSyncStateRepository } from './infrastructure/source/FsSourceSyn
 import { FsSourceUnitDigest } from './infrastructure/source/FsSourceUnitDigest.js'
 import { FsSourceUnitObservationRepository } from './infrastructure/source/FsSourceUnitObservationRepository.js'
 import { listUnitItems, unitBearingRolesOf } from './infrastructure/source/unitScan.js'
+import { FsWorkspaceStyleSource } from './infrastructure/style/FsWorkspaceStyleSource.js'
+import { subeditEnabled, SubeditStyleChecker } from './infrastructure/style/SubeditStyleChecker.js'
 import { ensureWorkspaceOwners } from './infrastructure/users/ensureWorkspaceOwners.js'
 import { UserDirectoryFromRegistry } from './infrastructure/users/UserDirectoryFromRegistry.js'
 import { UserRegistryFile } from './infrastructure/users/UserRegistryFile.js'
@@ -367,6 +370,9 @@ export async function composeFsAppWithRegistry(
   // Attended runs are held to one outcome.
   // A batch that applies its own output opts out per run, since it wants the proposal and the doubt recorded both.
   const outputGate = new RunOutputGate()
+  // The draft service is built inside composeApp, after the runner that clears a run's drafts when the run ends,
+  // so the runner reaches it through this binding, set once composeApp returns.
+  let proposalDrafts: ProposalDraftService | undefined
   const accessTokenVerifiers = [
     runTokens,
     ...(oidcIssuer
@@ -487,7 +493,8 @@ export async function composeFsAppWithRegistry(
   const uvxBin = await detectUvx()
   if (!uvxBin) {
     console.warn(
-      '[braid] `uv` not found on PATH; the built-in braid-core MCP gateway will not be available. '
+      '[braid] `uv` not found on PATH; the built-in braid-core MCP gateway will not be available, '
+      + 'and descriptions get only braid\'s own form checks, without subedit. '
       + 'Install via `brew install uv` or https://docs.astral.sh/uv/ to enable.',
     )
   }
@@ -524,9 +531,22 @@ export async function composeFsAppWithRegistry(
     const dir = typeof ref.directory === 'string' ? ref.directory : fileURLToPath(ref.directory)
     return { skillNamespace: ref.skillNamespace, path: dir as AbsolutePath }
   })
+  // The writing style descriptions are checked against, and the guide every session reads.
+  // subedit runs through the same `uvx` the gateway does, so without it only braid's own form checks run.
+  // A deployment that cannot download it turns it off, rather than have every write wait for it to fail.
+  const writingStyle = new WritingStyleService({
+    pluginRegistry,
+    source: new FsWorkspaceStyleSource(),
+    ...(uvxBin && subeditEnabled() ? { checker: new SubeditStyleChecker({ uvxBin }) } : {}),
+  })
   const skillRunner = new SubprocessSkillRunner({
     runTokens,
     outputGate,
+    discardRunDrafts: async (runId) => {
+      if (!proposalDrafts)
+        throw new Error('The proposal draft service is not wired yet, so a run ended before composition finished.')
+      return proposalDrafts.discardRun(runId)
+    },
     skillRegistry,
     buildAgentBinding: descriptor => pluginRegistry.requireAgentPlugin(descriptor.kind).createBinding(descriptor),
     defaultAgent,
@@ -550,6 +570,7 @@ export async function composeFsAppWithRegistry(
       const ontology = pluginRegistry.findOntology(workspace.productManifest.ontologyId)
       return ontology?.sourceRoles ?? []
     },
+    renderWritingStyle: workspace => writingStyle.guide(workspace),
     resolveAudiences: (workspace) => {
       const ontology = pluginRegistry.findOntology(workspace.productManifest.ontologyId)
       return ontology?.audiences ?? []
@@ -568,6 +589,7 @@ export async function composeFsAppWithRegistry(
   const workspacesRoot = join(braidHome, 'workspaces') as AbsolutePath
   const userDirectory = new UserDirectoryFromRegistry(userRegistry)
   const deps = composeApp({
+    writingStyle,
     workspaceRepository,
     proposalRepository,
     clarificationRepository,
@@ -599,6 +621,7 @@ export async function composeFsAppWithRegistry(
     userDirectory,
     authMode,
   })
+  proposalDrafts = deps.proposalDraftService
 
   // Boot, part two, reconcile workspaces, register then boot each.
   // Pick up workspaces on disk but not in the registry,

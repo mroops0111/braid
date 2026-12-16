@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { applyMention, findActiveMention, sameMention } from '@/lib/references/mentionQuery'
 import { clampMenuLeft, MENU_CANDIDATE_LIMIT, placeMenu, readMenuKey, stepIndex, toMenuKeyPress } from '@/lib/references/menuNavigation'
 import { useReferenceRegistry } from '@/lib/references/ReferenceRegistryContext'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { menuFieldAria, ReferenceMenu } from './ReferenceMenu'
 
@@ -41,6 +42,8 @@ const BOX_CLASS = 'w-full rounded-md border py-1.5 leading-relaxed whitespace-pr
 const DENSITY_CLASS = { default: 'px-3 text-sm', compact: 'px-2 text-xs' } as const
 
 const MENU_WIDTH_REM = 26
+/** Tailwind's `md`, from where the menu sits at the caret at its own width. */
+const MD_QUERY = '(min-width: 768px)'
 
 // The menu is sized in rem and the clamp works in px, so the two meet here.
 // Read rather than assumed, since a reader may have changed the text size.
@@ -75,6 +78,7 @@ export function MentionTextarea({
   onKeyDown,
 }: MentionTextareaProps) {
   const { t } = useTranslation()
+  const wide = useMediaQuery(MD_QUERY)
   // Shared by both boxes, so the highlight always sits under the same glyphs.
   const boxClass = cn(BOX_CLASS, compact ? DENSITY_CLASS.compact : DENSITY_CLASS.default, mono && 'font-mono')
   const registry = useReferenceRegistry()
@@ -229,10 +233,11 @@ export function MentionTextarea({
         <div
           className="absolute z-50"
           style={{
-            left: menuPosition.left,
+            // Below md the menu spans the field, so a name is not cut to a few characters beside the caret.
+            left: wide ? menuPosition.left : 0,
             ...(menuPosition.top !== undefined ? { top: menuPosition.top } : {}),
             ...(menuPosition.bottom !== undefined ? { bottom: menuPosition.bottom } : {}),
-            width: `${MENU_WIDTH_REM}rem`,
+            width: wide ? `${MENU_WIDTH_REM}rem` : '100%',
             maxWidth: '100%',
           }}
         >

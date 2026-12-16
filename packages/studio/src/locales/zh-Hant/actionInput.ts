@@ -7,7 +7,7 @@ const actionInput: typeof en = {
   runsSuffix: '{label} ({count, plural, other {# 次執行}})',
   staleBadge: '過期',
   lastProcessed: '上次處理 {date}',
-  changedSinceWithDate: '自上次處理後已變更 {date}',
+  changedSinceWithDate: '自上次處理 ({date}) 後已變更',
   changedSinceLabel: '自上次處理後已變更',
   freshness: {
     justNow: '剛剛',

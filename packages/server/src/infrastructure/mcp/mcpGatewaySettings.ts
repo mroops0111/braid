@@ -9,11 +9,18 @@ const CLIENT_SECRET_VAR = 'BRAID_MCP_GATEWAY_CLIENT_SECRET'
 const ISSUER_VAR = 'BRAID_OIDC_ISSUER'
 const PACKAGE_VAR = 'BRAID_MCP_GATEWAY_PACKAGE'
 
+/**
+ * The gateway release line Braid's flags are written for.
+ * 1.0 moved serving under a `serve` subcommand and replaced `--auth-type` and `--auth-token`,
+ * so an unpinned `uvx` would start whatever is newest and fail on its first flag.
+ */
+export const GATEWAY_REQUIREMENT = 'openapi-mcp-gateway<1'
+
 const DEFAULT_PORT = 4322
 
 // The `oidc` extra carries the JWT verification token_exchange needs.
 // Without it the gateway starts and then refuses every call, since it cannot check the token the caller arrived with.
-const DEFAULT_PACKAGE = 'openapi-mcp-gateway[oidc]'
+const DEFAULT_PACKAGE = 'openapi-mcp-gateway[oidc]<1'
 
 /**
  * Where Braid reaches itself and who it trusts, the two facts the gateway config needs that do not come from env.

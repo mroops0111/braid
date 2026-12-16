@@ -1,7 +1,6 @@
 import type { GraphEdge, GraphNode, NodeId } from '@braidhq/schema'
-import { ArrowDownToDot, ArrowUpFromDot, Crosshair, FileText, X } from 'lucide-react'
+import { ArrowDownToDot, ArrowUpFromDot, FileText, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/button'
 import { NodeTypeBadge } from './NodeTypeBadge'
 import { usePaletteContext } from './usePalette'
 
@@ -15,18 +14,13 @@ interface EdgeDetailPanelProps {
    * The parent is expected to swap edge selection for node selection, to keep the mutual-exclusion invariant.
    */
   onSelectNode: (nodeId: NodeId) => void
-  /**
-   * Canvas-only affordance to focus the edge in the layout.
-   * Omitted in the Table view since centering has no meaning there.
-   */
-  onCenterInGraph?: () => void
 }
 
 /**
  * Shared right-side detail panel for selected edges.
- * Mirrors the structure of `NodeDetailPanel`, so users get the same vocabulary,
- * Sources section and Centre-in-graph footer, regardless of which kind of element they pick.
- * Edge-specific affordances are a typed pill that matches the palette,
+ * Mirrors the structure of `NodeDetailPanel`, so users get the same vocabulary and Sources section,
+ * regardless of which kind of element they pick, on the map or in the table.
+ * Edge-specific affordances are a type mark that matches the palette, a title naming the two ends,
  * plus From and To rows that jump the user to the relevant node.
  */
 export function EdgeDetailPanel({
@@ -35,7 +29,6 @@ export function EdgeDetailPanel({
   toNode,
   onClose,
   onSelectNode,
-  onCenterInGraph,
 }: EdgeDetailPanelProps) {
   const { t } = useTranslation()
   const sources = edge.metadata.sourceReferences ?? []
@@ -52,16 +45,18 @@ export function EdgeDetailPanel({
         >
           <X className="size-3.5" />
         </button>
-        <div className="flex items-center gap-1.5">
-          <span
-            className="inline-flex items-center gap-1.5 font-mono text-2xs"
-            style={{ color: typeColor }}
-          >
-            <span className="inline-block size-1.5 rounded-full" style={{ backgroundColor: typeColor }} />
-            {palette.edgeLabel(edge.type)}
-          </span>
-        </div>
-        <h2 className="text-sm font-semibold text-foreground">{t('graph.detail.edgeTitle')}</h2>
+        {/* The type is marked as a node's is, a bar in its colour and an ink label, so a pale colour never costs the label contrast. */}
+        <span className="inline-flex items-center gap-1.5 pr-8 text-2xs font-semibold [font-variant-caps:all-small-caps] text-foreground">
+          <i aria-hidden className="h-[5px] w-3 shrink-0 rounded-full" style={{ background: typeColor }} />
+          {palette.edgeLabel(edge.type)}
+        </span>
+        {/* Named by what it joins, which is how a reader tells one relation from another. */}
+        <h2 className="pr-8 text-sm font-semibold break-words text-foreground">
+          {fromNode?.name ?? edge.fromNodeId}
+          <span aria-hidden className="mx-1 font-normal text-muted-foreground">→</span>
+          <span className="sr-only">{t('graph.detail.toLabel')}</span>
+          {toNode?.name ?? edge.toNodeId}
+        </h2>
         <p className="font-mono text-2xs text-muted-foreground">{edge.id}</p>
       </header>
 
@@ -89,20 +84,20 @@ export function EdgeDetailPanel({
         <section>
           <SectionTitle>{t('graph.detail.sources')}</SectionTitle>
           {sources.length === 0
-            ? <p className="mt-1 text-2xs text-muted-foreground">{t('graph.detail.noSources')}</p>
+            ? <p className="mt-1 text-xs text-muted-foreground">{t('graph.detail.noSources')}</p>
             : (
                 <ul className="mt-1 space-y-1.5">
                   {sources.map((reference, index) => (
                     <li key={`${reference.sourceId}-${index}`} className="rounded-md border border-border p-2">
-                      <div className="flex items-center gap-1.5 text-2xs">
-                        <FileText className="size-3 text-muted-foreground" />
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <FileText className="size-3.5 text-muted-foreground" />
                         <span className="font-mono text-foreground">{reference.sourceId}</span>
                       </div>
                       <p className="mt-0.5 break-all font-mono text-2xs text-muted-foreground">
                         {formatLocation(reference.location.uri, reference.location.startLine, reference.location.endLine)}
                       </p>
                       {reference.snippet && (
-                        <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-sm bg-muted/40 p-1.5 text-2xs text-foreground/80">
+                        <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-sm bg-muted/40 p-1.5 text-xs text-foreground/80">
                           {reference.snippet}
                         </pre>
                       )}
@@ -112,15 +107,6 @@ export function EdgeDetailPanel({
               )}
         </section>
       </div>
-
-      {onCenterInGraph && (
-        <div className="border-t border-border p-4">
-          <Button variant="ghost" size="sm" className="w-full justify-center [&_svg]:size-3" onClick={onCenterInGraph}>
-            <Crosshair />
-            {t('graph.detail.centerInGraphButton')}
-          </Button>
-        </div>
-      )}
     </div>
   )
 }
@@ -143,10 +129,10 @@ function EndpointRow({
       <button
         type="button"
         onClick={() => onSelect(nodeId)}
-        className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-2xs hover:bg-accent"
+        className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent"
       >
-        <Icon className="size-3 shrink-0 text-muted-foreground" />
-        <span className="w-10 shrink-0 text-2xs uppercase tracking-wider text-muted-foreground">{label}</span>
+        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="w-10 shrink-0 text-2xs text-muted-foreground">{label}</span>
         {node
           ? (
               <>
@@ -164,7 +150,7 @@ function EndpointRow({
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{children}</h3>
+    <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>
   )
 }
 

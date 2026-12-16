@@ -5,6 +5,7 @@ import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/prom
 import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { RunRecord as RunRecordSchema, SessionMetadata as SessionMetadataSchema, SessionShare as SessionShareSchema, SkillEvent as SkillEventSchema } from '@braidhq/schema'
+import { upgradeLegacyBlockIn } from '../_shared/legacyBlock.js'
 import { runEventsPath, runIndexPath, runsDir, runSessionSharesPath, runSessionsMetadataPath } from '../_shared/paths.js'
 
 /**
@@ -217,9 +218,15 @@ function safeParseRecord(line: string): RunRecord | undefined {
   }
 }
 
+/** Only a block event carries a block, so every other event passes through untouched. */
+function upgradeLegacyEvent(raw: unknown): unknown {
+  const event = raw as { type?: unknown } | null
+  return typeof event === 'object' && event !== null && event.type === 'block' ? upgradeLegacyBlockIn(raw) : raw
+}
+
 function safeParseEvent(line: string): SkillEvent | undefined {
   try {
-    return SkillEventSchema.parse(JSON.parse(line))
+    return SkillEventSchema.parse(upgradeLegacyEvent(JSON.parse(line) as unknown))
   }
   catch {
     return undefined

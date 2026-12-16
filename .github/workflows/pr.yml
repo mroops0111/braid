@@ -1,7 +1,9 @@
 name: Auto-label
 
+# GitHub refuses `pull_request_target` on public repositories by default, so labels come from `pull_request`.
+# A pull request from a fork gets a read-only token there, so it is left unlabelled rather than failing.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
   issues:
     types: [opened, edited]
@@ -48,6 +50,11 @@ jobs:
             }
             if (labels.size === 0) {
               core.info(`Type "${type}" has no label mapping`);
+              return;
+            }
+            const fromFork = !isIssue && target.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`;
+            if (fromFork) {
+              core.notice(`A fork's token cannot label, so "${[...labels].join(', ')}" is left for a maintainer`);
               return;
             }
             const colors = {

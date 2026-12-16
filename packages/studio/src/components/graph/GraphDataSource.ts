@@ -105,6 +105,26 @@ export function narrowToChanges(source: GraphDataSource): GraphDataSource {
 }
 
 /**
+ * `narrowToChanges`, plus the nodes still standing at the far end of a removed edge.
+ * A removed edge is gone from the snapshot after the change, so narrowing alone cannot reach its other end,
+ * and a removal would be drawn with nothing around it to say where it was.
+ */
+export function narrowToChangesWithRemoved(source: GraphDataSource, removedEdges: readonly GraphEdge[]): GraphDataSource {
+  const narrowed = narrowToChanges(source)
+  if (removedEdges.length === 0)
+    return narrowed
+  const kept = new Set<string>(narrowed.nodes.map(node => node.id))
+  const ends = new Set<string>(removedEdges.flatMap(edge => [edge.fromNodeId, edge.toNodeId]))
+  const nodes = source.nodes.filter(node => kept.has(node.id) || ends.has(node.id))
+  const present = new Set<string>(nodes.map(node => node.id))
+  return {
+    ...narrowed,
+    nodes,
+    edges: source.edges.filter(edge => present.has(edge.fromNodeId) && present.has(edge.toNodeId)),
+  }
+}
+
+/**
  * Threshold for `emphasizeAddedFor`.
  * A diff touching less than this fraction of what is drawn is incremental.
  */
@@ -119,7 +139,7 @@ const INCREMENTAL_RATIO_THRESHOLD = 0.3
  * since a green border on every node would drown the type colour.
  *
  * Derived here rather than at each call site,
- * so the canvas, the table, and a subgraph cannot drift to different thresholds.
+ * so the table and a subgraph cannot drift to different thresholds.
  */
 export function emphasizeAddedFor(source: GraphDataSource): boolean {
   const changedCount = (source.diff?.nodes.size ?? 0) + (source.diff?.edges.size ?? 0)
@@ -139,7 +159,7 @@ export function emphasizeAddedFor(source: GraphDataSource): boolean {
  * `operations` are the changes still waiting on review.
  * A run that proposes names the nodes it is about to add, alongside the ones it stood on,
  * and against the live snapshot alone half the slice was missing.
- * Previewing the operations first puts them on the canvas, wearing the same `added` marking the proposal review uses,
+ * Previewing the operations first puts them on the slice, wearing the same `added` marking the proposal review uses,
  * so new and existing read apart without a visual vocabulary of their own.
  */
 /** Shared, so a caller passing nothing does not defeat the memo below. */
@@ -178,4 +198,24 @@ function narrowDiff(diff: ProposalDiff, nodeIds: ReadonlySet<string>, edges: rea
     nodes: new Map([...diff.nodes].filter(([id]) => nodeIds.has(id))),
     edges: new Map([...diff.edges].filter(([id]) => drawnEdges.has(id))),
   }
+}
+
+/** What a change took out of the graph, drawn back in so a diff can show it struck through. */
+export interface RemovedInChange {
+  readonly removed: { readonly nodes: readonly GraphNode[], readonly edges: readonly GraphEdge[] }
+}
+
+/**
+ * What a diff slice draws: the source's nodes and edges, with what was removed put back in from before the change.
+ * A removed edge is drawn only when both its ends are, so it never points at nothing.
+ */
+export function withRemoved(source: Pick<GraphDataSource, 'nodes' | 'edges'>, changes: RemovedInChange | undefined): { nodes: readonly GraphNode[], edges: readonly GraphEdge[] } {
+  if (!changes)
+    return source
+  const nodeIds = new Set<string>(source.nodes.map(node => node.id))
+  const nodes = [...source.nodes, ...changes.removed.nodes.filter(node => !nodeIds.has(node.id))]
+  const drawn = new Set<string>(nodes.map(node => node.id))
+  const edgeIds = new Set<string>(source.edges.map(edge => edge.id))
+  const edges = [...source.edges, ...changes.removed.edges.filter(edge => !edgeIds.has(edge.id) && drawn.has(edge.fromNodeId) && drawn.has(edge.toNodeId))]
+  return { nodes, edges }
 }

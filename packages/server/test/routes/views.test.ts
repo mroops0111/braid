@@ -71,6 +71,20 @@ describe('GET /workspaces/:id/views', () => {
   })
 })
 
+describe('GET /workspaces/:id/views/documents', () => {
+  it('pages the subjects and passes the text on to be matched', async () => {
+    const documents = vi.fn(async () => [
+      { kind: VIEW.kind, subject: VIEW.subject, views: [VIEW], stale: false },
+      { kind: VIEW.kind, subject: 'ctx.other' as GeneratedView['subject'], views: [VIEW], stale: false },
+    ])
+
+    const response = await app(viewService({ documents })).request('/workspaces/ws-1/views/documents?q=check&limit=1&offset=1')
+
+    expect(documents).toHaveBeenCalledWith('ws-1', 'check')
+    expect(await response.json()).toEqual({ items: [{ kind: VIEW.kind, subject: 'ctx.other', views: [VIEW], stale: false }], total: 2 })
+  })
+})
+
 describe('GET /workspaces/:id/views/:kind/:form/:name', () => {
   it('answers with the blocks and the declared format', async () => {
     const response = await app(viewService()).request(`/workspaces/ws-1/views/${UNDER}/ctx.checkout.${FIXTURE_FORMAT}`)

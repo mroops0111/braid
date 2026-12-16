@@ -8,11 +8,12 @@ const transcript: typeof en = {
   thinkingTitle: '思考中',
   rateLimitWaiting: '正在等待速率限制解除',
   rateLimitReset: '(於 {time} 解除)',
-  blockLine: '[block] {call}',
+  blockLine: '顯示了{kind}',
   artifactLine: '[artifact] {kind} {id}: {path}',
   completedLine: '[completed] exit={code}',
   errorLine: '[error] {message}',
   turnCount: '{count, plural, one {# 個回合} other {# 個回合}}',
+  durationMinutes: '{value} 分鐘',
   toolCall: {
     arguments: '參數',
     result: '結果',

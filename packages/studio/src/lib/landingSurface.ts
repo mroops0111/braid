@@ -89,7 +89,7 @@ export function useSurfaceReach(workspaceId: string | null): (surface: Surface |
         return isMember
       case 'ask':
         return canAsk
-      case 'batch':
+      case 'bootstrap':
         return canRunSkills
       case 'inbox':
         return readsHandoffs

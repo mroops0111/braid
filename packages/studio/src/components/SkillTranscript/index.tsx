@@ -1,6 +1,8 @@
 import type { SkillEvent } from '@braidhq/schema'
+import { Hourglass } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { blockKindKey } from '@/components/blocks/BlockOutline'
 import { ReferenceText } from '@/components/references/ReferenceText'
 import { useLocaleFormat } from '@/lib/i18n'
 import { groupTranscript } from './groupTranscript'
@@ -31,7 +33,7 @@ export function SkillTranscript({ events, error, running }: SkillTranscriptProps
   }, [events])
 
   return (
-    <div ref={containerRef} className="flex-1 overflow-y-auto scrollbar-thin px-4 py-3 font-mono text-xs leading-relaxed">
+    <div ref={containerRef} className="flex-1 overflow-y-auto scrollbar-thin px-4 py-3 text-xs leading-relaxed">
       {events.length === 0 && !running && !error && (
         <div className="text-muted-foreground/60">{t('transcript.emptyDescription')}</div>
       )}
@@ -67,8 +69,8 @@ export function SkillTranscript({ events, error, running }: SkillTranscriptProps
 function Prompt({ text, resumed }: { text: string, resumed: boolean }) {
   const { t } = useTranslation()
   return (
-    <div className="my-3 rounded-r border-l-2 border-primary bg-primary/5 py-1.5 pl-3 pr-2 font-sans first:mt-0">
-      <div className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground/70">
+    <div className="my-3 rounded-md border border-border bg-card px-3 py-1.5 shadow-[inset_0_3px_0_var(--rule)] first:mt-0">
+      <div className="text-xs font-medium text-muted-foreground">
         {t(resumed ? 'transcript.followUpLabel' : 'transcript.promptLabel')}
       </div>
       <div className="mt-0.5 text-sm text-foreground">
@@ -101,7 +103,7 @@ function TranscriptLine({ event }: { event: SkillEvent }) {
       return null
     case 'artifact-written':
       return (
-        <div className="text-emerald-400">
+        <div className="text-success-ink">
           {t('transcript.artifactLine', {
             kind: event.artifactKind,
             id: event.artifactId,
@@ -125,8 +127,8 @@ function TranscriptLine({ event }: { event: SkillEvent }) {
       // The model's reasoning.
       // Collapsed by default so it never buries the actual output, but available when a reviewer wants the why.
       return (
-        <details className="my-1 font-sans text-muted-foreground/70">
-          <summary className="cursor-pointer select-none text-2xs font-semibold uppercase tracking-wider">
+        <details className="my-1 text-muted-foreground/70">
+          <summary className="cursor-pointer select-none text-xs font-semibold">
             {t('transcript.thinkingTitle')}
           </summary>
           <div className="mt-1 whitespace-pre-wrap border-l-2 border-muted pl-3 italic">
@@ -139,7 +141,7 @@ function TranscriptLine({ event }: { event: SkillEvent }) {
       // This line keeps the audit trail showing when the run emitted it.
       return (
         <div className="text-muted-foreground/60">
-          {t('transcript.blockLine', { call: event.block.call })}
+          {t('transcript.blockLine', { kind: t(blockKindKey(event.block.call)) })}
         </div>
       )
     case 'rate-limit': {
@@ -147,9 +149,8 @@ function TranscriptLine({ event }: { event: SkillEvent }) {
       if (!rateLimitHeld(event.status))
         return null
       return (
-        <div className="text-amber-400">
-          ⏳
-          {' '}
+        <div className="flex items-center gap-1.5 text-attention-ink">
+          <Hourglass aria-hidden className="size-3.5 shrink-0" />
           {t('transcript.rateLimitWaiting')}
           {event.resetsAt ? ` ${t('transcript.rateLimitReset', { time: formatTime(event.resetsAt * 1000) })}` : ''}
         </div>

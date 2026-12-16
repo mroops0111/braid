@@ -54,7 +54,7 @@ src/
     └── _shared/      cross-cutting fs plumbing, paths, json store, frontmatter
 ```
 
-- **composeApp / composeFsApp**: The kernel root and the coding preset. `composeApp` takes a deps object, registers no plugin, and defaults every unset port to an in-memory adapter. `composeFsAppWithRegistry` builds the filesystem, git, and vendor adapters over a caller-supplied registry, then hands the result to `composeApp`. `composeFsApp` is that call with the default bundle, and production runs it. See Positioning above.
+- **composeApp / composeFsApp**: The kernel root and the coding preset. `composeApp` takes a deps object, registers no plugin, and defaults every unset port to an in-memory adapter. Proposal drafts are always in memory, since no durable store exists for them. `composeFsAppWithRegistry` builds the filesystem, git, and vendor adapters over a caller-supplied registry, then hands the result to `composeApp`. `composeFsApp` is that call with the default bundle, and production runs it. See Positioning above.
 - **startup**: The two boot passes, `startupBeforeServe` and `startupAfterServe`. See Startup below for the full order.
 - **infrastructure**: The real adapters behind core's ports, grouped by domain concern to mirror `core/domain`, never by storage technology. Each folder owns one aggregate's adapter, so a future SQLite or Postgres store lands beside the filesystem one instead of in a separate `sql/` tree. `hitl/` persists proposals and clarifications, `workspace/` the graph and workspace files, `history/` records every change as a git commit, `skill/` runs a skill as a subprocess and streams its events back. `_shared/` holds the cross-cutting fs plumbing, its underscore marking it as the one folder that is not a domain concern, matching `routes/_shared.ts`. `users/ auth/ secrets/ oauth/` are host services with no core port.
 - **routes**: One `createXxxRouter(deps)` per resource, each taking only the services it needs. Bodies validate through zod, path ids parse through their branded schema.
@@ -124,6 +124,7 @@ The static handler sits ahead of the auth gate, because the app shell is what a 
 | `BRAID_MCP_ENABLED=false` | Turns the MCP endpoint off on a server that could otherwise serve it |
 | `BRAID_MCP_GATEWAY_PORT` | Loopback port the gateway binds behind this server. Unset, `4322` |
 | `BRAID_MCP_GATEWAY_CLIENT_ID` / `_SECRET` | The endpoint's own client at that authorization server, used to exchange a caller's token |
+| `BRAID_SUBEDIT=off` | Checks descriptions with braid's own rules alone, for a server that cannot download subedit |
 
 Naming a real `BRAID_STUDIO_URL` stops localhost being trusted, so a dev origin has to be listed in `BRAID_CORS_ORIGINS` to keep working against that server.
 
@@ -138,6 +139,20 @@ openssl rand -base64 32
 ```
 
 For the desktop client, `pnpm bundle:remote` builds a shell without the embedded server, which is what someone connecting to a deployed server wants.
+
+## Writing Style
+
+Every description a draft holds is checked against a writing style, and the server fixes what is mechanical, such as the space between CJK and Latin text, as each `put` stores it. What needs a rewrite comes back as a warning, so the style never refuses a change.
+
+The style is composed from three layers, each over the one before.
+
+1. **Braid**: Markdown only, with comments and commit messages switched off
+2. **Ontology**: each node type's sections, as its `descriptionTemplate` declares them, with headings in each language
+3. **Workspace**: a `subedit.toml` at the workspace's root, in `$BRAID_HOME/workspaces/<name>/`
+
+The workspace's settings, such as `[rules]`, lay over braid's key by key. A `[templates.<type>]` table replaces that type's template, and braid binds it to the type's descriptions itself, so its `paths` are ignored. A title given as a string serves every language, and one given as a table, such as `{ en = "Reason", zh-Hant = "原因" }`, serves the languages it names. A language some heading leaves unnamed keeps the ontology's template. What the file gets wrong is skipped and listed under Config Problem in the guide each skill session reads, which is the file `$BRAID_WRITING_STYLE` names.
+
+subedit runs through `uvx`, which downloads it and Vale on first use, and the server starts that download when it boots. A server that cannot reach PyPI fails each check, so set `BRAID_SUBEDIT=off` there, which leaves braid's own two checks, that a description opens with a paragraph and that a name holds no Markdown.
 
 ## Sign-In
 
@@ -202,20 +217,21 @@ Each capability owns one pure check in `checks.ts`, a stateless const object. Pl
 
 ### Capability matrix
 
-Workspace roles resolve from membership. `admin` is the server role, which short-circuits to an `owner` effectiveRole in any workspace, so an admin holds every workspace capability below.
+Workspace roles resolve from membership. `admin` is the server role, which short-circuits to an `owner` effectiveRole in any workspace, so an admin holds every role-based workspace capability below. `run.share` goes by authorship instead.
 
-| Capability | owner | maintainer | member | Notes |
+| Capability | owner | maintainer | guest | Notes |
 |---|:--:|:--:|:--:|---|
-| `server.admin` | n/a | n/a | n/a | Server role `admin` only. Gates `/admin`, read from the server role, not `effectiveRole`, since a workspace owner also resolves to `owner`. |
-| `workspace.create` | n/a | n/a | n/a | Server scope, resolved with no member, so only a server admin passes. |
-| `workspace.read` | yes | yes | yes | Any member. |
-| `workspace.write` | yes | | | Owner only. |
-| `proposal.read` | yes | yes | | Owner or maintainer. |
-| `proposal.write` | yes | yes | | Owner or maintainer. |
-| `clarification.read` | yes | yes | | Owner or maintainer. |
-| `clarification.write` | yes | yes | | Owner or maintainer. |
-| `history.write` | yes | | | Owner only. |
+| `server.write` | n/a | n/a | n/a | Server role `admin` only. Scaffolds a workspace. |
+| `server.manage` | n/a | n/a | n/a | Server role `admin` only. Manages users and invites. |
+| `handoff.read` | yes | yes | | Lists and reads proposals and clarifications. |
+| `handoff.write` | yes | yes | | Applies, rejects, answers, skips, and defers them. Also lets a person with no run write a proposal draft, while a run passes on its `skill.run`. |
+| `workspace.write` | yes | | | Edits PRODUCT.md, sources, and MCP servers, or deletes the workspace. |
+| `workspace.manage` | yes | | | Members and roles, plus everyone's handoffs and conversations. |
+| `history.write` | yes | | | Restores a past commit and manages tags. |
 | `skill.run` | yes | maybe | maybe | Owner always. Otherwise the skill's `allowedRoles`, overridden per member by `skillOverrides`. |
+| `run.share` | | | | Settled by authorship rather than role, so only whoever started the run may share it. |
+
+Reading a workspace has no capability of its own. Any member may, and `workspaceAccessMiddleware` refuses everyone else.
 
 ## Boundaries
 
@@ -242,7 +258,7 @@ Nothing here implements MCP. An off-the-shelf translator, `openapi-mcp-gateway`,
 
 Skills run as coding-agent subprocesses and reach this server's REST API as MCP tools, not by curl. That gateway speaks stdio, is spawned per run and torn down with it, and is registered as `braid-core`. No long-lived process, no open port, no network auth to manage.
 
-What it reads is not the whole spec. An operation declares which run categories may see it, beside the route it describes, and `GET /openapi/runs/:category/openapi.json` serves the narrowed result. An `ask` run is not asked to refrain from proposing, `proposal-create` is not in the spec it is handed. An absent operation costs neither a place in the tool list nor the tokens to describe it. That route is public, since the gateway reads it before a run exists to authenticate as. This scopes what a run is offered, not what the API accepts.
+What it reads is not the whole spec. An operation declares which run categories may see it, beside the route it describes, and `GET /openapi/runs/:category/:form/openapi.json` serves the narrowed result, with each operation's summary folded into its description, since the gateway describes a tool by its description alone. An `ask` run is not asked to refrain from proposing, the proposal draft operations are not in the spec it is handed. An absent operation costs neither a place in the tool list nor the tokens to describe it. That route is public, since the gateway reads it before a run exists to authenticate as. This scopes what a run is offered, not what the API accepts.
 
 SSE streams and the OAuth HTML callback are deliberately absent from the spec, they are not one-shot MCP tools. The `GET /openapi.json` test in `test/app.test.ts` pins that boundary.
 
@@ -252,7 +268,7 @@ Naming an authorization server also starts a long-lived gateway over streamable-
 
 It answers on this server's own port. The gateway binds loopback and this server forwards to it, so a deployment exposes one address, one port, and one certificate. Set `BRAID_MCP_ENABLED=false` to turn it off.
 
-That endpoint is read-only, and much narrower than the spec. An operation is a tool only if its route carries `x-mcp-integration`, since the gateway runs with `marked_only`. Seven operations carry it today: the workspace list, node search, a single node, a node's neighbourhood, the edge list, the ontology, and the full snapshot. Everything else stays invisible, including proposals, clarifications, invites, and everything under `/admin`. `test/routes/mcpToolSurface.test.ts` asserts that set exactly, so widening it is a decision someone makes on purpose.
+That endpoint is read-only, and much narrower than the spec. An operation is a tool only if its route carries `x-mcp-integration`, since the gateway runs with `annotated_only`. Six operations carry it today, which are the workspace list, node search, a single node, a node's neighbourhood, the edge list, and the ontology. Everything else stays invisible, including proposals, clarifications, invites, and everything under `/admin`. `test/routes/mcpToolSurface.test.ts` asserts that set exactly, so widening it is a decision someone makes on purpose.
 
 The marking lives beside the route it describes rather than in an allowlist somewhere else, which is what stops the two drifting.
 

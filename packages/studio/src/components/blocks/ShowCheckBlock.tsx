@@ -33,17 +33,17 @@ export function ShowCheckBlock({ block }: { block: ShowCheck }) {
   return (
     <section className="rounded-md border border-border bg-card/50 p-3">
       <div className="mb-2 flex items-center gap-1.5">
-        <HelpCircle className="size-3 text-muted-foreground" />
-        <span className="text-2xs uppercase tracking-wider text-muted-foreground">
+        <HelpCircle className="size-3.5 text-muted-foreground" />
+        <span className="text-2xs text-muted-foreground">
           {t(`blocks.check.level.${block.level}`)}
         </span>
         {picked !== null && judged && (
           <span className={cn(
-            'ml-auto flex items-center gap-1 text-2xs',
-            right ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400',
+            'ml-auto flex items-center gap-1 text-xs',
+            right ? 'text-success-ink' : 'text-danger-ink',
           )}
           >
-            {right ? <Check className="size-3" /> : <X className="size-3" />}
+            {right ? <Check className="size-3.5" /> : <X className="size-3.5" />}
             {t(right ? 'blocks.check.right' : 'blocks.check.wrong')}
           </span>
         )}
@@ -64,13 +64,13 @@ export function ShowCheckBlock({ block }: { block: ShowCheck }) {
                   className={cn(
                     'flex w-full items-start gap-2 rounded-sm border border-border px-2.5 py-1.5 text-left text-xs transition-colors duration-150',
                     picked === null && 'hover:bg-accent',
-                    isCorrect && 'border-emerald-500/40 bg-emerald-500/10',
-                    isMistake && 'border-amber-500/40 bg-amber-500/10',
+                    isCorrect && 'border-success-border bg-success-muted',
+                    isMistake && 'border-danger-border bg-danger-muted',
                   )}
                   onClick={() => setPicked(choice.id)}
                 >
-                  {isCorrect && <Check className="mt-0.5 size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />}
-                  {isMistake && <X className="mt-0.5 size-3 shrink-0 text-amber-600 dark:text-amber-400" />}
+                  {isCorrect && <Check className="mt-0.5 size-3.5 shrink-0 text-success-ink" />}
+                  {isMistake && <X className="mt-0.5 size-3.5 shrink-0 text-danger-ink" />}
                   <span><ReferenceLabel text={choice.text} /></span>
                 </button>
               </li>
@@ -83,7 +83,7 @@ export function ShowCheckBlock({ block }: { block: ShowCheck }) {
         <Button
           variant="ghost"
           size="xs"
-          className="mt-2.5 [&_svg]:size-3"
+          className="mt-2.5 [&_svg]:size-3.5"
           onClick={() => setRevealed(true)}
         >
           <Check />

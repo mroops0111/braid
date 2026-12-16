@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, CheckCircle2, CircleDot, ClipboardCheck, FastForward, FileText, HelpCircle, Loader2, Play, PlayCircle, Search, Sparkles, StopCircle, Terminal, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ListRow } from '@/components/ListRow'
 import { SkillTranscript } from '@/components/SkillTranscript'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
 import { useLocaleFormat } from '@/lib/i18n'
@@ -17,22 +19,41 @@ interface BatchPageProps {
   workspaceId: string
 }
 
-const STATUS_TONE: Record<BatchStatus, string> = {
-  idle: 'border-zinc-400/40 bg-zinc-400/10 text-zinc-700 dark:text-zinc-300',
-  deriving: 'border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300',
-  running: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  completed: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  failed: 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300',
-  stopped: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  archived: 'border-zinc-400/40 bg-zinc-400/10 text-zinc-700 dark:text-zinc-300',
+/**
+ * Each batch status, read through the one table every status badge uses.
+ * A stopped batch waits on a person to resume or archive it, so it takes the attention family.
+ */
+const BATCH_STATUS_FAMILY: Record<BatchStatus, string> = {
+  idle: 'draft',
+  deriving: 'running',
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+  stopped: 'awaitingDecision',
+  archived: 'draft',
 }
 
+function BatchStatusBadge({ status }: { status: BatchStatus }) {
+  const { t } = useTranslation()
+  return <StatusBadge status={BATCH_STATUS_FAMILY[status]} label={t(`review.batch.status.${status}`)} className="shrink-0" />
+}
+
+/** A phase's tone as the status whose family it borrows. */
+const PHASE_STATUS: Record<PhaseTone, string> = {
+  idle: 'draft',
+  running: 'running',
+  completed: 'completed',
+  failed: 'failed',
+}
+
+// Marks in the status families, so a unit's state reads the same as the badge above it.
+// A skipped unit was left out on purpose, which is not a failure, so it stays neutral.
 const UNIT_ICON: Record<BatchUnitStatus, ReactNode> = {
   pending: <CircleDot className="size-4 text-muted-foreground" />,
-  running: <Loader2 className="size-4 animate-spin text-sky-500" />,
-  completed: <CheckCircle2 className="size-4 text-emerald-500" />,
-  failed: <XCircle className="size-4 text-rose-500" />,
-  skipped: <FastForward className="size-4 text-amber-500" />,
+  running: <Loader2 className="size-4 animate-spin text-info" />,
+  completed: <CheckCircle2 className="size-4 text-success" />,
+  failed: <XCircle className="size-4 text-danger" />,
+  skipped: <FastForward className="size-4 text-muted-foreground" />,
 }
 
 export function BatchPage({ workspaceId }: BatchPageProps) {
@@ -66,43 +87,16 @@ function PreStart({ workspaceId, previousPlan }: { workspaceId: string, previous
   })
 
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col gap-6 overflow-y-auto p-8 scrollbar-thin">
-      <header className="flex items-center gap-3">
-        <Sparkles className="size-6 text-primary" />
-        <h1 className="text-xl font-semibold">{t('review.batch.bootstrapTitle')}</h1>
-      </header>
-      <p className="text-sm leading-relaxed text-muted-foreground [text-wrap:pretty]">
-        {t('review.batch.bootstrapDescription')}
-      </p>
-
-      <section className="rounded-lg border border-border bg-card/40 p-4 text-sm leading-relaxed text-foreground/90 [text-wrap:pretty]">
-        <div className="font-medium">{t('review.batch.whatHappens')}</div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t('review.batch.whatHappensDescription')}
-        </p>
-      </section>
-
-      <BatchPreviewList query={preview} />
-
-      {previousPlan && (
-        <section className="rounded-lg border border-border bg-card/40 p-4 text-xs text-muted-foreground">
-          {t('review.batch.previousBatchPrefix')}
-          {' '}
-          <span className={cn('rounded border px-1.5 py-0.5 font-medium uppercase tracking-wider', STATUS_TONE[previousPlan.status])}>{previousPlan.status}</span>
-          {' '}
-          {t('review.batch.previousBatchMiddle', { count: previousPlan.units.length, date: formatDateTime(previousPlan.createdAt) })}
-        </section>
-      )}
-
-      {start.isError && (
-        <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {start.error instanceof Error ? start.error.message : t('review.batch.failedToStart')}
-        </p>
-      )}
-
-      <div className="flex justify-end gap-2">
+    <div className="flex h-full flex-col">
+      {/* The start action sits in a bar above the scroll, where the running batch keeps its own actions,
+          so it stays in reach however long the list of documents below runs. */}
+      <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-background px-4 py-2">
+        <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
+          <Sparkles className="size-4 shrink-0 text-foreground" />
+          <span className="truncate">{t('review.batch.bootstrapTitle')}</span>
+        </h1>
         <Button
-          size="lg"
+          size="sm"
           variant="default"
           disabled={start.isPending}
           onClick={() => start.mutate()}
@@ -110,6 +104,38 @@ function PreStart({ workspaceId, previousPlan }: { workspaceId: string, previous
           <PlayCircle className="size-4" />
           {start.isPending ? t('review.batch.starting') : t('review.batch.startBootstrapButton')}
         </Button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+        <div className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-6 md:px-8 md:py-8">
+          {/* Next to the button's bar, so a failed start is seen where it was pressed. */}
+          {start.isError && (
+            <p role="alert" className="rounded-md border border-danger-border bg-danger-muted p-3 text-sm text-danger-ink">
+              {start.error instanceof Error ? start.error.message : t('review.batch.failedToStart')}
+            </p>
+          )}
+
+          <p className="text-sm leading-relaxed text-foreground [text-wrap:pretty]">
+            {t('review.batch.bootstrapDescription')}
+          </p>
+
+          {/* Written for the one reader deciding whether to start, so it carries the ink rule across its top. */}
+          <section className="rounded-md border border-border bg-card p-4 shadow-[inset_0_3px_0_var(--rule)]">
+            <h2 className="text-xs font-medium text-muted-foreground">{t('review.batch.whatHappens')}</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-foreground [text-wrap:pretty]">
+              {t('review.batch.whatHappensDescription')}
+            </p>
+          </section>
+
+          <BatchPreviewList query={preview} />
+
+          {previousPlan && (
+            <section className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
+              {t('review.batch.previousBatchPrefix')}
+              <BatchStatusBadge status={previousPlan.status} />
+              {t('review.batch.previousBatchMiddle', { count: previousPlan.units.length, date: formatDateTime(previousPlan.createdAt) })}
+            </section>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -117,16 +143,18 @@ function PreStart({ workspaceId, previousPlan }: { workspaceId: string, previous
 
 function BatchPreviewList({ query }: { query: ReturnType<typeof useQuery<SkillInputOptionsResponse, Error>> }) {
   const { t } = useTranslation()
-  if (query.isLoading) {
+  // A disabled or not-yet-started query is not loading but has no data either, and reading
+  // that as an empty list would promise derivation before the documents ever arrived.
+  if (query.isLoading || (query.data === undefined && !query.error)) {
     return (
-      <section className="rounded-lg border border-border bg-card/40 p-4 text-xs text-muted-foreground">
+      <section className="rounded-md border border-border bg-card p-4 text-xs text-muted-foreground">
         {t('review.batch.loadingUnits')}
       </section>
     )
   }
   if (query.error) {
     return (
-      <section className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-xs text-destructive">
+      <section role="alert" className="rounded-md border border-danger-border bg-danger-muted p-4 text-xs text-danger-ink">
         {query.error.message}
       </section>
     )
@@ -135,12 +163,12 @@ function BatchPreviewList({ query }: { query: ReturnType<typeof useQuery<SkillIn
 
   if (items.length === 0) {
     return (
-      <section className="rounded-lg border border-border bg-card/40 p-4">
-        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <Search className="size-4 text-muted-foreground" />
+      <section className="rounded-md border border-border bg-card p-4">
+        <h2 className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+          <Search className="size-3.5 text-muted-foreground" />
           {t('review.batch.willDeriveUnits')}
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">
+        </h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-foreground">
           {t('review.batch.willDeriveUnitsDescription')}
         </p>
       </section>
@@ -148,23 +176,21 @@ function BatchPreviewList({ query }: { query: ReturnType<typeof useQuery<SkillIn
   }
 
   return (
-    <section className="rounded-lg border border-border bg-card/40 p-4">
-      <div className="flex items-center justify-between">
-        <div className="text-sm font-medium text-foreground">
+    <section className="rounded-md border border-border bg-card">
+      <div className="border-b border-border px-4 py-3">
+        <h2 className="text-xs font-medium text-muted-foreground">
           {t('review.batch.unitsWillBeProcessed', { count: items.length })}
-        </div>
-        <span className="text-2xs text-muted-foreground">{t('review.batch.oneJobPerRow')}</span>
+        </h2>
       </div>
-      <ul className="mt-3 space-y-1">
+      {/* Laid out the way Build lists the same documents, the name in sans and its source in mono,
+          so a reader meets one row shape for one thing. Not buttons, since nothing here opens yet. */}
+      <ul>
         {items.map(item => (
-          <li key={item.value} className="flex items-start gap-2 text-xs">
-            <FileText className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/60" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-foreground/90">{item.label}</div>
-              {item.description && (
-                <div className="truncate text-2xs text-muted-foreground">{item.description}</div>
-              )}
-            </div>
+          <li key={item.value} className="flex flex-col gap-1 border-b border-border px-4 py-2.5 last:border-b-0 md:flex-row md:items-center md:gap-3">
+            <span className="min-w-0 flex-1 break-words text-xs leading-snug text-foreground max-md:line-clamp-2 md:truncate">{item.label}</span>
+            {item.description && (
+              <span className="truncate font-mono text-2xs text-muted-foreground md:max-w-48 md:shrink-0 md:text-right">{item.description}</span>
+            )}
           </li>
         ))}
       </ul>
@@ -182,8 +208,10 @@ function ActiveBatch({ workspaceId, plan }: { workspaceId: string, plan: BatchPl
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <BatchHeader workspaceId={workspaceId} plan={plan} terminal={terminal} />
+      <BatchProgress plan={plan} />
       {terminal && <ReportBar plan={plan} />}
-      <div className="flex flex-1 overflow-hidden">
+      {/* Side by side from md up. Below it the units stack over the log, so neither is squeezed to a sliver. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         <UnitList
           plan={plan}
           selectedRunId={selectedRunId}
@@ -225,15 +253,13 @@ function BatchHeader({ workspaceId, plan, terminal }: {
         : t('review.batch.processingUnits')
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4">
-      <div className="flex min-w-0 items-center gap-3">
+    <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-background px-4 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         {terminal
-          ? <Sparkles className="size-4 shrink-0 text-primary" />
-          : <Loader2 className="size-4 shrink-0 animate-spin text-sky-500" />}
-        <h1 className="truncate text-sm font-semibold">{headerLabel}</h1>
-        <span className={cn('rounded border px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wider', STATUS_TONE[plan.status])}>
-          {plan.status}
-        </span>
+          ? <Sparkles className="size-4 shrink-0 text-foreground" />
+          : <Loader2 className="size-4 shrink-0 animate-spin text-info" />}
+        <h1 className="truncate text-sm font-semibold text-foreground">{headerLabel}</h1>
+        <BatchStatusBadge status={plan.status} />
         <span className="text-xs text-muted-foreground">
           {t('review.batch.unitsProcessed', { completed, total: plan.units.length })}
         </span>
@@ -273,31 +299,65 @@ function BatchHeader({ workspaceId, plan, terminal }: {
   )
 }
 
+const PROGRESS_ORDER: readonly BatchUnitStatus[] = ['completed', 'failed', 'running', 'skipped', 'pending']
+const PROGRESS_FILL: Record<BatchUnitStatus, string> = {
+  completed: 'bg-success',
+  failed: 'bg-danger',
+  running: 'bg-info',
+  skipped: 'bg-muted-foreground/40',
+  pending: 'bg-transparent',
+}
+
+/**
+ * How far the batch has got, drawn as the header's lower rule.
+ * One segment per unit state in its status family, so a failure part way through shows where it sits in the whole,
+ * rather than only as a count.
+ */
+function BatchProgress({ plan }: { plan: BatchPlan }) {
+  const { t } = useTranslation()
+  const total = plan.units.length
+  const completed = plan.units.filter(unit => unit.status === 'completed').length
+  return (
+    <div
+      role="progressbar"
+      aria-label={t('review.batch.progressLabel')}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={completed}
+      className="flex h-[3px] w-full shrink-0 overflow-hidden bg-rule/15"
+    >
+      {total > 0 && PROGRESS_ORDER.map((status) => {
+        const count = plan.units.filter(unit => unit.status === status).length
+        if (count === 0)
+          return null
+        return <span key={status} className={cn('h-full', PROGRESS_FILL[status])} style={{ width: `${(count / total) * 100}%` }} />
+      })}
+    </div>
+  )
+}
+
 function ReportBar({ plan }: { plan: BatchPlan }) {
   const { t } = useTranslation()
   const stats = useMemo(() => summarise(plan), [plan])
   return (
-    <div className="flex shrink-0 items-center gap-4 border-b border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-      <span>
-        <span className="text-emerald-700 dark:text-emerald-300">
-          {t('review.batch.reportCompleted', { count: stats.completed })}
-        </span>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-card px-4 py-2 text-xs">
+      <span className="inline-flex items-center gap-1.5 font-medium text-success-ink">
+        <span aria-hidden className="size-2 rounded-full bg-success" />
+        {t('review.batch.reportCompleted', { count: stats.completed })}
       </span>
-      <span>
-        <span className="text-rose-700 dark:text-rose-300">
-          {t('review.batch.reportFailed', { count: stats.failed })}
-        </span>
+      <span className={cn('inline-flex items-center gap-1.5 font-medium', stats.failed > 0 ? 'text-danger-ink' : 'text-muted-foreground')}>
+        <span aria-hidden className={cn('size-2 rounded-full', stats.failed > 0 ? 'bg-danger' : 'bg-muted-foreground/40')} />
+        {t('review.batch.reportFailed', { count: stats.failed })}
       </span>
-      <span>
-        <span className="text-sky-700 dark:text-sky-300">
-          {t('review.batch.reportProposalsApplied', { count: stats.applied })}
-        </span>
+      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+        <ClipboardCheck aria-hidden className="size-3.5 text-muted-foreground" />
+        {t('review.batch.reportProposalsApplied', { count: stats.applied })}
       </span>
       {plan.baselineTag && (
-        <span className="ml-auto">
+        <span className="min-w-0 text-muted-foreground md:ml-auto">
           {t('review.batch.baselineTagLabel')}
           {' '}
-          <code className="rounded bg-muted px-1 font-mono">{plan.baselineTag}</code>
+          <code className="rounded-sm bg-muted px-1 font-mono text-foreground [overflow-wrap:anywhere]">{plan.baselineTag}</code>
         </span>
       )}
     </div>
@@ -316,7 +376,7 @@ function UnitList({ plan, selectedRunId, activeRunId, onSelect }: {
   const perUnitLabel = plan.batchPolicy?.perUnitLabel ?? plan.batchPolicy?.perUnitSkillId
   const checkpointLabel = plan.batchPolicy?.checkpointLabel ?? plan.batchPolicy?.checkpointSkillId
   return (
-    <div className="flex w-72 shrink-0 flex-col overflow-y-auto border-r border-border bg-card/40 scrollbar-thin">
+    <div className="flex max-h-[45%] w-full shrink-0 flex-col overflow-y-auto border-b border-border bg-card scrollbar-thin md:max-h-none md:w-72 md:border-r md:border-b-0">
       {chunks.map((chunk, idx) => (
         <ChunkSection
           key={chunk.phase?.skillRunId ?? `chunk-${idx}`}
@@ -416,7 +476,7 @@ function ChunkSection({ chunkIndex, chunk, isTerminal, perUnitLabel, checkpointL
         badge={`${completedUnits} / ${chunk.units.length}`}
         tone={groupTone}
       />
-      <ul className="flex flex-col gap-1 px-2 py-1">
+      <ul>
         {chunk.units.map(unit => (
           <UnitRow
             key={unit.id}
@@ -440,7 +500,7 @@ function ChunkSection({ chunkIndex, chunk, isTerminal, perUnitLabel, checkpointL
           ? (chunk.phase.status === 'running' ? 'running' : chunk.phase.status === 'completed' ? 'completed' : 'failed')
           : 'idle'}
       />
-      <ul className="flex flex-col gap-1 px-2 py-1">
+      <ul>
         {chunk.phase
           ? (
               <CheckpointPhaseRow
@@ -452,7 +512,7 @@ function ChunkSection({ chunkIndex, chunk, isTerminal, perUnitLabel, checkpointL
               />
             )
           : (
-              <li className="rounded-md border border-dashed border-border/60 px-2.5 py-2 text-2xs text-muted-foreground">
+              <li className="border-b border-border px-4 py-3 text-xs text-muted-foreground">
                 {isTerminal
                   ? t('review.batch.noCheckpointRecorded')
                   : chunk.units.length === 0
@@ -471,28 +531,17 @@ function PhaseSectionHeader({ title, badge, tone = 'idle' }: {
   tone?: 'idle' | 'running' | 'completed' | 'failed'
 }) {
   return (
-    <div className="sticky top-0 z-10 flex items-center justify-between border-y border-border/60 bg-card/80 px-3 py-1.5 backdrop-blur">
-      <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</span>
-      {badge && (
-        <span className={cn(
-          'rounded border px-1.5 py-0.5 text-2xs font-medium uppercase tracking-wider',
-          tone === 'running' && 'border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300',
-          tone === 'completed' && 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-          tone === 'failed' && 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-300',
-          tone === 'idle' && 'border-border bg-muted/40 text-muted-foreground',
-        )}
-        >
-          {badge}
-        </span>
-      )}
+    <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-y border-border bg-card px-3 py-1.5">
+      <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">{title}</span>
+      {badge && <StatusBadge status={PHASE_STATUS[tone]} label={badge} className="shrink-0" />}
     </div>
   )
 }
 
 const CHECKPOINT_PHASE_ICON: Record<BatchPlan['checkpointPhases'][number]['status'], ReactNode> = {
-  running: <Loader2 className="size-3.5 animate-spin text-sky-500" />,
-  completed: <CheckCircle2 className="size-3.5 text-emerald-500" />,
-  failed: <StopCircle className="size-3.5 text-rose-500" />,
+  running: <Loader2 className="size-3.5 animate-spin text-info" />,
+  completed: <CheckCircle2 className="size-3.5 text-success" />,
+  failed: <StopCircle className="size-3.5 text-danger" />,
 }
 
 function CheckpointPhaseRow({ phase, label, active, selected, onSelect }: {
@@ -505,40 +554,29 @@ function CheckpointPhaseRow({ phase, label, active, selected, onSelect }: {
   const { t } = useTranslation()
   const inspectable = !!phase.skillRunId
   return (
-    <li className="mt-1 border-t border-border/40 pt-1">
-      <button
-        type="button"
-        disabled={!inspectable}
-        onClick={onSelect}
-        className={cn(
-          'flex w-full items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors',
-          selected
-            ? 'border-primary/50 bg-primary/5'
-            : 'border-border bg-background hover:border-border/80 hover:bg-muted/30',
-          !inspectable && 'cursor-default opacity-70',
-          active && !selected && 'ring-1 ring-sky-500/40',
-        )}
-      >
-        <div className="mt-0.5 shrink-0">{CHECKPOINT_PHASE_ICON[phase.status]}</div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {label && (
-              <span className="rounded border border-border bg-transparent px-1 py-0.5 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-                {label}
-              </span>
-            )}
-            <span className="truncate text-xs font-medium text-foreground">{t('review.batch.checkpointTitle')}</span>
-          </div>
-          <p className="mt-0.5 text-2xs text-muted-foreground">{t('review.batch.checkpointCovers', { count: phase.unitIds.length })}</p>
-          {phase.error && (
-            <p className="mt-0.5 line-clamp-2 text-2xs text-rose-600 dark:text-rose-300">{phase.error}</p>
-          )}
-        </div>
-      </button>
-    </li>
+    <ListRow
+      active={selected}
+      onClick={() => {
+        if (inspectable)
+          onSelect()
+      }}
+      className={cn('flex-col gap-1', !inspectable && 'cursor-default', active && !selected && 'bg-info-muted')}
+    >
+      <span className="flex w-full items-center gap-2">
+        <span className="shrink-0">{CHECKPOINT_PHASE_ICON[phase.status]}</span>
+        <span className="min-w-0 flex-1 truncate text-xs leading-snug text-foreground">{t('review.batch.checkpointTitle')}</span>
+        {label && <span className="shrink-0 truncate text-2xs text-muted-foreground">{label}</span>}
+      </span>
+      <span className="pl-5.5 text-2xs text-muted-foreground">{t('review.batch.checkpointCovers', { count: phase.unitIds.length })}</span>
+      {phase.error && <span className="line-clamp-2 pl-5.5 text-xs text-danger-ink">{phase.error}</span>}
+    </ListRow>
   )
 }
 
+/**
+ * One unit, in the row shape Build uses for the same documents: the name in sans, where it came from in mono.
+ * The running unit sits on the info ground until the reader selects something else.
+ */
 function UnitRow({ unit, actionLabel, active, selected, onSelect }: {
   unit: BatchUnit
   actionLabel: string | undefined
@@ -548,53 +586,37 @@ function UnitRow({ unit, actionLabel, active, selected, onSelect }: {
 }) {
   const { t } = useTranslation()
   const inspectable = !!unit.skillRunId
+  const origin = unit.sourceId ?? actionLabel
   return (
-    <li>
-      <button
-        type="button"
-        disabled={!inspectable}
-        onClick={onSelect}
-        className={cn(
-          'flex w-full items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors',
-          selected
-            ? 'border-primary/50 bg-primary/5'
-            : 'border-border bg-background hover:border-border/80 hover:bg-muted/30',
-          !inspectable && 'cursor-default opacity-70',
-          active && !selected && 'ring-1 ring-sky-500/40',
+    <ListRow
+      active={selected}
+      onClick={() => {
+        if (inspectable)
+          onSelect()
+      }}
+      className={cn('flex-col gap-1', !inspectable && 'cursor-default', active && !selected && 'bg-info-muted')}
+    >
+      <span className="flex w-full items-start gap-2">
+        <span className="mt-px shrink-0">{UNIT_ICON[unit.status]}</span>
+        <span className="min-w-0 flex-1 break-words text-xs leading-snug text-foreground line-clamp-2">{unit.name}</span>
+      </span>
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-5.5 text-2xs text-muted-foreground">
+        {origin && <span className={cn('truncate', unit.sourceId && 'font-mono')}>{origin}</span>}
+        {unit.proposalIds.length > 0 && (
+          <span className="inline-flex items-center gap-1 text-attention-ink">
+            <ClipboardCheck aria-hidden className="size-3.5" />
+            {t('review.batch.proposalCount', { count: unit.proposalIds.length })}
+          </span>
         )}
-      >
-        <div className="mt-0.5 shrink-0">{UNIT_ICON[unit.status]}</div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {actionLabel && (
-              <span className="rounded border border-border bg-transparent px-1 py-0.5 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
-                {actionLabel}
-              </span>
-            )}
-            <span className="truncate text-xs font-medium text-foreground">{unit.name}</span>
-          </div>
-          {(unit.proposalIds.length > 0 || unit.clarificationIds.length > 0) && (
-            <div className="mt-0.5 flex gap-2 text-2xs text-muted-foreground">
-              {unit.proposalIds.length > 0 && (
-                <span className="flex items-center gap-0.5" title={t('review.batch.proposalsTooltip', { count: unit.proposalIds.length })}>
-                  <ClipboardCheck className="size-3" />
-                  {unit.proposalIds.length}
-                </span>
-              )}
-              {unit.clarificationIds.length > 0 && (
-                <span className="flex items-center gap-0.5" title={t('review.batch.clarificationsTooltip', { count: unit.clarificationIds.length })}>
-                  <HelpCircle className="size-3" />
-                  {unit.clarificationIds.length}
-                </span>
-              )}
-            </div>
-          )}
-          {unit.error && (
-            <p className="mt-0.5 line-clamp-2 text-2xs text-rose-600 dark:text-rose-300">{unit.error}</p>
-          )}
-        </div>
-      </button>
-    </li>
+        {unit.clarificationIds.length > 0 && (
+          <span className="inline-flex items-center gap-1 text-attention-ink">
+            <HelpCircle aria-hidden className="size-3.5" />
+            {t('review.batch.clarificationCount', { count: unit.clarificationIds.length })}
+          </span>
+        )}
+      </span>
+      {unit.error && <span className="line-clamp-2 pl-5.5 text-xs text-danger-ink">{unit.error}</span>}
+    </ListRow>
   )
 }
 
@@ -618,9 +640,9 @@ function LogPane({ workspaceId, plan, selectedRunId }: {
 
   if (!selectedRunId) {
     return (
-      <div className="flex flex-1 items-center justify-center bg-card/20 text-center">
+      <div className="flex min-h-40 flex-1 items-center justify-center bg-background px-4 text-center">
         <div className="max-w-xs text-xs text-muted-foreground">
-          <FileText className="mx-auto size-5 text-muted-foreground/40" />
+          <FileText className="mx-auto size-4 text-muted-foreground" />
           <p className="mt-2">{t('review.batch.pickUnit')}</p>
         </div>
       </div>
@@ -632,9 +654,9 @@ function LogPane({ workspaceId, plan, selectedRunId }: {
   const error = run?.error ?? null
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-card">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3 text-2xs text-muted-foreground">
-        <Terminal className="size-3" />
+        <Terminal className="size-3.5" />
         <span className="font-medium text-foreground">
           {selectedUnit?.name ?? t('review.batch.unitLog')}
         </span>

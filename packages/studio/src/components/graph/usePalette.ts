@@ -7,7 +7,7 @@ import { buildPalette, type OntologyPalette } from './ontologyPalette'
 const FALLBACK_PALETTE = buildPalette(undefined, FALLBACK_LOCALE)
 
 /**
- * Provided by GraphCanvas, consumed by node cards, navigator rows, and detail-sheet badges.
+ * Provided by the map and the table, consumed by type badges and the detail panels.
  * Children get the palette without each having to know the workspaceId.
  */
 const PaletteContext = createContext<OntologyPalette | null>(null)
@@ -19,7 +19,7 @@ export const PaletteProvider = PaletteContext.Provider
  * While the ontology query is loading the palette returns muted fallbacks.
  * Once it resolves all consumers re-render with authored colours.
  */
-export function usePalette(workspaceId: string): OntologyPalette {
+export function usePalette(workspaceId: string | undefined): OntologyPalette {
   const { data } = useOntology(workspaceId)
   const { locale } = useLocale()
   return useMemo(() => buildPalette(data, locale), [data, locale])

@@ -1,8 +1,8 @@
 # Validator Rules
 
-The server runs four validators on every proposal submission (and on Apply). If any reports a `severity: 'error'` issue, the call returns `400` with a `code: BRAID-VAL` body and an `issues[]` array naming each violation. `warning` issues don't block apply but do appear on the proposal review pane.
+The server runs four validators on every write to a proposal draft, on submit, and on Apply. A draft write keeps what they find with the draft and returns it on the changes it touched. Only a write that would break the graph's shape, including `draft.edge-to-removed-node` for an edge change the draft's own node removal would undo, or that breaks a rule of the call itself, is refused. Submit and Apply return `400` with a `code: BRAID-VALIDATION` body and an `issues[]` array naming each violation when any issue has `severity: 'error'`. `warning` issues don't block either, and appear on the proposal review pane.
 
-Reading this doc lets a skill self-check its operations before POSTing, avoiding round-trips on issues the LLM can spot locally.
+Reading this doc lets a skill self-check its changes before putting them, avoiding round-trips on issues the LLM can spot locally.
 
 Validator source: `packages/core/src/infrastructure/validation/`.
 
@@ -72,16 +72,18 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 | `edge.dangling-source` | Edge points at a `fromNodeId` that doesn't exist |
 | `edge.dangling-target` | Edge points at a `toNodeId` that doesn't exist |
 
-**How to self-check.** When emitting `addEdge`, the endpoints must either already exist in the model snapshot OR be `addNode`d earlier in the same `operations[]` array. Removing a node (`removeNode`) without first removing edges that touch it leaves orphans. Prefer `updateNode { status: 'deprecated' }` instead.
+**How to self-check.** When emitting `addEdge`, the endpoints must either already exist in the model snapshot or be added by the draft, in an earlier put or the same one. Removing a node (`removeNode`) without first removing edges that touch it leaves orphans. Prefer `updateNode { status: 'deprecated' }` instead.
 
-## Reading the 400 Response
+## Reading the Issues
+
+A refusal from submit or Apply carries the issues in a problem body like this one.
 
 ```json
 {
   "type": "about:blank",
   "title": "ValidationError",
   "status": 400,
-  "code": "BRAID-VAL",
+  "code": "BRAID-VALIDATION",
   "issues": [
     {
       "code": "structural.endpoint-type-from",
@@ -93,8 +95,12 @@ And: every `DriftIssue` attached to a node's `metadata.driftIssues[]` is surface
 }
 ```
 
-Each issue carries an `nodeId` or `edgeId` pinning the offending artifact. Fix the cited issues and resend. Cap retries at **3 rounds**, after that list the remaining issues in your run summary and stop.
+A draft write returns issues in the same shape, in its body's `issues[]`. Most carry a `nodeId` or `edgeId` pinning the offending artifact, while `structural.preview-failed` names it only in its message. Fix the cited changes and put only those again, never the whole draft. When the same issue survives **3 corrections**, discard the draft, list the issue in your run summary, and stop.
+
+## Writing Style
+
+Every description and name a proposal writes is also checked against the workspace's writing style, which `$BRAID_WRITING_STYLE` lays out. Its findings come back as `warning` or `info` issues with a `style.` code, so they never cause a `400` and never block Apply. Before storing a proposal, the server applies the style's mechanical fixes itself, such as CJK spacing and Title Case, so what reaches the review pane is only what needs a rewrite.
 
 ## What's Not Enforced Server-Side
 
-A few rules the SKILL.md files mention (e.g. "≤ 30 ops per proposal", "no Context Mapping edge auto-emitted") are skill-level conventions, not server validators. They live in the SKILL.md Completion Checklist; the server happily accepts violations.
+A few rules the SKILL.md files mention (e.g. "no Context Mapping edge auto-emitted") are skill-level conventions, not server validators. They live in the SKILL.md Completion Checklist; the server happily accepts violations.

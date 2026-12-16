@@ -1,72 +1,9 @@
-import { Focus as FocusIcon, GitCompare, LayoutGrid, Network } from 'lucide-react'
+import { Focus, LayoutGrid, MapIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
-export type GraphView = 'visualization' | 'table'
-
-/**
- * Mode switch for the selected node's neighbourhood.
- *
- * A mode rather than an action,
- * so it sits with the view switch instead of in the canvas cluster, where every other control fires once and returns.
- * Always rendered, and disabled without a selection,
- * since appearing only when one exists shifted whatever stood beside it.
- */
-export function FocusToggle({ active, disabled, onChange }: {
-  active: boolean
-  disabled: boolean
-  onChange: (next: boolean) => void
-}) {
-  const { t } = useTranslation()
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!active)}
-      disabled={disabled}
-      aria-pressed={active}
-      title={active ? t('graph.toolbar.showFullGraphTooltip') : t('graph.toolbar.focusNeighbourhoodTooltip')}
-      className={cn(
-        'flex h-7 items-center gap-1 rounded-md border border-border px-2 text-2xs font-medium uppercase tracking-wider shadow-sm transition-colors',
-        'disabled:cursor-not-allowed disabled:opacity-40',
-        active
-          ? 'bg-accent text-foreground'
-          : 'bg-card text-muted-foreground enabled:hover:bg-accent/50 enabled:hover:text-foreground',
-      )}
-    >
-      <FocusIcon className="size-3.5" />
-      {t('graph.toolbar.focusButton')}
-    </button>
-  )
-}
-
-/**
- * Toggle for proposal preview.
- * Dims every node and edge that this proposal does not touch.
- * Restores the "I only want to see what changed" experience,
- * for incremental proposals where adds, updates, and removes, make up a small fraction of the total snapshot.
- * Unaffected nodes stay visible and faded, so reviewers retain topology context.
- * See `DIMMED_NODE_OPACITY` in `styleTokens.ts`.
- */
-export function OnlyChangesToggle({ active, onChange }: { active: boolean, onChange: (next: boolean) => void }) {
-  const { t } = useTranslation()
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!active)}
-      aria-pressed={active}
-      title={active ? t('graph.toolbar.showFullGraphTooltip') : t('graph.toolbar.dimUnchangedTooltip')}
-      className={cn(
-        'flex h-7 items-center gap-1 rounded-md border border-border px-2 text-2xs font-medium uppercase tracking-wider shadow-sm transition-colors',
-        active
-          ? 'bg-accent text-foreground'
-          : 'bg-card text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-      )}
-    >
-      <GitCompare className="size-3.5" />
-      {t('graph.toolbar.onlyChangesButton')}
-    </button>
-  )
-}
+export type GraphView = 'map' | 'table'
 
 export function ViewToggle({ view, onChange }: { view: GraphView, onChange: (view: GraphView) => void }) {
   const { t } = useTranslation()
@@ -74,14 +11,14 @@ export function ViewToggle({ view, onChange }: { view: GraphView, onChange: (vie
     <div
       role="tablist"
       aria-label={t('graph.toolbar.graphView')}
-      className="inline-flex items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-sm"
+      className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-sm"
     >
       <ToggleButton
-        active={view === 'visualization'}
-        onClick={() => onChange('visualization')}
-        ariaLabel={t('graph.toolbar.visualizationViewButton')}
+        active={view === 'map'}
+        onClick={() => onChange('map')}
+        ariaLabel={t('graph.toolbar.mapViewButton')}
       >
-        <Network className="size-3.5" />
+        <MapIcon className="size-3.5" />
       </ToggleButton>
       <ToggleButton
         active={view === 'table'}
@@ -108,7 +45,7 @@ function ToggleButton({ active, onClick, ariaLabel, children }: {
       aria-label={ariaLabel}
       onClick={onClick}
       className={cn(
-        'flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-150',
+        'flex size-8 items-center justify-center rounded-sm transition-colors duration-150',
         active
           ? 'bg-accent text-foreground'
           : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
@@ -116,5 +53,43 @@ function ToggleButton({ active, onClick, ariaLabel, children }: {
     >
       {children}
     </button>
+  )
+}
+
+/**
+ * Shows only the selected node's neighbourhood, hiding the rest of the table, as the table always offered.
+ * Off, every row stays and the unrelated ones are quieted.
+ */
+export function FocusToggle({ active, disabled, onChange }: {
+  active: boolean
+  disabled: boolean
+  onChange: (next: boolean) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={() => onChange(!active)}
+          disabled={disabled}
+          aria-pressed={active}
+          className={cn(
+            // One line at every width, and only the icon below md, so the header keeps room for the workspace name.
+            'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors pointer-coarse:h-9 max-md:px-2',
+            'disabled:cursor-not-allowed disabled:opacity-50',
+            active
+              ? 'border-rule bg-accent text-foreground'
+              : 'border-border bg-card text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground',
+          )}
+        >
+          <Focus className="size-3.5" />
+          <span className="max-md:sr-only">{t('graph.toolbar.focusButton')}</span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {disabled ? t('graph.toolbar.focusNeedsSelection') : active ? t('graph.toolbar.showFullGraphTooltip') : t('graph.toolbar.focusNeighbourhoodTooltip')}
+      </TooltipContent>
+    </Tooltip>
   )
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { MentionTextarea } from './references/MentionTextarea'
 import { Label } from './ui/label'
 
@@ -23,24 +24,26 @@ export function MarkdownDescriptionField({
   id,
   value,
   onChange,
-  label = 'Description (optional)',
-  placeholder = 'What is this about? Markdown supported.',
-  helperText = 'Stored in PRODUCT.md and visible to skills at run time.',
+  label,
+  placeholder,
+  helperText,
   rows = 4,
   disabled,
 }: MarkdownDescriptionFieldProps) {
+  const { t } = useTranslation()
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>{label ?? t('common.descriptionField.label')}</Label>
       <MentionTextarea
         id={id}
         value={value}
         onChange={onChange}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t('common.descriptionField.placeholder')}
         rows={rows}
         {...(disabled === undefined ? {} : { disabled })}
       />
-      {helperText && <p className="text-2xs text-muted-foreground">{helperText}</p>}
+      {/* An empty string asks for no hint, so only an absent one falls back to the default. */}
+      {(helperText ?? t('common.descriptionField.helper')) && <p className="text-xs text-muted-foreground">{helperText ?? t('common.descriptionField.helper')}</p>}
     </div>
   )
 }

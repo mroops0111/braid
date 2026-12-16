@@ -73,7 +73,7 @@ export function WriteDocumentDialog({ kinds, nodes, nodeTypes, onClose, onWrite 
 
         <div className="flex flex-col gap-4">
           <section className="flex flex-col gap-2">
-            <h4 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+            <h4 className="text-xs font-medium text-muted-foreground">
               {t('documents.dialog.formLabel')}
             </h4>
             <div className="flex flex-col gap-1">
@@ -81,9 +81,10 @@ export function WriteDocumentDialog({ kinds, nodes, nodeTypes, onClose, onWrite 
                 <button
                   key={`${one.kind}/${one.form.id}`}
                   type="button"
+                  aria-pressed={picked?.form.id === one.form.id && picked.kind === one.kind}
                   className={cn(
                     'flex flex-col gap-0.5 rounded-md border border-border px-3 py-2 text-left transition-colors duration-150 hover:bg-accent',
-                    picked?.form.id === one.form.id && picked.kind === one.kind && 'border-primary/50 bg-accent',
+                    picked?.form.id === one.form.id && picked.kind === one.kind && 'border-transparent bg-card shadow-[inset_0_0_0_1.5px_var(--rule)] hover:bg-card',
                   )}
                   onClick={() => {
                     setPicked(one)
@@ -94,14 +95,14 @@ export function WriteDocumentDialog({ kinds, nodes, nodeTypes, onClose, onWrite 
                   }}
                 >
                   <span className="text-xs text-foreground">{localize(one.form.label, locale)}</span>
-                  <span className="text-2xs text-muted-foreground">{localize(one.form.purpose, locale)}</span>
+                  <span className="text-xs text-muted-foreground">{localize(one.form.purpose, locale)}</span>
                 </button>
               ))}
             </div>
           </section>
 
           <section className="flex flex-col gap-2">
-            <h4 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+            <h4 className="text-xs font-medium text-muted-foreground">
               {t('documents.dialog.subjectLabel')}
             </h4>
             <Input
@@ -114,9 +115,10 @@ export function WriteDocumentDialog({ kinds, nodes, nodeTypes, onClose, onWrite 
                 <li key={node.id}>
                   <button
                     type="button"
+                    aria-pressed={subject === node.id}
                     className={cn(
                       'flex w-full flex-col gap-0.5 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent',
-                      subject === node.id && 'bg-accent',
+                      subject === node.id && 'bg-card shadow-[inset_0_0_0_1.5px_var(--rule)] hover:bg-card',
                     )}
                     onClick={() => setSubject(node.id)}
                   >
@@ -126,7 +128,7 @@ export function WriteDocumentDialog({ kinds, nodes, nodeTypes, onClose, onWrite 
                 </li>
               ))}
               {matches.length === 0 && (
-                <li className="px-3 py-2 text-2xs text-muted-foreground">
+                <li className="px-3 py-2 text-xs text-muted-foreground">
                   {t('documents.dialog.noSubjects')}
                 </li>
               )}
@@ -135,7 +137,7 @@ export function WriteDocumentDialog({ kinds, nodes, nodeTypes, onClose, onWrite 
 
           {picked?.form.asks.map(ask => (
             <section key={ask.id} className="flex flex-col gap-2">
-              <h4 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <h4 className="text-xs font-medium text-muted-foreground">
                 {localize(ask.label, locale)}
               </h4>
               <div className="flex flex-col gap-1">
@@ -145,14 +147,15 @@ export function WriteDocumentDialog({ kinds, nodes, nodeTypes, onClose, onWrite 
                     <button
                       key={choice.id}
                       type="button"
+                      aria-pressed={chosen}
                       className={cn(
                         'flex flex-col gap-0.5 rounded-md border border-border px-3 py-2 text-left transition-colors duration-150 hover:bg-accent',
-                        chosen && 'border-primary/50 bg-accent',
+                        chosen && 'border-transparent bg-card shadow-[inset_0_0_0_1.5px_var(--rule)] hover:bg-card',
                       )}
                       onClick={() => setAsked(held => ({ ...held, [ask.id]: choice.id }))}
                     >
                       <span className="text-xs text-foreground">{localize(choice.label, locale)}</span>
-                      <span className="text-2xs text-muted-foreground">{localize(choice.why, locale)}</span>
+                      <span className="text-xs text-muted-foreground">{localize(choice.why, locale)}</span>
                     </button>
                   )
                 })}

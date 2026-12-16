@@ -5,30 +5,24 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { isLocale, SUPPORTED_LOCALES, useLocale } from '@/lib/i18n'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { SettingsSection } from './SettingsForm'
 
 export function AppearanceTab() {
   const { t } = useTranslation()
   const { theme, setTheme } = useTheme()
   const { locale, setLocale } = useLocale()
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        <h2 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {t('settings.appearance.themeTitle')}
-        </h2>
-        <div className="inline-flex items-center gap-0.5 rounded-md border border-border bg-card p-0.5">
+    <div className="space-y-10">
+      <SettingsSection title={t('settings.appearance.themeTitle')} description={t('settings.appearance.deviceHint')}>
+        <div role="radiogroup" aria-label={t('settings.appearance.themeTitle')} className="inline-flex items-center gap-0.5 rounded-md border border-border bg-card p-0.5">
           <Segment icon={Sun} label={t('settings.appearance.themeLight')} active={theme === 'light'} onClick={() => setTheme('light')} />
           <Segment icon={Moon} label={t('settings.appearance.themeDark')} active={theme === 'dark'} onClick={() => setTheme('dark')} />
         </div>
-        <p className="text-2xs text-muted-foreground">{t('settings.appearance.deviceHint')}</p>
-      </div>
+      </SettingsSection>
 
-      <div className="space-y-3">
-        <h2 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {t('settings.appearance.languageTitle')}
-        </h2>
+      <SettingsSection title={t('settings.appearance.languageTitle')} description={t('settings.appearance.deviceHint')}>
         <Select value={locale} onValueChange={value => isLocale(value) && setLocale(value)}>
-          <SelectTrigger size="sm" className="w-48 text-xs">
+          <SelectTrigger className="w-56 max-w-full text-sm" aria-label={t('settings.appearance.languageTitle')}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -37,8 +31,7 @@ export function AppearanceTab() {
             ))}
           </SelectContent>
         </Select>
-        <p className="text-2xs text-muted-foreground">{t('settings.appearance.deviceHint')}</p>
-      </div>
+      </SettingsSection>
     </div>
   )
 }
@@ -52,10 +45,12 @@ function Segment({ icon: Icon, label, active, onClick }: {
   return (
     <button
       type="button"
+      role="radio"
+      aria-checked={active}
       onClick={onClick}
       className={cn(
-        'flex items-center gap-1.5 rounded px-3 py-1.5 text-xs transition-colors',
-        active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground',
+        'flex h-8 items-center gap-1.5 rounded px-3 text-xs font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        active ? 'bg-background text-foreground shadow-[inset_0_0_0_1.5px_var(--rule)]' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
       )}
     >
       {Icon && <Icon className="size-3.5" />}

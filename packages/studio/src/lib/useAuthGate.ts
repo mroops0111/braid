@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useAuthConfig } from './useAuthConfig'
+import { useAuthConfigQuery } from './useAuthConfig'
 import { useAuthToken } from './useAuthToken'
 
 interface GateLoading { status: 'loading' }
 interface GateLogin { status: 'login', error?: string }
 interface GateAuthenticated { status: 'authenticated' }
+interface GateUnreachable { status: 'unreachable', retrying: boolean, retry: () => void }
 
-export type AuthGate = GateLoading | GateLogin | GateAuthenticated
+export type AuthGate = GateLoading | GateLogin | GateAuthenticated | GateUnreachable
 
 /**
  * Decide whether the main app or the Login page should render.
@@ -15,6 +16,7 @@ export type AuthGate = GateLoading | GateLogin | GateAuthenticated
  *
  *   1. Read `/auth/config` to learn the server's mode,
  *      local-trust, remote, or Google-configured.
+ *      If the server never answers, the gate is `unreachable`, with a way to ask again.
  *   2. If the server does not require auth the gate is `authenticated`,
  *      the embedded sidecar and local-install path.
  *   3. If auth is required and no Bearer token is stored,
@@ -28,7 +30,8 @@ export type AuthGate = GateLoading | GateLogin | GateAuthenticated
  */
 export function useAuthGate(): AuthGate {
   const token = useAuthToken()
-  const config = useAuthConfig()
+  const configQuery = useAuthConfigQuery()
+  const config = configQuery.data
   const [redirectError, setRedirectError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -39,6 +42,8 @@ export function useAuthGate(): AuthGate {
     }
   }, [])
 
+  if (!config && configQuery.isError)
+    return { status: 'unreachable', retrying: configQuery.isFetching, retry: () => void configQuery.refetch() }
   if (!config)
     return { status: 'loading' }
   if (!config.requiresAuth)

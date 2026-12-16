@@ -1,5 +1,6 @@
 import type { ShowAnswer } from '@braidhq/schema'
 import { Markdown } from '@/components/SkillTranscript/Markdown'
+import { decodeEntities } from '@/lib/entities'
 
 /**
  * The conclusion, and therefore the document itself.
@@ -11,7 +12,7 @@ export function ShowAnswerBlock({ block }: { block: ShowAnswer }) {
   return (
     <section className="text-xs leading-relaxed text-foreground/90">
       {block.title && (
-        <h2 className="mb-1.5 text-base font-semibold tracking-tight text-foreground">{block.title}</h2>
+        <h2 className="mb-1.5 text-base font-semibold text-foreground">{decodeEntities(block.title)}</h2>
       )}
       <Markdown text={block.markdown} />
     </section>

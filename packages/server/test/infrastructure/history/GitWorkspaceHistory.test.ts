@@ -1,4 +1,5 @@
 import type { AbsolutePath, CommitMessage, ProposalId, UserId } from '@braidhq/schema'
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -119,6 +120,31 @@ describe('GitWorkspaceHistory', () => {
 
       expect(commits.map(c => c.sha)).toEqual([second, first, commits[2]!.sha])
       expect(commits[0]!.message.subject).toBe('second')
+    })
+  })
+
+  describe('listCommits and countCommits', () => {
+    it('reads a page past the first by offset, newest first, and counts every commit', async () => {
+      const root = await makeRoot()
+      const workspace = makeWorkspace({ rootPath: root })
+      const history = new GitWorkspaceHistory()
+      await history.ensureInitialised(workspace)
+      for (const subject of ['one', 'two', 'three']) {
+        await writeFile(join(root, `${subject}.md`), subject, 'utf-8')
+        await history.commit(workspace, applyMessage({ subject }))
+      }
+
+      const page = await history.listCommits(workspace, { limit: 2, offset: 1 })
+
+      expect(page.map(commit => commit.message.subject)).toEqual(['two', 'one'])
+      expect(await history.countCommits(workspace)).toBe(4)
+    })
+
+    it('counts none in a repository that holds no commits yet', async () => {
+      const root = await makeRoot()
+      execFileSync('git', ['init', '--quiet'], { cwd: root })
+
+      expect(await new GitWorkspaceHistory().countCommits(makeWorkspace({ rootPath: root }))).toBe(0)
     })
   })
 

@@ -1,21 +1,19 @@
 import type { HITLService, ModelRepository, ModelValidationService, Proposal as ProposalEntity, ProposalRepository, WorkspaceService } from '@braidhq/core'
 import type { Context } from 'hono'
-import type { RunOutputGate } from '../infrastructure/skill/RunOutputGate.js'
-import { handoffVisibleTo, NotFoundError } from '@braidhq/core'
-import { Proposal, ProposalCreate, ProposalId, ProposalStatus, UserId, ValidationResult } from '@braidhq/schema'
+import { handoffVisibleTo, NotFoundError, paginate } from '@braidhq/core'
+import { pageOf, Proposal, ProposalId, ProposalStatus, ProposalSummary, SkillRunId, UserId, ValidationResult } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
-import { getSkillRunId, getUserId } from '../middleware/auth.js'
+import { getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
-import { defaultPermissionRegistry } from '../policy/index.js'
-import { forRuns, NotFoundResponse, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
+import { forRuns, NotFoundResponse, PageQuery, queryFlag, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
-const ListQuery = z.object({
+const ListQuery = PageQuery.extend({
   status: z.union([ProposalStatus, z.array(ProposalStatus)]).optional().openapi({ description: 'Filter by proposal status. Pass one or many.' }),
-  limit: z.coerce.number().int().positive().optional().describe('How many to return at most, newest first. Absent returns the server\'s own page size.'),
-  offset: z.coerce.number().int().nonnegative().optional().describe('How many to skip before returning any, for reading past the first page.'),
-  showAll: z.coerce.boolean().optional().openapi({ description: 'Requires workspace.manage: drop the personal filter, so every member\'s unsettled work is visible.' }),
+  skillRunId: SkillRunId.optional().openapi({ description: 'Keep only what this run filed.' }),
+  showAll: queryFlag({ description: 'Requires workspace.manage. Drops the personal filter, so every member\'s proposals are visible.' }),
 })
 
 // Body `userId` is a back-compat shim.
@@ -33,60 +31,26 @@ const RejectBody = z.object({
   userId: UserId.optional(),
 }).openapi('ProposalRejectBody')
 
-// Skill-facing create. Body must carry `workspaceId` matching the route param.
-// Zod parses the rest of the ProposalCreate fields,
-// and HITLService.submitProposal validates ops against the live graph.
-// `skillRunId` is not here on purpose.
-// A running skill is identified by the credential it calls with, and a person filing a proposal has no run,
-// so there is nobody left for the field to come from.
-const CreateBody = ProposalCreate.omit({ workspaceId: true, skillRunId: true }).openapi('ProposalCreateBody')
-
 const ProposalIdParam = WorkspaceIdParam.extend({
   proposalId: ProposalId.openapi({ param: { name: 'proposalId', in: 'path' } }),
 })
 
-const ProposalListResponse = z.object({
-  items: z.array(Proposal),
-}).openapi('ProposalListResponse')
+const ProposalListResponse = pageOf(ProposalSummary, 'ProposalListResponse')
 
 export interface ProposalsRouterDeps {
   hitlService: HITLService
-  /**
-   * Holds a run to one outcome, a question or a proposal.
-   * Absent, nothing is gated, which is what an in-memory composition without skills wants.
-   */
-  outputGate?: RunOutputGate
   proposalRepository: ProposalRepository
   modelRepository: ModelRepository
   modelValidationService: ModelValidationService
   workspaceService: WorkspaceService
 }
 
-const createProposalRoute = createRoute(forRuns({
-  method: 'post',
-  path: '/',
-  operationId: 'createProposal',
-  summary: 'Submit a proposal draft. Server validates operations against the live graph.',
-  description: 'Nothing in the graph changes here. A proposal waits for a person, who applies every operation in it or none. The operations are checked against the live graph on the way in, so an operation that could not apply comes back as a 400 carrying the issues rather than being stored.',
-  tags: ['proposals'],
-  request: {
-    params: WorkspaceIdParam,
-    body: { content: { 'application/json': { schema: CreateBody } } },
-  },
-  responses: {
-    201: {
-      description: 'The saved proposal.',
-      content: { 'application/json': { schema: Proposal } },
-    },
-    400: ValidationFailureResponse,
-  },
-}, ['build']))
-
 const listProposalsRoute = createRoute({
   method: 'get',
   path: '/',
   operationId: 'listProposals',
-  summary: 'List proposals for a workspace, optionally filtered by status.',
+  summary: 'List proposals for a workspace, newest first, optionally filtered by status.',
+  description: 'Each proposal comes as a summary, counted by kind of change. Fetch one proposal by id to read its operations.',
   tags: ['proposals'],
   request: {
     params: WorkspaceIdParam,
@@ -97,6 +61,7 @@ const listProposalsRoute = createRoute({
       description: 'A page of matching proposals.',
       content: { 'application/json': { schema: ProposalListResponse } },
     },
+    400: ValidationFailureResponse,
   },
 })
 
@@ -173,19 +138,12 @@ const rejectProposalRoute = createRoute(forRuns({
 export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
   const router = new OpenAPIHono()
   // Reading the queue is the Build surface's lower half, gated as one resource.
-  // Creating is a run handing something over, carried by its own run token,
-  // so it stays outside the gate a person passes.
+  // Filing a proposal goes through a draft, in proposalDrafts.ts.
   router.on('GET', ['/', '/:proposalId', '/:proposalId/validate'], requirePermission('handoff.read'))
   // Apply and reject settle a handoff, Owner and Maintainer only.
   // Guests never see the buttons, so this is what makes a direct curl 403.
   router.use('/:proposalId/apply', requirePermission('handoff.write'))
   router.use('/:proposalId/reject', requirePermission('handoff.write'))
-
-  /** Whether this caller sees every member's work, rather than only their own. */
-  function seesEveryone(context: Context): boolean {
-    const viewer = getViewerContext(context)
-    return viewer !== undefined && defaultPermissionRegistry.can('workspace.manage', viewer)
-  }
 
   /**
    * Refuse a proposal that belongs to somebody else.
@@ -199,38 +157,19 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
       throw new NotFoundError(`Proposal "${proposal.id}" not found`)
   }
 
-  router.openapi(createProposalRoute, async (context) => {
-    const workspaceId = getWorkspaceId(context)
-    const body = context.req.valid('json')
-    const submitterId = getUserId(context)
-    const skillRunId = getSkillRunId(context)
-    deps.outputGate?.assertMayPropose(skillRunId)
-    const proposal = await deps.hitlService.submitProposal({
-      workspaceId,
-      ...body,
-      ...(skillRunId ? { skillRunId } : {}),
-      submitterId,
-    })
-    return context.json(proposal.toData(), 201)
-  })
-
   router.openapi(listProposalsRoute, async (context) => {
     const workspaceId = getWorkspaceId(context)
-    const { status, limit, offset, showAll } = context.req.valid('query')
+    const { status, skillRunId, limit, offset, showAll } = context.req.valid('query')
     const statuses = status === undefined ? undefined : Array.isArray(status) ? status : [status]
-    // Show All is the one way to read another person's unsettled work, so everyone else is narrowed whatever they send.
-    // No viewer is an open composition (in-memory), which narrows nothing.
-    const viewerId = (!getViewerContext(context) || (showAll && seesEveryone(context)))
-      ? undefined
-      : getUserId(context)
+    const viewerId = handoffViewerId(context, showAll)
     const proposals = await deps.proposalRepository.list({
       workspaceId,
       statuses,
-      limit,
-      offset,
+      ...(skillRunId ? { skillRunId } : {}),
       ...(viewerId ? { viewerId } : {}),
     })
-    return context.json({ items: proposals.map(proposal => proposal.toData()) }, 200)
+    const page = paginate(proposals, limit, offset)
+    return context.json({ items: page.items.map(proposal => proposal.toSummary()), total: page.total }, 200)
   })
 
   router.openapi(getProposalRoute, async (context) => {

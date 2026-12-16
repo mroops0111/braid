@@ -43,7 +43,7 @@ export function BatchInFlightBanner({ workspaceId, onOpenBatch, suppress }: Batc
 
   const actions = (label: string) => (
     <Button variant="ghost" size="sm" className="h-6 gap-1 text-2xs" onClick={onOpenBatch}>
-      <Sparkles className="size-3" />
+      <Sparkles className="size-3.5" />
       {label}
     </Button>
   )

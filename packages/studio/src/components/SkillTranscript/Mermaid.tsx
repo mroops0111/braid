@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface MermaidProps {
@@ -34,44 +34,69 @@ function resolveColor(cssVar: string): string {
   return `rgb(${r}, ${g}, ${b})`
 }
 
+/**
+ * Whether the page is dark right now, read from the class the theme setting puts on <html>.
+ * Observed rather than taken from `useTheme`, whose state is per component,
+ * so a switch made in Settings reaches diagrams already on screen.
+ */
+function subscribeToThemeClass(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  return () => observer.disconnect()
+}
+
+function isDarkNow(): boolean {
+  return document.documentElement.classList.contains('dark')
+}
+
+function useIsDark(): boolean {
+  return useSyncExternalStore(subscribeToThemeClass, isDarkNow, () => false)
+}
+
 function loadMermaid() {
-  if (mermaidPromise)
-    return mermaidPromise
-  mermaidPromise = import('mermaid').then((mod) => {
-    const lib = mod.default
-    const v = resolveColor
-    lib.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: 'base',
-      // Mermaid 12 defaults to ELK and the neo look. Pin the layout and look these diagrams were tuned with.
-      layout: 'dagre',
-      look: 'classic',
-      fontFamily: '"Geist Variable", system-ui, sans-serif',
-      themeVariables: {
-        background: 'transparent',
-        primaryColor: v('--card'),
-        primaryTextColor: v('--foreground'),
-        primaryBorderColor: v('--border'),
-        lineColor: v('--muted-foreground'),
-        secondaryColor: v('--muted'),
-        tertiaryColor: v('--accent'),
-        mainBkg: v('--card'),
-        secondBkg: v('--muted'),
-        tertiaryBkg: v('--accent'),
-        nodeBorder: v('--border'),
-        clusterBkg: v('--background'),
-        clusterBorder: v('--border'),
-        edgeLabelBackground: v('--background'),
-        labelBackground: v('--background'),
-        labelTextColor: v('--foreground'),
-        nodeTextColor: v('--foreground'),
-        fontSize: '13px',
-      },
-    })
-    return lib
-  })
+  mermaidPromise ??= import('mermaid').then(mod => mod.default)
   return mermaidPromise
+}
+
+// The theme the shared Mermaid instance was last initialised for.
+// Its colours are read from CSS variables at initialise time, so a theme switch must initialise again.
+let configuredFor: boolean | null = null
+
+function configureMermaid(lib: typeof import('mermaid').default, dark: boolean): void {
+  if (configuredFor === dark)
+    return
+  configuredFor = dark
+  const v = resolveColor
+  lib.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: 'base',
+    // Mermaid 12 defaults to ELK and the neo look. Pin the layout and look these diagrams were tuned with.
+    layout: 'dagre',
+    look: 'classic',
+    fontFamily: '"Braid Sans", "Overpass Variable", "Noto Sans TC Variable", system-ui, sans-serif',
+    themeVariables: {
+      darkMode: dark,
+      background: 'transparent',
+      primaryColor: v('--card'),
+      primaryTextColor: v('--foreground'),
+      primaryBorderColor: v('--border'),
+      lineColor: v('--muted-foreground'),
+      secondaryColor: v('--muted'),
+      tertiaryColor: v('--accent'),
+      mainBkg: v('--card'),
+      secondBkg: v('--muted'),
+      tertiaryBkg: v('--accent'),
+      nodeBorder: v('--border'),
+      clusterBkg: v('--background'),
+      clusterBorder: v('--border'),
+      edgeLabelBackground: v('--background'),
+      labelBackground: v('--background'),
+      labelTextColor: v('--foreground'),
+      nodeTextColor: v('--foreground'),
+      fontSize: '13px',
+    },
+  })
 }
 
 export function Mermaid({ definition }: MermaidProps) {
@@ -79,12 +104,14 @@ export function Mermaid({ definition }: MermaidProps) {
   const idRef = useRef(nextId())
   const [svg, setSvg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const dark = useIsDark()
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
         const mermaid = await loadMermaid()
+        configureMermaid(mermaid, dark)
         const { svg } = await mermaid.render(idRef.current, definition)
         if (!cancelled)
           setSvg(svg)
@@ -97,11 +124,11 @@ export function Mermaid({ definition }: MermaidProps) {
     return () => {
       cancelled = true
     }
-  }, [definition])
+  }, [definition, dark])
 
   if (error) {
     return (
-      <div className="my-2 rounded-md border border-rose-500/40 bg-rose-500/10 p-2 font-mono text-2xs text-rose-300">
+      <div className="my-2 rounded-md border border-danger-border bg-danger-muted p-2 font-mono text-2xs text-danger-ink">
         <div className="mb-1 font-semibold">{t('transcript.mermaid.renderError')}</div>
         <pre className="whitespace-pre-wrap">{error}</pre>
         <pre className="mt-2 whitespace-pre-wrap opacity-70">{definition}</pre>

@@ -4,6 +4,7 @@ import { Popover } from 'radix-ui'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
+import { statusTone } from './StatusBadge'
 
 // The same alias the rest of Studio uses.
 // Inferring it from the hook drags the whole resource tree through every call,
@@ -85,7 +86,7 @@ export function MultiSelectDropdown({
             <span className={cn('truncate', selected.length === 0 && 'text-muted-foreground')}>
               {summary}
             </span>
-            <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
         </Popover.Trigger>
         <Popover.Portal>
@@ -104,7 +105,7 @@ export function MultiSelectDropdown({
             />
             <ul className="max-h-64 space-y-0.5 overflow-y-auto pr-1 scrollbar-thin">
               {filtered.length === 0 && (
-                <li className="px-1 py-2 text-2xs text-muted-foreground">{t('shell.multiSelect.noMatches')}</li>
+                <li className="px-1 py-2 text-xs text-muted-foreground">{t('shell.multiSelect.noMatches')}</li>
               )}
               {filtered.map((option) => {
                 const checked = selectedSet.has(option.value)
@@ -121,23 +122,23 @@ export function MultiSelectDropdown({
                     >
                       <span
                         className={cn(
-                          'mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded border',
+                          'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border',
                           checked ? 'border-primary bg-primary text-primary-foreground' : 'border-border',
                         )}
                       >
-                        {checked && <Check className="size-2.5" />}
+                        {checked && <Check className="size-3.5" />}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
-                          <span className="block truncate font-mono text-2xs">{option.label}</span>
+                          <span className="block truncate font-mono text-xs">{option.label}</span>
                           {option.badge && (
                             <span
                               title={option.badge.title}
                               className={cn(
-                                'shrink-0 rounded-full px-1.5 py-px text-2xs font-medium uppercase tracking-wider',
-                                option.badge.tone === 'stale'
-                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+                                'shrink-0 rounded-md border px-1.5 py-px text-2xs font-medium',
+                                // Changed since it was last processed waits on a run, and processed is settled,
+                                // the same families the source and history surfaces give those two states.
+                                statusTone(option.badge.tone === 'stale' ? 'sourceChanged' : 'completed'),
                               )}
                             >
                               {option.badge.text}
@@ -145,7 +146,7 @@ export function MultiSelectDropdown({
                           )}
                         </span>
                         {option.description && (
-                          <span className="block truncate text-2xs text-muted-foreground">{option.description}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{option.description}</span>
                         )}
                       </span>
                     </button>
@@ -206,7 +207,7 @@ function SelectedChips({
                 aria-label={t('shell.multiSelect.removeLabel', { label: option?.label ?? value })}
                 className="text-muted-foreground hover:text-foreground"
               >
-                <X className="size-2.5" />
+                <X className="size-3.5" />
               </button>
             </span>
           </li>
