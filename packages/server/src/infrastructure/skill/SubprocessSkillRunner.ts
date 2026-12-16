@@ -290,7 +290,8 @@ export class SubprocessSkillRunner implements SkillRunner {
         ...this.audiencesEnv(workspace),
         // Absolute paths to the reference docs a prompt may Read, so no SKILL.md carries a location of its own.
         ...this.referenceEnv(workspace, skillId, sessionDir),
-        ...(this.deps.renderWritingStyle ? { BRAID_WRITING_STYLE: writingStylePath(sessionDir) } : {}),
+        // The workspace's writing style, rendered from the config the server checks descriptions against.
+        ...this.writingStyleEnv(sessionDir),
         // The form this run was settled on, told rather than left to be inferred.
         // The spec is what enforces it, since the operations are genuinely absent.
         // A prompt left to notice their absence goes looking for them,
@@ -819,10 +820,15 @@ export class SubprocessSkillRunner implements SkillRunner {
 
     if (this.deps.renderWritingStyle) {
       await mkdir(sessionDir, { recursive: true })
-      await writeFile(writingStylePath(sessionDir), await this.deps.renderWritingStyle(workspace), 'utf-8')
+      await writeFile(this.writingStylePath(sessionDir), await this.deps.renderWritingStyle(workspace), 'utf-8')
     }
 
     return sessionDir
+  }
+
+  // Where a session holds its workspace's writing style, beside the bundles rather than inside one namespace's.
+  private writingStylePath(sessionDir: string): string {
+    return join(sessionDir, 'writing-style.md')
   }
 
   private skillBundleDir(sessionDir: string, namespace: string): string {
@@ -903,6 +909,14 @@ export class SubprocessSkillRunner implements SkillRunner {
     return { BRAID_SOURCE_ROLES: JSON.stringify(wire) }
   }
 
+  /**
+   * Where the session's writing style is, so the prompt reads the same style the server checks.
+   * Empty when no renderer is wired, since then no guide was written.
+   */
+  private writingStyleEnv(sessionDir: string): Record<string, string> {
+    return this.deps.renderWritingStyle ? { BRAID_WRITING_STYLE: this.writingStylePath(sessionDir) } : {}
+  }
+
   /** The readers this workspace splits an answer for, as the prompt's vocabulary. */
   private audiencesEnv(workspace: Workspace): Record<string, string> {
     const audiences = this.deps.resolveAudiences?.(workspace) ?? []
@@ -925,9 +939,4 @@ export class SubprocessSkillRunner implements SkillRunner {
 async function defaultSpawn(): Promise<SpawnFn> {
   const mod = await import('node:child_process')
   return (command, args, options) => mod.spawn(command, [...args], options)
-}
-
-/** Where a session holds its workspace's writing style, beside the bundles rather than inside one namespace's. */
-function writingStylePath(sessionDir: string): string {
-  return join(sessionDir, 'writing-style.md')
 }

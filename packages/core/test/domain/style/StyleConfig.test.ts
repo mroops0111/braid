@@ -1,7 +1,7 @@
 import type { NodeTypeDescriptor } from '../../../src/index.js'
 import { NodeTypeId } from '@braidhq/schema'
 import { describe, expect, it } from 'vitest'
-import { composeStyleConfig, DEFAULT_STYLE, descriptionLocale, descriptionOpeningProblem, plainTextMarkdown, renderWritingGuide } from '../../../src/index.js'
+import { composeStyleConfig, DEFAULT_STYLE, descriptionLocale } from '../../../src/index.js'
 
 const rule: NodeTypeDescriptor = {
   id: NodeTypeId.parse('rule'),
@@ -51,6 +51,25 @@ describe('composeStyleConfig', () => {
     })
   })
 
+  it('holds each language to the titles a workspace names in it, and leaves a language it does not name to the ontology', () => {
+    const config = composeStyleConfig([rule], {
+      templates: { rule: { sections: [{ title: { 'en': 'Reason', 'zh-Hant': '原因' } }, { title: { en: 'Cases' } }] } },
+    })
+
+    expect(config.templates.map(template => template.sections.map(section => section.title))).toEqual([
+      ['Reason', 'Cases'],
+      ['業務原因', 'Cases'],
+    ])
+    expect(config.problems).toEqual([expect.stringContaining('no zh-Hant title')])
+  })
+
+  it('ignores a section\'s content that is not a list of block kinds, and says so', () => {
+    const config = composeStyleConfig([rule], { templates: { rule: { sections: [{ title: 'Cases', content: 'list' }] } } })
+
+    expect(config.templates[0]!.sections).toEqual([{ title: 'Cases' }])
+    expect(config.problems).toEqual([expect.stringContaining('`content`')])
+  })
+
   it('reports a template for an unknown type, or one with no sections, and keeps going', () => {
     const config = composeStyleConfig([rule], { templates: { ghost: { sections: [] }, rule: { hint: 'no sections' } } })
 
@@ -63,29 +82,5 @@ describe('descriptionLocale', () => {
   it('reads a description by the script that outweighs the other', () => {
     expect(descriptionLocale('Refunds stay positive (退款).')).toBe('en')
     expect(descriptionLocale('發文者可以刪除自己的任務 (Delete Task)。')).toBe('zh-Hant')
-  })
-})
-
-describe('braid\'s own form checks', () => {
-  it('asks a description to open with a paragraph', () => {
-    expect(descriptionOpeningProblem('Amount must be positive.\n\n## Rationale\n\nRefunds.')).toBeUndefined()
-    expect(descriptionOpeningProblem('## Rationale\n\nRefunds.')).toContain('a heading')
-    expect(descriptionOpeningProblem('- one\n- two')).toContain('a list')
-  })
-
-  it('finds Markdown in a plain-text field', () => {
-    expect(plainTextMarkdown('Create Order (建立訂單)')).toBeUndefined()
-    expect(plainTextMarkdown('**Create** Order')).toBe('bold markers')
-    expect(plainTextMarkdown('Run `deploy`')).toBe('a code span')
-  })
-})
-
-describe('renderWritingGuide', () => {
-  it('lists each template\'s headings in every language, and what the workspace switched off', () => {
-    const guide = renderWritingGuide(composeStyleConfig([rule], { rules: { 'subedit.EmDash': 'off' } }))
-
-    expect(guide).toContain('| Rationale | 業務原因 | Yes | Why the business cares. |')
-    expect(guide).toContain('| Cases | Cases | No | Each case. As a list. |')
-    expect(guide).toContain('`subedit.EmDash` is switched off here')
   })
 })

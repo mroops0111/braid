@@ -58,6 +58,7 @@ export const DEFAULT_STYLE: StyleTable = {
 }
 
 const LIST_LIKE: readonly DescriptionBlock[] = ['list', 'table']
+const BLOCKS: readonly DescriptionBlock[] = ['paragraph', 'list', 'table', 'code', 'quote', 'image']
 
 export function composeStyleConfig(
   nodeTypes: readonly NodeTypeDescriptor[],
@@ -78,8 +79,9 @@ export function composeStyleConfig(
   const templates: StyleTemplate[] = []
   for (const type of nodeTypes) {
     const override = overrides[type.id]
+    const owned = override === undefined ? undefined : ownTemplates(type.id, override, problems)
     for (const locale of LocaleSchema.options) {
-      const own = override === undefined ? undefined : workspaceTemplate(type.id, locale, override, problems)
+      const own = owned?.get(locale)
       if (own) {
         templates.push(own)
       }
@@ -112,19 +114,64 @@ export function descriptionLocale(text: string): Locale {
   return han > latinWords * 2 ? 'zh-Hant' : 'en'
 }
 
-function workspaceTemplate(nodeType: NodeTypeId, locale: Locale, raw: unknown, problems: string[]): StyleTemplate | undefined {
+/**
+ * A workspace's own template for one type, in each language it names every heading in.
+ *
+ * A title given as a string serves every language, and one given as a table of languages serves those it names.
+ * A language some heading leaves unnamed keeps the ontology's template, so its descriptions are never held to headings in another language.
+ */
+function ownTemplates(nodeType: NodeTypeId, raw: unknown, problems: string[]): Map<Locale, StyleTemplate> {
+  const templates = new Map<Locale, StyleTemplate>()
   if (!isTable(raw) || !Array.isArray(raw.sections)) {
-    if (locale === LocaleSchema.options[0])
-      problems.push(`\`[templates.${nodeType}]\` needs a \`sections\` list, so the ontology's template stays.`)
-    return undefined
+    problems.push(`\`[templates.${nodeType}]\` needs a \`sections\` list, so the ontology's template stays.`)
+    return templates
   }
   // braid binds each template to the documents it writes, so a workspace's own `paths` would name nothing.
   const { sections, paths: _paths, ...options } = raw
-  const valid = (sections as unknown[]).filter((section): section is StyleSection =>
-    isTable(section) && typeof section.title === 'string')
-  if (valid.length !== sections.length && locale === LocaleSchema.options[0])
+  const parsed = (sections as unknown[]).flatMap((section) => {
+    const read = workspaceSection(nodeType, section, problems)
+    return read ? [read] : []
+  })
+  for (const locale of LocaleSchema.options) {
+    const titled = parsed.flatMap(({ titles, rest }) => {
+      const title = titles[locale]
+      return title === undefined ? [] : [{ ...rest, title }]
+    })
+    if (titled.length === parsed.length)
+      templates.set(locale, { nodeType, locale, sections: titled, options })
+    else
+      problems.push(`\`[templates.${nodeType}]\` gives no ${locale} title to every section, so ${locale} descriptions keep the ontology's template.`)
+  }
+  return templates
+}
+
+/** One section of a workspace template, with its title in each language it names, or nothing when it has no usable title. */
+function workspaceSection(nodeType: NodeTypeId, raw: unknown, problems: string[]): { titles: Partial<Record<Locale, string>>, rest: Omit<StyleSection, 'title'> } | undefined {
+  if (!isTable(raw)) {
+    problems.push(`\`[templates.${nodeType}]\` has a section that is not a table, which was left out.`)
+    return undefined
+  }
+  const { title, content, ...rest } = raw
+  const titles = sectionTitles(title)
+  if (!titles) {
     problems.push(`\`[templates.${nodeType}]\` has a section with no \`title\`, which was left out.`)
-  return { nodeType, locale, sections: valid, options }
+    return undefined
+  }
+  if (content === undefined)
+    return { titles, rest }
+  if (Array.isArray(content) && content.every(block => BLOCKS.includes(block as DescriptionBlock)))
+    return { titles, rest: { ...rest, content: content as DescriptionBlock[] } }
+  problems.push(`\`[templates.${nodeType}]\` section "${Object.values(titles)[0]}" has a \`content\` that is not a list of ${BLOCKS.join(', ')}, so it was ignored.`)
+  return { titles, rest }
+}
+
+function sectionTitles(title: unknown): Partial<Record<Locale, string>> | undefined {
+  if (typeof title === 'string')
+    return Object.fromEntries(LocaleSchema.options.map(locale => [locale, title]))
+  if (!isTable(title))
+    return undefined
+  const titles = Object.fromEntries(LocaleSchema.options.flatMap(locale => typeof title[locale] === 'string' ? [[locale, title[locale]]] : []))
+  return Object.keys(titles).length > 0 ? titles : undefined
 }
 
 function mergeTables(base: StyleTable, over: StyleTable): StyleTable {

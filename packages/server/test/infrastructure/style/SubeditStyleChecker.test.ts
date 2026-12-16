@@ -1,5 +1,11 @@
-import type { NodeTypeDescriptor } from '@braidhq/core'
+import type { NodeTypeDescriptor, StyleDocument } from '@braidhq/core'
+import type { ChildProcess, SpawnOptions } from 'node:child_process'
+import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { composeStyleConfig } from '@braidhq/core'
 import { NodeTypeId } from '@braidhq/schema'
 import { parse } from 'smol-toml'
@@ -26,6 +32,123 @@ describe('subeditToml', () => {
   })
 })
 
+/** What a fake subedit does with one command, given the batch's folder. */
+type Answer = { code: number, stdout?: string, stderr?: string } | 'hang'
+
+/** A spawn that answers each subedit command from `answer`, recording the commands and the files each batch held. */
+function fakeSubedit(answer: (command: string, cwd: string) => Answer | Promise<Answer>) {
+  const calls: { command: string, files: string[] }[] = []
+  const spawn = (_bin: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
+    const cwd = options.cwd as string
+    const command = args[4]!
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => {
+      child.emit('close', null, 'SIGTERM')
+      return true
+    } })
+    void (async () => {
+      calls.push({ command, files: (await listFiles(cwd)).map(file => relative(cwd, file)).sort() })
+      const answered = await answer(command, cwd)
+      if (answered === 'hang')
+        return
+      if (answered.stdout)
+        child.stdout.emit('data', Buffer.from(answered.stdout))
+      if (answered.stderr)
+        child.stderr.emit('data', Buffer.from(answered.stderr))
+      child.emit('close', answered.code, null)
+    })()
+    return child as unknown as ChildProcess
+  }
+  return { spawn, calls }
+}
+
+async function listFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true })
+  return entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
+}
+
+/** A `check --output json` report of one finding on every Markdown file, printed one object after another. */
+async function everyFileFinds(cwd: string): Promise<string> {
+  const files = (await listFiles(join(cwd, 'nodes'))).sort()
+  return files.map(file => JSON.stringify({
+    uri: pathToFileURL(file).href,
+    diagnostics: [
+      { rule: 'missing-section', message: 'The rule-en template lists Rationale.', mechanical: false, range: { start: { line: 0 } } },
+      { rule: 'autocorrect.Spacing', message: 'Spacing.', mechanical: true, range: { start: { line: 0 } } },
+    ],
+  }, null, 2)).join('\n')
+}
+
+describe('SubeditStyleChecker', () => {
+  const config = composeStyleConfig([rule])
+  const document = (key: string, text: string, nodeType = rule.id): StyleDocument => ({ key, nodeType, locale: 'en', text })
+
+  it('reads each file\'s findings from a stream of reports, keeping only those that need a rewrite', async () => {
+    const { spawn } = fakeSubedit(async (command, cwd) => command === 'check' ? { code: 1, stdout: await everyFileFinds(cwd) } : { code: 0 })
+    const checker = new SubeditStyleChecker({ uvxBin: 'uvx', spawn })
+
+    const review = await checker.review(config, [document('a', 'One.'), document('b', 'Two.')], { fix: false })
+
+    expect(review.findings).toEqual([
+      { key: 'a', rule: 'missing-section', message: 'The rule template lists Rationale.', line: 1 },
+      { key: 'b', rule: 'missing-section', message: 'The rule template lists Rationale.', line: 1 },
+    ])
+  })
+
+  it('writes a type no template names to a fixed folder, so a type is never read as a path', async () => {
+    const { spawn, calls } = fakeSubedit(() => ({ code: 0, stdout: '' }))
+    const checker = new SubeditStyleChecker({ uvxBin: 'uvx', spawn })
+
+    await checker.review(config, [document('a', 'One.', NodeTypeId.parse('../../escaped')), document('b', 'Two.')], { fix: false })
+
+    expect(calls[0]!.files).toEqual([join('nodes', 'en', '_', '0.md'), join('nodes', 'en', 'rule', '1.md'), 'subedit.toml'])
+  })
+
+  it('remembers only fixed texts, so a check never stands in for a fix', async () => {
+    const { spawn, calls } = fakeSubedit(async (command, cwd) => {
+      if (command === 'fix') {
+        for (const file of await listFiles(join(cwd, 'nodes')))
+          await writeFile(file, (await readFile(file, 'utf-8')).replace('MCP協定', 'MCP 協定'))
+      }
+      return { code: 0, stdout: '' }
+    })
+    const checker = new SubeditStyleChecker({ uvxBin: 'uvx', spawn })
+    const text = '使用MCP協定。'
+
+    await checker.review(config, [document('a', text)], { fix: false })
+    const fixed = await checker.review(config, [document('a', text)], { fix: true })
+    const again = await checker.review(config, [document('a', '使用MCP 協定。')], { fix: false })
+    const otherType = await checker.review(composeStyleConfig([rule]), [document('a', '使用MCP 協定。', NodeTypeId.parse('event'))], { fix: false })
+
+    expect(fixed.fixed.get('a')).toBe('使用MCP 協定。')
+    expect(again.findings).toEqual([])
+    expect(otherType.findings).toEqual([])
+    expect(calls.map(call => call.command)).toEqual(['check', 'fix', 'check', 'check'])
+  })
+
+  it('keeps what subedit printed out of a failure, and fails at once until the pause is over', async () => {
+    let now = 0
+    const { spawn, calls } = fakeSubedit(() => ({ code: 2, stderr: 'error at /private/tmp/secret-path' }))
+    const checker = new SubeditStyleChecker({ uvxBin: 'uvx', spawn, now: () => now, failurePauseMs: 1_000 })
+
+    const failure = await checker.review(config, [document('a', 'One.')], { fix: false }).catch((error: Error) => error)
+    await expect(checker.review(config, [document('b', 'Two.')], { fix: false })).rejects.toBe(failure)
+    now = 1_000
+    await expect(checker.review(config, [document('c', 'Three.')], { fix: false })).rejects.toThrow()
+
+    expect(String(failure)).toContain('exited with 2')
+    expect(String(failure)).toContain('BRAID_SUBEDIT=off')
+    expect(String(failure)).not.toContain('secret-path')
+    expect(calls).toHaveLength(2)
+  })
+
+  it('stops a subedit that never answers', async () => {
+    const { spawn } = fakeSubedit(() => 'hang')
+    const checker = new SubeditStyleChecker({ uvxBin: 'uvx', spawn, timeoutMs: 10 })
+
+    await expect(checker.review(config, [document('a', 'One.')], { fix: false })).rejects.toThrow('was stopped by SIGTERM')
+  })
+})
+
 const hasUvx = spawnSync('uvx', ['--version']).status === 0
 
 describe.skipIf(!hasUvx)('SubeditStyleChecker against subedit', () => {
@@ -47,16 +170,5 @@ describe.skipIf(!hasUvx)('SubeditStyleChecker against subedit', () => {
     ]))
     expect(review.findings.find(finding => finding.rule === 'unexpected-section')!.message).toContain('The rule template')
     expect(review.findings.some(finding => finding.key === 'a')).toBe(false)
-  }, 180_000)
-
-  it('answers a text it fixed before from memory', async () => {
-    const first = await checker.review(config, documents, { fix: true })
-    const fixedA = { ...documents[0]!, text: first.fixed.get('a')! }
-
-    const started = Date.now()
-    const again = await checker.review(config, [fixedA], { fix: false })
-
-    expect(again.findings).toEqual([])
-    expect(Date.now() - started).toBeLessThan(50)
   }, 180_000)
 })

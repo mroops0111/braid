@@ -45,10 +45,11 @@ describe('WritingStyleService', () => {
   it('applies the mechanical fixes to the descriptions the operations write, and leaves the rest alone', async () => {
     const service = new WritingStyleService({ pluginRegistry: registry(), checker: fakeChecker() })
 
-    const { operations: polished } = await service.polish(makeWorkspace(), existing, operations)
+    const polished = await service.polish(makeWorkspace(), existing, operations)
 
     expect(polished[0]).toMatchObject({ payload: { description: '使用MCP 協定。' } })
-    expect(polished[1]).toEqual(operations[1])
+    // Nothing in it was fixed, so it comes back as the same operation, which is how a caller tells.
+    expect(polished[1]).toBe(operations[1])
     expect(polished[2]).toBe(operations[2])
   })
 

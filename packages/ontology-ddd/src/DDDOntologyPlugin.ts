@@ -28,10 +28,7 @@ function localeRoles(roles: readonly Omit<SourceRoleInput, 'label'>[]): SourceRo
   return roles.map(role => ({ ...role, label: localeLabel('sourceRoles', role.id) }))
 }
 function localeNodes(nodes: readonly Omit<NodeTypeDescriptor, 'label'>[]): NodeTypeDescriptor[] {
-  return nodes.map((node) => {
-    const descriptionTemplate = DESCRIPTION_TEMPLATES[node.id]
-    return { ...node, label: localeLabel('nodeTypes', node.id), ...(descriptionTemplate ? { descriptionTemplate } : {}) }
-  })
+  return nodes.map(node => ({ ...node, label: localeLabel('nodeTypes', node.id) }))
 }
 function localeEdges(edges: readonly Omit<EdgeTypeDescriptor, 'label'>[]): EdgeTypeDescriptor[] {
   return edges.map(edge => ({ ...edge, label: localeLabel('edgeTypes', edge.id) }))
@@ -98,6 +95,7 @@ export const dddOntology = defineOntologyPlugin({
   nodeTypes: localeNodes([
     {
       id: NodeTypeId.parse('boundedContext'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.boundedContext,
       description: 'A subsystem with its own ubiquitous language; everything inside is one consistency boundary. Strategic DDD primitive (Evans Blue Book Part IV; Khononov 2021 ch. 3).',
       color: 'oklch(0.55 0.15 275)',
       defaultVisible: true,
@@ -105,6 +103,7 @@ export const dddOntology = defineOntologyPlugin({
     },
     {
       id: NodeTypeId.parse('aggregate'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.aggregate,
       description: 'Cluster of domain objects treated as a unit for data changes; has a single root entity that controls access. Tactical DDD primitive (Evans Blue Book Part II; Vernon IDDD ch. 10; Khononov 2021 ch. 6).',
       color: 'oklch(0.7 0.12 155)',
       defaultVisible: true,
@@ -112,36 +111,42 @@ export const dddOntology = defineOntologyPlugin({
     },
     {
       id: NodeTypeId.parse('command'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.command,
       description: 'Imperative request that asks the system to change state; names use verbs (placeOrder, cancelOrder). CQRS primitive (Young 2010; Khononov 2021 ch. 11). The blue sticky in EventStorming.',
       color: 'oklch(0.65 0.14 250)',
       renderHint: { expandedUnder: NodeTypeId.parse('aggregate') },
     },
     {
       id: NodeTypeId.parse('query'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.query,
       description: 'Read-only request that returns state without modifying it. CQRS primitive (Young 2010; Khononov 2021 ch. 11). Strict CQRS routes queries to a dedicated read-model node; in the absence of that node type, queries attach to the aggregate.',
       color: 'oklch(0.7 0.11 220)',
       renderHint: { expandedUnder: NodeTypeId.parse('aggregate') },
     },
     {
       id: NodeTypeId.parse('event'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.event,
       description: 'Past-tense fact about something that has already happened (OrderPlaced, ItemAdded). Tactical DDD primitive (Vernon IDDD ch. 8) and the orange sticky in EventStorming.',
       color: 'oklch(0.69 0.14 58)',
       renderHint: { expandedUnder: NodeTypeId.parse('command') },
     },
     {
       id: NodeTypeId.parse('rule'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.rule,
       description: 'Invariant that must hold (MaxItemsRule, PositiveQuantityRule). Tactical DDD (Evans Specification pattern; Vernon IDDD invariants). Per-operation rules attach to a command or query; aggregate-wide invariants attach to the aggregate itself.',
       color: 'oklch(0.65 0.15 20)',
       renderHint: { expandedUnder: NodeTypeId.parse('command') },
     },
     {
       id: NodeTypeId.parse('actor'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.actor,
       description: 'External role that triggers a command or query (Customer, Admin, BillingService). EventStorming primitive (Brandolini; the yellow stick-figure sticky) and Khononov 2021. Not in strict Evans / Vernon canon, where the issuer lives on the command\'s metadata.',
       color: 'oklch(0.72 0.11 310)',
       renderHint: { section: 'Actors' },
     },
     {
       id: NodeTypeId.parse('policy'),
+      descriptionTemplate: DESCRIPTION_TEMPLATES.policy,
       description: 'Automatic reaction: "when event X happens, do Y". EventStorming primitive (Brandolini; the purple sticky) and Khononov 2021. Materialises Vernon\'s Process Manager / Saga pattern when the reaction crosses aggregates or has its own naming.',
       color: 'oklch(0.62 0.15 310)',
       renderHint: { section: 'Reactions' },

@@ -59,7 +59,8 @@ async function setup(options: { writingStyle?: (pluginRegistry: PluginRegistry) 
   const workspaceService = new WorkspaceService({ workspaceRepository, pluginRegistry })
   const proposalRepository = new InMemoryProposalRepository()
   const modelRepository = new InMemoryModelRepository()
-  const modelValidationService = new ModelValidationService({ pluginRegistry })
+  const writingStyle = options.writingStyle?.(pluginRegistry)
+  const modelValidationService = new ModelValidationService({ pluginRegistry, ...(writingStyle ? { writingStyle } : {}) })
   const eventBus = new InMemoryWorkspaceEventBus()
   const hitlService = new HITLService({
     proposalRepository,
@@ -71,7 +72,6 @@ async function setup(options: { writingStyle?: (pluginRegistry: PluginRegistry) 
     eventBus,
   })
   const draftRepository = new InMemoryProposalDraftRepository()
-  const writingStyle = options.writingStyle?.(pluginRegistry)
   const drafts = new ProposalDraftService({
     hitlService,
     draftRepository,
@@ -330,6 +330,46 @@ describe('ProposalDraftService with a writing style', () => {
       expect.objectContaining({ payload: expect.objectContaining({ id: 'n-order', description: '使用MCP 協定。' }) }),
       expect.objectContaining({ payload: expect.objectContaining({ id: 'n-line', description: 'Holds lines.' }) }),
     ])
+  })
+
+  it('names each change whose description it fixed, and only those', async () => {
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: spacing })
+    const written = await drafts.put(workspaceId, draftId, author, [described('n-order', '使用MCP協定。'), described('n-line', 'Holds lines.')])
+    expect(written.issues).toEqual([expect.objectContaining({ code: 'style.fixed', severity: 'info', nodeId: 'n-order' })])
+  })
+
+  it('reads only the descriptions the put brought, not those the draft already holds', async () => {
+    const seen: string[] = []
+    const watching = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+      pluginRegistry,
+      checker: {
+        review: async (_config, documents, { fix }) => {
+          if (fix)
+            seen.push(...documents.map(document => document.text))
+          return { fixed: new Map(), findings: [] }
+        },
+      },
+    })
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: watching })
+    await drafts.put(workspaceId, draftId, author, [described('n-order', 'First.')])
+    await drafts.put(workspaceId, draftId, author, [described('n-line', 'Second.')])
+    expect(seen).toEqual(['First.', 'Second.'])
+  })
+
+  it('reports what needs a rewrite as a warning, and still keeps and files the change', async () => {
+    const rewrite = (pluginRegistry: PluginRegistry) => new WritingStyleService({
+      pluginRegistry,
+      checker: {
+        review: async (_config, documents) => ({
+          fixed: new Map(),
+          findings: documents.map(document => ({ key: document.key, rule: 'missing-section', message: 'The aggregate template lists Lifecycle.', line: 1 })),
+        }),
+      },
+    })
+    const { drafts, workspaceId, draftId } = await setup({ writingStyle: rewrite })
+    const written = await drafts.put(workspaceId, draftId, author, [described('n-order', 'Holds orders.')])
+    expect(written.issues).toEqual([expect.objectContaining({ code: 'style.missing-section', severity: 'warning', nodeId: 'n-order' })])
+    await expect(drafts.submit(workspaceId, draftId, author)).resolves.toBeDefined()
   })
 
   it('files the fixed text with the proposal', async () => {

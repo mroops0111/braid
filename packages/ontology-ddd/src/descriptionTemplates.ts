@@ -17,7 +17,10 @@ const notes: DescriptionSection = {
  * The headings use the words a product manager or a tester would use, rather than DDD's.
  * A heading is plural when its section holds a list or a table, and singular when it holds prose.
  */
-export const DESCRIPTION_TEMPLATES: Readonly<Record<string, DescriptionTemplate>> = {
+/** The DDD node types, each of which takes a template. */
+export type DddNodeType = 'boundedContext' | 'aggregate' | 'command' | 'query' | 'rule' | 'policy' | 'event' | 'actor'
+
+export const DESCRIPTION_TEMPLATES: Readonly<Record<DddNodeType, DescriptionTemplate>> = {
   boundedContext: {
     sections: [
       { title: { 'en': 'Problem', 'zh-Hant': '問題' }, hint: 'The slice of the business this subsystem exists to handle, and what goes wrong without it.' },

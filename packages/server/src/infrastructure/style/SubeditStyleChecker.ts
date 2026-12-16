@@ -1,10 +1,14 @@
 import type { StyleChecker, StyleConfig, StyleDocument, StyleFinding, StyleReview } from '@braidhq/core'
+import type { SpawnFn } from '../skill/SubprocessSkillRunner.js'
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+import { createLogger } from '@braidhq/core'
 import { stringify } from 'smol-toml'
 
 /**
@@ -14,12 +18,27 @@ import { stringify } from 'smol-toml'
 export const SUBEDIT_REQUIREMENT = 'subedit[vale]>=0.6.1'
 
 const DEFAULT_TIMEOUT_MS = 120_000
+// How long a failed run is remembered, so a deployment that cannot fetch subedit fails each write at once rather than after a timeout.
+const DEFAULT_FAILURE_PAUSE_MS = 300_000
 const CACHE_LIMIT = 2_000
+// The folder for a type no template names. It is not an id, so it can never be read as one.
+const UNTEMPLATED = '_'
+const OFF_SWITCH = 'set `BRAID_SUBEDIT=off` to run only braid\'s own checks'
+
+const log = createLogger('server').child({ mod: 'subedit' })
+
+/** Whether the deployment lets subedit run, which `BRAID_SUBEDIT=off` refuses. */
+export function subeditEnabled(): boolean {
+  return process.env.BRAID_SUBEDIT !== 'off'
+}
 
 export interface SubeditStyleCheckerOptions {
   readonly uvxBin: string
   /** Long enough for the first run, which downloads subedit and Vale. */
   readonly timeoutMs?: number
+  readonly failurePauseMs?: number
+  readonly spawn?: SpawnFn
+  readonly now?: () => number
 }
 
 /** What one text came to under one config, its fixed form and what is left in that form. */
@@ -32,33 +51,36 @@ interface Checked {
  * Runs subedit over a batch of descriptions, as Markdown files laid out so each binds to its type's template.
  *
  * One subprocess pair checks the whole batch, since a cold `uvx` costs more than the check itself.
- * A text already checked under the same config is answered from memory,
+ * A text already fixed under the same config and template is answered from memory,
  * which is what keeps a review pane opening a proposal from running subedit again.
  */
 export class SubeditStyleChecker implements StyleChecker {
   private readonly cache = new Map<string, Checked>()
+  private failure: { readonly error: Error, readonly until: number } | undefined
 
   constructor(private readonly options: SubeditStyleCheckerOptions) {}
 
   async review(config: StyleConfig, documents: readonly StyleDocument[], options: { readonly fix: boolean }): Promise<StyleReview> {
     const toml = subeditToml(config)
+    const templated = new Set(config.templates.map(template => `${template.locale}/${template.nodeType}`))
     const results = new Map<string, Checked>()
     const missing: StyleDocument[] = []
     for (const document of documents) {
-      const cached = this.cache.get(cacheKey(toml, document.text))
-      // Without a fix, a cached answer holds only for a text that was already fixed,
-      // since its findings describe the fixed form.
+      // Only a fixed text is remembered, and its findings hold for a check as well as a fix, as fixing it changes nothing.
+      const cached = this.cache.get(cacheKey(toml, document, document.text))
       if (cached && (options.fix || cached.fixedText === document.text))
         results.set(document.key, cached)
       else
         missing.push(document)
     }
     if (missing.length > 0) {
-      for (const [key, checked] of await this.run(toml, missing, options.fix)) {
+      for (const [key, checked] of await this.run(toml, templated, missing, options.fix)) {
         results.set(key, checked)
+        if (!options.fix)
+          continue
         const document = missing.find(item => item.key === key)!
-        this.remember(cacheKey(toml, document.text), checked, options.fix)
-        this.remember(cacheKey(toml, checked.fixedText), checked, true)
+        this.remember(cacheKey(toml, document, document.text), checked)
+        this.remember(cacheKey(toml, document, checked.fixedText), checked)
       }
     }
 
@@ -75,22 +97,23 @@ export class SubeditStyleChecker implements StyleChecker {
     return { fixed, findings }
   }
 
-  private remember(key: string, checked: Checked, holds: boolean): void {
-    if (!holds)
-      return
+  private remember(key: string, checked: Checked): void {
     if (this.cache.size >= CACHE_LIMIT)
       this.cache.delete(this.cache.keys().next().value!)
     this.cache.set(key, checked)
   }
 
-  private async run(toml: string, documents: readonly StyleDocument[], fix: boolean): Promise<Map<string, Checked>> {
+  private async run(toml: string, templated: ReadonlySet<string>, documents: readonly StyleDocument[], fix: boolean): Promise<Map<string, Checked>> {
+    const now = this.options.now ?? Date.now
+    if (this.failure && now() < this.failure.until)
+      throw this.failure.error
     // Resolved, since macOS hands out temporary folders through a symlink and subedit reports paths resolved.
     const root = await realpath(await mkdtemp(join(tmpdir(), 'braid-style-')))
     try {
       await writeFile(join(root, 'subedit.toml'), toml, 'utf-8')
       const files = documents.map((document, index) => ({
         document,
-        path: join(root, documentPath(document, index)),
+        path: join(root, documentPath(document, index, templated)),
       }))
       for (const { document, path } of files) {
         await mkdir(dirname(path), { recursive: true })
@@ -101,11 +124,11 @@ export class SubeditStyleChecker implements StyleChecker {
       if (fix)
         await this.subedit(root, ['fix', '--write', 'nodes'])
       const report = await this.subedit(root, ['check', 'nodes', '--output', 'json'])
+      this.failure = undefined
 
       const byPath = new Map<string, Omit<StyleFinding, 'key'>[]>()
       for (const file of parseJsonStream(report)) {
-        const path = decodeURIComponent(new URL(file.uri).pathname)
-        byPath.set(path, file.diagnostics
+        byPath.set(fileURLToPath(file.uri), file.diagnostics
           .filter(diagnostic => !diagnostic.mechanical)
           .map(diagnostic => ({
             rule: diagnostic.rule,
@@ -118,37 +141,50 @@ export class SubeditStyleChecker implements StyleChecker {
       for (const { document, path } of files) {
         const written = fix ? await readFile(path, 'utf-8') : document.text
         const fixedText = document.text.endsWith('\n') ? written : written.replace(/\n$/, '')
-        const findings = (byPath.get(path) ?? []).map(finding => ({
-          ...finding,
-          message: finding.message.replace(/The \S+ template/g, `The ${document.nodeType} template`),
-        }))
+        const findings = (byPath.get(path) ?? []).map(finding => ({ ...finding, message: plainTemplateName(finding.message, document) }))
         results.set(document.key, { fixedText, findings })
       }
       return results
+    }
+    catch (error) {
+      const failed = error instanceof Error ? error : new Error(String(error))
+      this.failure = { error: failed, until: now() + (this.options.failurePauseMs ?? DEFAULT_FAILURE_PAUSE_MS) }
+      throw failed
     }
     finally {
       await rm(root, { recursive: true, force: true })
     }
   }
 
+  /**
+   * Runs one subedit command, resolving its output while it exits 0 or 1.
+   *
+   * What subedit printed on a failure stays in the server's log,
+   * since it holds paths of this machine, and the caller is told only what to do about it.
+   */
   private subedit(cwd: string, args: readonly string[]): Promise<string> {
+    const spawnFn = this.options.spawn ?? ((command, spawnArgs, spawnOptions) => spawn(command, [...spawnArgs], spawnOptions))
     return new Promise((resolve, reject) => {
-      const child = spawn(this.options.uvxBin, ['-q', '--from', SUBEDIT_REQUIREMENT, 'subedit', ...args], { cwd })
+      const child = spawnFn(this.options.uvxBin, ['-q', '--from', SUBEDIT_REQUIREMENT, 'subedit', ...args], { cwd })
       const stdout: Buffer[] = []
       const stderr: Buffer[] = []
-      child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk))
-      child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
+      child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk))
+      child.stderr?.on('data', (chunk: Buffer) => stderr.push(chunk))
       const timer = setTimeout(() => child.kill(), this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
       child.once('error', (error) => {
         clearTimeout(timer)
-        reject(error)
+        log.warn({ err: String(error) }, 'subedit could not start')
+        reject(new Error(`subedit could not start. Check that \`uvx\` runs on the server, or ${OFF_SWITCH}.`))
       })
       child.once('close', (code, signal) => {
         clearTimeout(timer)
-        if (code === 0 || code === 1)
+        if (code === 0 || code === 1) {
           resolve(Buffer.concat(stdout).toString('utf-8'))
-        else
-          reject(new Error(`subedit ${args[0]} ${signal ? `was stopped by ${signal}` : `exited with ${code}`}: ${Buffer.concat(stderr).toString('utf-8').trim().slice(0, 500)}`))
+          return
+        }
+        const outcome = signal ? `was stopped by ${signal}` : `exited with ${code}`
+        log.warn({ command: args[0], outcome, stderr: Buffer.concat(stderr).toString('utf-8').trim() }, 'subedit failed')
+        reject(new Error(`subedit ${args[0]} ${outcome}, and the server log says why. If the server cannot download subedit, ${OFF_SWITCH}.`))
       })
     })
   }
@@ -158,7 +194,7 @@ export class SubeditStyleChecker implements StyleChecker {
 export function subeditToml(config: StyleConfig): string {
   const templates: Record<string, unknown> = {}
   for (const template of config.templates) {
-    templates[`${template.nodeType}-${template.locale}`] = {
+    templates[templateKey(template.nodeType, template.locale)] = {
       ...template.options,
       paths: [`nodes/${template.locale}/${template.nodeType}/*.md`],
       sections: template.sections,
@@ -167,12 +203,34 @@ export function subeditToml(config: StyleConfig): string {
   return stringify({ ...config.settings, ...(config.templates.length > 0 ? { templates } : {}) })
 }
 
-function documentPath(document: StyleDocument, index: number): string {
-  return join('nodes', document.locale, document.nodeType, `${index}.md`)
+/**
+ * Where a document is written, in its type's folder when a template names the type.
+ *
+ * A type no template names goes to a fixed folder, so a type id is never read as a path,
+ * which a `../` in an unchecked id would otherwise turn into a write outside the batch's folder.
+ */
+function documentPath(document: StyleDocument, index: number, templated: ReadonlySet<string>): string {
+  const folder = templated.has(`${document.locale}/${document.nodeType}`) ? document.nodeType : UNTEMPLATED
+  return join('nodes', document.locale, folder, `${index}.md`)
 }
 
-function cacheKey(toml: string, text: string): string {
-  return createHash('sha256').update(toml).update('\0').update(text).digest('hex')
+/** The template a text was read against is part of its answer, as is the config. */
+function cacheKey(toml: string, document: StyleDocument, text: string): string {
+  return createHash('sha256').update(toml).update('\0').update(document.locale).update('\0').update(document.nodeType).update('\0').update(text).digest('hex')
+}
+
+/**
+ * The finding's message with the template named by its node type, as a reader knows it.
+ *
+ * subedit names a template by its key in the config, and braid keys one per type and language,
+ * so the message would otherwise say `rule-en`.
+ */
+function plainTemplateName(message: string, document: StyleDocument): string {
+  return message.replaceAll(`The ${templateKey(document.nodeType, document.locale)} template`, `The ${document.nodeType} template`)
+}
+
+function templateKey(nodeType: string, locale: string): string {
+  return `${nodeType}-${locale}`
 }
 
 function ensureNewline(text: string): string {

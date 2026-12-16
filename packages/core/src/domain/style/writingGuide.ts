@@ -11,7 +11,7 @@ export function renderWritingGuide(config: StyleConfig): string {
     '',
     'The form every `node.description` in this workspace takes. It is composed from braid\'s defaults, the ontology\'s templates, and the workspace\'s own `subedit.toml`, and the server checks each description you submit against it.',
     '',
-    'The server applies the mechanical fixes itself, such as the space between CJK and Latin text, half-width parentheses, Title Case in headings and list labels, and one source line per paragraph, so spend no effort on them. What needs a rewrite comes back as a warning on the review pane. A warning never blocks a proposal, so fix it only when the fix is clear from your sources.',
+    'The server applies the mechanical fixes itself, such as the space between CJK and Latin text, half-width parentheses, Title Case in headings and list labels, and one source line per paragraph, so spend no effort on them. What needs a rewrite comes back as a warning with the put\'s issues, and stays on the review pane. A warning never blocks a put or a submit, so fix it only when the fix is clear from your sources.',
     '',
     '## Form',
     '',
@@ -30,17 +30,13 @@ export function renderWritingGuide(config: StyleConfig): string {
   if (byType.size > 0) {
     lines.push('', '## Templates', '', 'A type not listed here takes no template, so its sections are free.')
     for (const [nodeType, templates] of byType) {
+      // A workspace may name one language's headings and not another's, which then keeps the ontology's, so the rows need not line up.
       const [first] = templates
-      if (!first)
-        continue
-      lines.push('', `### \`${nodeType}\``, '')
-      const languages = templates.map(template => template.locale)
-      lines.push(`| ${languages.map(locale => `Heading (${locale})`).join(' | ')} | Required | Holds |`)
-      lines.push(`|${' --- |'.repeat(languages.length + 2)}`)
-      first.sections.forEach((section, index) => {
-        const titles = templates.map(template => template.sections[index]?.title ?? section.title)
-        lines.push(`| ${titles.join(' | ')} | ${section.optional ? 'No' : 'Yes'} | ${holds(section)} |`)
-      })
+      const aligned = first !== undefined && templates.every(template => sameShape(template, first))
+      if (aligned)
+        lines.push('', `### \`${nodeType}\``, '', ...templateTable(templates))
+      else
+        templates.forEach(template => lines.push('', `### \`${nodeType}\` (${template.locale})`, '', ...templateTable([template])))
     }
   }
 
@@ -54,6 +50,31 @@ export function renderWritingGuide(config: StyleConfig): string {
   }
 
   return `${lines.join('\n')}\n`
+}
+
+/** One table of a type's sections, a heading column for each language given. */
+function templateTable(templates: readonly StyleTemplate[]): string[] {
+  const [first] = templates
+  if (!first)
+    return []
+  const rows = [
+    `| ${templates.map(template => `Heading (${template.locale})`).join(' | ')} | Required | Holds |`,
+    `|${' --- |'.repeat(templates.length + 2)}`,
+  ]
+  first.sections.forEach((section, index) => {
+    const titles = templates.map(template => template.sections[index]?.title ?? section.title)
+    rows.push(`| ${titles.join(' | ')} | ${section.optional ? 'No' : 'Yes'} | ${holds(section)} |`)
+  })
+  return rows
+}
+
+/** Whether two languages' templates differ only in their headings. */
+function sameShape(left: StyleTemplate, right: StyleTemplate): boolean {
+  return left.sections.length === right.sections.length
+    && left.sections.every((section, index) => {
+      const other = right.sections[index]!
+      return section.optional === other.optional && holds(section) === holds(other)
+    })
 }
 
 function holds(section: StyleSection): string {

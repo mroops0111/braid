@@ -8,6 +8,8 @@ import type {
   ProposalDraftWrite,
   ProposalId,
   SkillRunId,
+  ValidationCode,
+  ValidationIssue,
   WorkspaceId,
 } from '@braidhq/schema'
 import type { Proposal } from '../domain/hitl/Proposal.js'
@@ -156,7 +158,7 @@ export class ProposalDraftService {
    * Keeps `next` unless it breaks the graph's shape, and reports what validation finds on it.
    *
    * `keys` are what the response names, and `named` the targets whose issues are reported whatever they were before.
-   * `polish` applies the writing style's mechanical fixes first, for a call that brings new text.
+   * `polish` applies the writing style's mechanical fixes to the changes under `keys` first, for a call that brings new text.
    */
   private async write(
     current: ProposalDraft,
@@ -166,7 +168,7 @@ export class ProposalDraftService {
     const { workspaceId } = written
     const workspace = await this.deps.workspaceService.findById(workspaceId)
     const snapshot = await this.deps.modelRepository.load(workspaceId)
-    const next = call.polish ? await this.polished(written, workspace, snapshot) : written
+    const { draft: next, fixed } = call.polish ? await this.polished(written, call.keys, workspace, snapshot) : { draft: written, fixed: [] }
     const operations = next.toOperations()
     const broken = [...next.integrityIssues(snapshot), ...this.deps.modelValidationService.integrityIssues(snapshot, operations)]
     if (broken.length > 0)
@@ -180,24 +182,34 @@ export class ProposalDraftService {
       id: next.id,
       keys: [...call.keys],
       changeCount: next.changeCount,
-      issues: issuesWorthReporting({ before: before.issues, after: after.issues, named: call.named, draftWasEmpty: current.changeCount === 0 }),
+      issues: [
+        ...issuesWorthReporting({ before: before.issues, after: after.issues, named: call.named, draftWasEmpty: current.changeCount === 0 }),
+        ...fixed.map(fixedDescription),
+      ],
     }
   }
 
   /**
-   * The draft with the writing style's mechanical fixes applied to its descriptions,
+   * The draft with the writing style's mechanical fixes applied to the descriptions under `keys`,
    * so it holds the text it will be filed with, and the agent never spends a turn on spacing.
    * What needs a rewrite is left for validation to report.
-   * Each fixed operation goes back in under its own key, which replaces the change it came from.
+   * Each fixed change goes back in under its own key, which replaces the change it came from,
+   * and is named, since the draft no longer holds the text the caller sent.
    */
-  private async polished(draft: ProposalDraft, workspace: Workspace, snapshot: ModelSnapshot): Promise<ProposalDraft> {
+  private async polished(
+    draft: ProposalDraft,
+    keys: readonly ProposalChangeKey[],
+    workspace: Workspace,
+    snapshot: ModelSnapshot,
+  ): Promise<{ draft: ProposalDraft, fixed: readonly ProposalChange[] }> {
     if (!this.deps.writingStyle)
-      return draft
-    const operations = draft.toOperations()
-    const polished = await this.deps.writingStyle.polish(workspace, snapshot, operations)
+      return { draft, fixed: [] }
+    const wanted = new Set(keys)
+    const changes = draft.toData().changes.filter(held => wanted.has(held.key)).map(held => held.change)
+    const polished = await this.deps.writingStyle.polish(workspace, snapshot, changes)
     // Every operation is one of the draft's own changes, so a fixed one is still a change it can hold.
-    const fixed = polished.operations.filter((operation, index) => operation !== operations[index]) as ProposalChange[]
-    return fixed.length > 0 ? draft.put(fixed).draft : draft
+    const fixed = polished.filter((operation, index) => operation !== changes[index]) as ProposalChange[]
+    return { draft: fixed.length > 0 ? draft.put(fixed).draft : draft, fixed }
   }
 
   /**
@@ -231,4 +243,14 @@ function openTurn(workspaceId: WorkspaceId, author: DraftAuthor): string {
 /** The turn every open by one run takes, and the discard at its end. */
 function runTurn(runId: SkillRunId): string {
   return `run:${runId}`
+}
+
+/** Says a change's description was stored fixed, so the caller knows the draft holds other text than it sent. */
+function fixedDescription(change: ProposalChange): ValidationIssue {
+  return {
+    code: 'style.fixed' as ValidationCode,
+    severity: 'info',
+    message: 'The description was stored with its spacing, punctuation, or heading case fixed. Get the draft to read the text it holds.',
+    ...(change.operation === 'addNode' ? { nodeId: change.payload.id } : change.operation === 'updateNode' ? { nodeId: change.nodeId } : {}),
+  }
 }

@@ -61,7 +61,7 @@ import { FsSourceUnitDigest } from './infrastructure/source/FsSourceUnitDigest.j
 import { FsSourceUnitObservationRepository } from './infrastructure/source/FsSourceUnitObservationRepository.js'
 import { listUnitItems, unitBearingRolesOf } from './infrastructure/source/unitScan.js'
 import { FsWorkspaceStyleSource } from './infrastructure/style/FsWorkspaceStyleSource.js'
-import { SubeditStyleChecker } from './infrastructure/style/SubeditStyleChecker.js'
+import { subeditEnabled, SubeditStyleChecker } from './infrastructure/style/SubeditStyleChecker.js'
 import { ensureWorkspaceOwners } from './infrastructure/users/ensureWorkspaceOwners.js'
 import { UserDirectoryFromRegistry } from './infrastructure/users/UserDirectoryFromRegistry.js'
 import { UserRegistryFile } from './infrastructure/users/UserRegistryFile.js'
@@ -493,7 +493,8 @@ export async function composeFsAppWithRegistry(
   const uvxBin = await detectUvx()
   if (!uvxBin) {
     console.warn(
-      '[braid] `uv` not found on PATH; the built-in braid-core MCP gateway will not be available. '
+      '[braid] `uv` not found on PATH; the built-in braid-core MCP gateway will not be available, '
+      + 'and descriptions get only braid\'s own form checks, without subedit. '
       + 'Install via `brew install uv` or https://docs.astral.sh/uv/ to enable.',
     )
   }
@@ -532,10 +533,11 @@ export async function composeFsAppWithRegistry(
   })
   // The writing style descriptions are checked against, and the guide every session reads.
   // subedit runs through the same `uvx` the gateway does, so without it only braid's own form checks run.
+  // A deployment that cannot download it turns it off, rather than have every write wait for it to fail.
   const writingStyle = new WritingStyleService({
     pluginRegistry,
     source: new FsWorkspaceStyleSource(),
-    ...(uvxBin ? { checker: new SubeditStyleChecker({ uvxBin }) } : {}),
+    ...(uvxBin && subeditEnabled() ? { checker: new SubeditStyleChecker({ uvxBin }) } : {}),
   })
   const skillRunner = new SubprocessSkillRunner({
     runTokens,
