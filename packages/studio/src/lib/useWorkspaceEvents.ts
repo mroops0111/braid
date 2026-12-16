@@ -34,10 +34,12 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
     }
     const invalidateProposals = (): void => {
       queryClient.invalidateQueries({ queryKey: queryKeys.proposals(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
       invalidateCoverage()
     }
     const invalidateClarification = (): void => {
       queryClient.invalidateQueries({ queryKey: queryKeys.clarifications(workspaceId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
       invalidateCoverage()
     }
     const invalidateGraph = (): void => {
@@ -46,7 +48,7 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       queryClient.invalidateQueries({ queryKey: queryKeys.edges(workspaceId) })
       // Pre-validation results depend on the current graph.
       // Re-fetch after any mutation, so the Proposals tab can't show stale "no issues" after a change.
-      queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'proposals'], exact: false })
+      queryClient.invalidateQueries({ queryKey: queryKeys.proposals(workspaceId) })
       invalidateCoverage()
     }
     const invalidateWorkspace = (): void => {
@@ -111,7 +113,7 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
     handlers['batch.checkpoint.failed'] = invalidateBatch
 
     const invalidateReactorCycles = (): void => {
-      queryClient.invalidateQueries({ queryKey: ['reactor-cycles', workspaceId], exact: false })
+      queryClient.invalidateQueries({ queryKey: queryKeys.reactorCycles(workspaceId) })
     }
     const invalidateCycleFinished = (): void => {
       // Per-option badges (processed / stale) live behind the diff endpoint.

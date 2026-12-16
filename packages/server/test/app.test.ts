@@ -55,7 +55,13 @@ describe('GET /openapi.json', () => {
       'listEdges',
       'listProposals',
       'getProposal',
-      'createProposal',
+      'draftProposal',
+      'getProposalDraft',
+      'updateProposalDraft',
+      'putProposalChanges',
+      'dropProposalChanges',
+      'submitProposalDraft',
+      'discardProposalDraft',
       'validateProposal',
       'listClarifications',
       'getClarification',
@@ -64,6 +70,8 @@ describe('GET /openapi.json', () => {
     ]) {
       expect(operationIds, `missing operationId: ${expected}`).toContain(expected)
     }
+    // A proposal is written in pieces, so the one call that took it whole is gone.
+    expect(operationIds).not.toContain('createProposal')
 
     // SSE streams and the OAuth callback are deliberately absent from the spec, they aren't invocable as MCP tools.
     // Workspace management is absent too, apart from the list an MCP client needs to name a workspace at all.

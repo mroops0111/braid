@@ -1,4 +1,4 @@
-import { usePendingClarification, usePendingProposals, useRuns } from '@/lib/queries'
+import { useClarificationCount, usePendingProposalCount, useRuns } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 function monogramLetters(id: string): string {
@@ -49,12 +49,12 @@ export function WorkspaceSwatchWithPending({ workspaceId, size = 'md', active = 
   size?: 'sm' | 'md'
   active?: boolean
 }) {
-  const { data: proposals } = usePendingProposals(workspaceId)
-  const { data: clarifications } = usePendingClarification(workspaceId)
+  const { data: pendingProposals = 0 } = usePendingProposalCount(workspaceId)
+  const { data: pendingClarification = 0 } = useClarificationCount(workspaceId, 'pending')
   const { data: runs } = useRuns(workspaceId)
   const hasPending
-    = (proposals?.items.length ?? 0) > 0
-      || (clarifications?.items.length ?? 0) > 0
+    = pendingProposals > 0
+      || pendingClarification > 0
       || (runs?.items.some(r => !r.completedAt) ?? false)
   return <WorkspaceSwatch workspaceId={workspaceId} size={size} active={active} pendingDot={hasPending} />
 }

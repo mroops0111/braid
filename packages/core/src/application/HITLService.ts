@@ -6,7 +6,6 @@ import type {
   ClarificationId,
   CommitMessage,
   GraphOperation,
-  ProposalCreate,
   ProposalId,
   RunRecord,
   SkillRunId,
@@ -17,6 +16,7 @@ import type {
 import type { Clock } from '../domain/Clock.js'
 import type { WorkspaceHistory } from '../domain/history/WorkspaceHistory.js'
 import type { ClarificationRepository } from '../domain/hitl/ClarificationRepository.js'
+import type { ProposalFiling } from '../domain/hitl/Proposal.js'
 import type { ProposalRepository } from '../domain/hitl/ProposalRepository.js'
 import type { RunSubmissionRule } from '../domain/hitl/runSubmission.js'
 import type { ModelRepository } from '../domain/model/ModelRepository.js'
@@ -32,7 +32,7 @@ import type { WorkspaceService } from './WorkspaceService.js'
 import { SourceId, UserId } from '@braidhq/schema'
 import { ConflictError, ValidationError } from '../domain/errors.js'
 import { Clarification } from '../domain/hitl/Clarification.js'
-import { Proposal } from '../domain/hitl/Proposal.js'
+import { Proposal, UNNAMED_SKILL_MESSAGE } from '../domain/hitl/Proposal.js'
 import { clarificationSubmission, proposalSubmission } from '../domain/hitl/runSubmission.js'
 import { newClarificationCandidateId, newClarificationId, newProposalId } from '../domain/ids.js'
 import { runScope } from '../domain/skill/runScope.js'
@@ -128,8 +128,9 @@ export class HITLService {
    * because a process restart must not let a run submit twice.
    * Which rule applies is the kind's own,
    * so a new kind of output brings a rule with it, rather than another arm of a conditional here.
+   * Public so output written in pieces, such as a proposal draft, hears the rule when it starts rather than at the end.
    */
-  private async assertRunMaySubmit(
+  async assertRunMaySubmit(
     workspaceId: WorkspaceId,
     skillRunId: SkillRunId | undefined,
     rule: RunSubmissionRule,
@@ -170,33 +171,34 @@ export class HITLService {
     return record.unattended ? 'standing' : 'resumes'
   }
 
-  async submitProposal(draft: ProposalCreate & { submitterId?: UserId }): Promise<Proposal> {
-    await this.assertRunMaySubmit(draft.workspaceId, draft.skillRunId, proposalSubmission)
-    await this.assertOperationsValid(draft.workspaceId, draft.operations)
-    const run = await this.runBehind(draft.workspaceId, draft.skillRunId)
-    const generatedBy = run?.record.skillId ?? draft.generatedBy
+  /** `id` is the draft's, so the proposal keeps the id its writer already holds. */
+  async submitProposal(submission: ProposalFiling): Promise<Proposal> {
+    await this.assertRunMaySubmit(submission.workspaceId, submission.skillRunId, proposalSubmission)
+    await this.assertOperationsValid(submission.workspaceId, submission.operations)
+    const run = await this.runBehind(submission.workspaceId, submission.skillRunId)
+    const generatedBy = run?.record.skillId ?? submission.generatedBy
     if (!generatedBy)
-      throw new ValidationError('A proposal must name the skill that produced it, or be filed by a run that does.')
+      throw new ValidationError(UNNAMED_SKILL_MESSAGE)
     const generatedAt = this.deps.clock.now()
     const sourceUnits = await this.scopeOf(run)
-    const submitter = draft.submitterId ? await this.userDirectory.resolve(draft.submitterId) : null
+    const submitter = submission.submitterId ? await this.userDirectory.resolve(submission.submitterId) : null
     const proposal = new Proposal({
-      id: newProposalId(),
-      workspaceId: draft.workspaceId,
+      id: submission.id ?? newProposalId(),
+      workspaceId: submission.workspaceId,
       status: 'pending',
-      operations: draft.operations,
+      operations: submission.operations,
       generatedBy,
       generatedAt,
-      rationale: draft.rationale,
-      ...(draft.externalReferences ? { externalReferences: draft.externalReferences } : {}),
-      ...(draft.clarificationId ? { clarificationId: draft.clarificationId } : {}),
-      ...(draft.skillRunId ? { skillRunId: draft.skillRunId } : {}),
+      rationale: submission.rationale,
+      ...(submission.externalReferences ? { externalReferences: submission.externalReferences } : {}),
+      ...(submission.clarificationId ? { clarificationId: submission.clarificationId } : {}),
+      ...(submission.skillRunId ? { skillRunId: submission.skillRunId } : {}),
       ...(sourceUnits.length > 0 ? { sourceUnits } : {}),
-      owner: draft.submitterId ?? 'system',
+      owner: submission.submitterId ?? 'system',
       ...(submitter?.displayName ? { ownerDisplayName: submitter.displayName } : {}),
       ...(submitter?.kind ? { ownerKind: submitter.kind } : {}),
     })
-    return this.withLockedWorkspace(draft.workspaceId, async (workspace) => {
+    return this.withLockedWorkspace(submission.workspaceId, async (workspace) => {
       await this.deps.proposalRepository.save(proposal)
       // Submit commits so collaborators see the artefact via `git pull`.
       // Attribution stays generic until account management lands.
@@ -466,11 +468,21 @@ export class HITLService {
   ): Promise<void> {
     const workspace = await this.deps.workspaceService.findById(workspaceId)
     const snapshot = await this.deps.modelRepository.load(workspaceId)
-    const result = await this.deps.modelValidationService.validateOperations(snapshot, operations, workspace)
-    if (!result.ok) {
-      const blame = await this.blameUnappliedProposal(workspaceId, result.issues)
-      throw new ValidationError(`${this.formatValidationErrors(result.issues)}${blame}`, result.issues)
-    }
+    // A refusal is about errors, and style findings are never one, so the check skips them rather than wait on subedit inside the lock.
+    const result = await this.deps.modelValidationService.validateOperations(snapshot, operations, workspace, { style: false })
+    if (!result.ok)
+      throw await this.buildRefusal(workspaceId, result.issues)
+  }
+
+  /**
+   * The error that refuses a change for these issues.
+   *
+   * Names the pending proposal that would supply a node or edge the change says is missing,
+   * since the usual cause is building on a proposal nobody has applied yet.
+   */
+  async buildRefusal(workspaceId: WorkspaceId, issues: readonly ValidationIssue[]): Promise<ValidationError> {
+    const blame = await this.blameUnappliedProposal(workspaceId, issues)
+    return new ValidationError(`${this.formatValidationErrors(issues)}${blame}`, issues)
   }
 
   /**

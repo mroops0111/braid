@@ -66,6 +66,7 @@ export function SubmitIssueForm({ workspaceId, onSubmitted, onCancel }: SubmitIs
     },
     onSuccess: (ticket) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.clarifications(workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.inbox(workspaceId) })
       onSubmitted(ticket)
     },
   })

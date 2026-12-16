@@ -13,11 +13,11 @@ import {
   type Workspace,
   type WorkspaceEventBus,
 } from '@braidhq/core'
-import { UserId } from '@braidhq/schema'
+import { ProposalId, UserId } from '@braidhq/schema'
 import { T0 } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { FsRunRepository } from '../../../src/infrastructure/skill/FsRunRepository.js'
-import { SubprocessSkillRunner } from '../../../src/infrastructure/skill/SubprocessSkillRunner.js'
+import { SubprocessSkillRunner, type SubprocessSkillRunnerDeps } from '../../../src/infrastructure/skill/SubprocessSkillRunner.js'
 import { DEFAULT_AGENT_BINDING, makeWorkspace } from '../../helpers/fakes.js'
 import { createMockSpawn, type MockSpawnRecord, type MockSpawnScript } from '../../helpers/mockSpawn.js'
 import { makeSkillFileContents } from '../../helpers/skillFixtures.js'
@@ -38,9 +38,11 @@ interface BuildRunnerInput {
   readonly buildAgentBinding?: (descriptor: AgentBindingDescriptor) => AgentBinding
   readonly coreGateway?: { specUrlFor: (category: SkillCategory, form: OutputForm, calls: readonly RenderCallName[]) => string, uvxBin?: string }
   readonly resolveSourceRoles?: (workspace: Workspace) => readonly SourceRoleDescriptor[]
+  readonly renderWritingStyle?: (workspace: Workspace) => Promise<string>
   readonly category?: SkillCategory
   readonly forms?: readonly OutputForm[]
   readonly calls?: readonly RenderCallName[]
+  readonly discardRunDrafts?: SubprocessSkillRunnerDeps['discardRunDrafts']
 }
 
 interface BuiltRunner {
@@ -49,6 +51,8 @@ interface BuiltRunner {
   readonly invocations: readonly MockSpawnRecord[]
   readonly skillRegistry: SkillRegistry
   readonly runRepository: FsRunRepository
+  /** Releases every process scripted with `hold`. */
+  readonly endAll: () => void
 }
 
 async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
@@ -59,7 +63,7 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.calls ? { calls: input.calls } : {}),
   })
   const runRepository = input.runRepository ?? new FsRunRepository()
-  const { spawn, invocations } = createMockSpawn(input.sequence ?? [{ stdoutLines: [], exitCode: 0 }])
+  const { spawn, invocations, endAll } = createMockSpawn(input.sequence ?? [{ stdoutLines: [], exitCode: 0 }])
   const runner = new SubprocessSkillRunner({
     skillRegistry,
     buildAgentBinding: input.buildAgentBinding ?? (descriptor => new ClaudeCodeAgentBinding(descriptor)),
@@ -73,9 +77,11 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
     ...(input.clock ? { clock: input.clock } : {}),
     ...(input.coreGateway ? { coreGateway: input.coreGateway } : {}),
     ...(input.resolveSourceRoles ? { resolveSourceRoles: input.resolveSourceRoles } : {}),
+    ...(input.discardRunDrafts ? { discardRunDrafts: input.discardRunDrafts } : {}),
+    ...(input.renderWritingStyle ? { renderWritingStyle: input.renderWritingStyle } : {}),
   })
   const workspace = makeWorkspace({ rootPath: input.rootPath })
-  return { runner, workspace, invocations, skillRegistry, runRepository }
+  return { runner, workspace, invocations, skillRegistry, runRepository, endAll }
 }
 
 async function makeWorkspaceRoot(): Promise<AbsolutePath> {
@@ -139,6 +145,22 @@ async function collectRunEvents(
     const sub = runner.subscribe(runId, (event) => {
       events.push(event)
       if (event.type === 'completed' || event.type === 'error') {
+        sub.unsubscribe()
+        queueMicrotask(resolve)
+      }
+    })
+  })
+  return { runId, events }
+}
+
+/** Every event of one run, through its completion, errors included. */
+async function collectUntilCompleted(runner: SkillRunnerPort, workspace: Workspace): Promise<{ runId: SkillRunId, events: SkillEvent[] }> {
+  const runId = await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
+  const events: SkillEvent[] = []
+  await new Promise<void>((resolve) => {
+    const sub = runner.subscribe(runId, (event) => {
+      events.push(event)
+      if (event.type === 'completed') {
         sub.unsubscribe()
         queueMicrotask(resolve)
       }
@@ -285,6 +307,52 @@ describe('SubprocessSkillRunner', () => {
     expect(env?.BRAID_ONTOLOGY_REFERENCE).toBe(join(sessionCwd, '.skill-bundles', 'ddd', 'reference'))
     // Core shipped no reference dir in this run, so the shared var stays unset.
     expect(env?.BRAID_SHARED_REFERENCE).toBeUndefined()
+  })
+
+  // A draft is work nobody has seen, and the run was the only one who could finish it.
+  // Ending quietly would read as a run that had nothing to propose.
+  it('says a draft its run left holding changes was discarded, before the run completes', async () => {
+    const asked: SkillRunId[] = []
+    const discardRunDrafts = async (runId: SkillRunId) => {
+      asked.push(runId)
+      return asked.length === 1 ? [{ id: ProposalId.parse('proposal-left'), changeCount: 1 }] : []
+    }
+    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), discardRunDrafts })
+
+    const { runId, events } = await collectUntilCompleted(runner, workspace)
+
+    expect(events.at(-1)?.type).toBe('completed')
+    expect(events.filter(event => event.type === 'error')).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('"proposal-left", which held 1 change.') }),
+    ])
+    expect(asked[0]).toBe(runId)
+  })
+
+  it('completes the run as failed when throwing its drafts away fails, saying why', async () => {
+    const discardRunDrafts = async () => {
+      throw new Error('store unavailable')
+    }
+    const { runner, workspace } = await buildRunner({ rootPath: await makeWorkspaceRoot(), discardRunDrafts })
+
+    const { events } = await collectUntilCompleted(runner, workspace)
+
+    expect(events.map(event => event.type)).toEqual(['started', 'error', 'completed'])
+    expect(events[1]).toMatchObject({ message: expect.stringContaining('store unavailable') })
+  })
+
+  it('writes the workspace\'s writing style into the session, and names it in BRAID_WRITING_STYLE', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    const { runner, workspace, invocations } = await buildRunner({
+      rootPath,
+      cleanupSession: false,
+      renderWritingStyle: async () => '# Writing Style\n',
+    })
+
+    await collectRunEvents(runner, workspace, '')
+
+    const path = invocations[0]!.options.env?.BRAID_WRITING_STYLE
+    expect(path).toBe(join(invocations[0]?.options.cwd as string, 'writing-style.md'))
+    expect(await readFile(path!, 'utf-8')).toBe('# Writing Style\n')
   })
 
   it('forwards non-zero subprocess exit code into the completed event', async () => {

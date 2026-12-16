@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { getUserId } from '../middleware/auth.js'
 import { requirePermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
+import { PageQuery } from './_shared.js'
 
 // `userId` accepted for backwards compat, the authoritative value comes from the request context,
 // set by the auth middleware.
@@ -18,11 +19,6 @@ const TagBody = z.object({
   sha: CommitSha,
   name: z.string().min(1).max(120),
   note: z.string().max(2000).optional(),
-})
-
-const ListQuery = z.object({
-  since: CommitSha.optional(),
-  limit: z.coerce.number().int().positive().max(200).optional(),
 })
 
 const ModelDiffQuery = z.object({
@@ -42,14 +38,14 @@ export function createHistoryRouter(deps: HistoryRouterDeps): Hono {
   router.use('/tags', requirePermission('history.write'))
   router.use('/tags/*', requirePermission('history.write'))
 
-  router.get('/', zValidator('query', ListQuery), async (context) => {
+  router.get('/', zValidator('query', PageQuery), async (context) => {
     const workspaceId = getWorkspaceId(context)
-    const { since, limit } = context.req.valid('query')
-    const items = await deps.historyService.listCommits(workspaceId, {
-      ...(since ? { since } : {}),
-      ...(limit ? { limit } : {}),
-    })
-    return context.json({ items })
+    const { limit, offset } = context.req.valid('query')
+    const [items, total] = await Promise.all([
+      deps.historyService.listCommits(workspaceId, { limit, offset }),
+      deps.historyService.countCommits(workspaceId),
+    ])
+    return context.json({ items, total })
   })
 
   // Must be registered before `/:sha` so `graph-diff` isn't matched as a sha.

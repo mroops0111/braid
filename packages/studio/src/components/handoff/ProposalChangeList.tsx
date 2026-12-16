@@ -12,7 +12,7 @@ import { Markdown } from '@/components/SkillTranscript/Markdown'
 import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { useGraphNavigation } from '@/lib/useGraphNavigation'
 import { cn } from '@/lib/utils'
-import { formatLines } from './proposalChange'
+import { descriptionExcerpt, formatLines } from './proposalChange'
 
 /**
  * The three kinds of change, in the families the node detail pane already gives them,
@@ -134,7 +134,7 @@ function NodeChangeRow({ change }: { change: NodeChange }) {
           {kind === 'updated' && <FieldChanges fields={change.fields} />}
           {kind === 'added' && node.description && !open && (
             <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-              <ReferenceText text={plainExcerpt(node.description)} />
+              <ReferenceText text={descriptionExcerpt(node.description)} />
             </p>
           )}
         </div>
@@ -234,9 +234,6 @@ function Endpoint({ nodeId, addedNodes }: { nodeId: NodeId, addedNodes: Readonly
 }
 
 /** A description's opening as plain prose, for the two lines a collapsed row has room for. */
-function plainExcerpt(markdown: string): string {
-  return markdown.replace(/[*`#>]+/g, '').replace(/\s+/g, ' ').trim()
-}
 
 function ExpandButton({ open, onToggle }: { open: boolean, onToggle: () => void }) {
   const { t } = useTranslation()

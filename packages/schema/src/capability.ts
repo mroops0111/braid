@@ -19,7 +19,7 @@ export const Capability = z.enum([
 
   // Workspace scope.
   'handoff.read', // list and read what runs have handed over for a person to settle
-  'handoff.write', // apply, reject, answer, skip, defer
+  'handoff.write', // apply, reject, answer, skip, defer, and write a proposal draft without a run
   'workspace.write', // edit PRODUCT.md, sources, mcp servers, or delete the workspace
   'workspace.manage', // members and roles, plus everyone's handoffs and conversations
   'history.write', // restore a past commit, manage tags

@@ -14,6 +14,7 @@ import { SubgraphMap } from '@/components/graph/map/SubgraphMap'
 import { NodeTypeBadge } from '@/components/graph/NodeTypeBadge'
 import { PaletteProvider, usePalette, usePaletteContext } from '@/components/graph/usePalette'
 import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
+import { PageSentinel } from '@/components/PageSentinel'
 import { NodeReferenceTag } from '@/components/references/ReferenceTag'
 import { StatusBadge, statusDot } from '@/components/StatusBadge'
 import { SurfaceBand } from '@/components/SurfaceBand'
@@ -28,6 +29,7 @@ import { api } from '@/lib/api'
 import { asEdgeId, asNodeId } from '@/lib/brands'
 import { useLocaleFormat } from '@/lib/i18n'
 import { isOverlayOpen } from '@/lib/keyboard'
+import { pageCountOf } from '@/lib/pagedList'
 import { queryKeys, useCommitModelDiff, useHistory, useHistoryCommit, useHistoryTags, useModelSnapshot } from '@/lib/queries'
 import { COMPACT_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
@@ -141,7 +143,8 @@ function targetOf(commit: CommitMeta): string | null {
 
 export function HistoryPage({ workspaceId }: HistoryPageProps) {
   const { t } = useTranslation()
-  const { data, isLoading, isPending, error, refetch, isFetching } = useHistory(workspaceId)
+  const history = useHistory(workspaceId)
+  const { items: commits, isLoading, isPending, isFetching, error, refetch } = history
   const { data: tags } = useHistoryTags(workspaceId)
   const [selectedSha, setSelectedSha] = useState<CommitSha | null>(null)
   const [compareSha, setCompareSha] = useState<CommitSha | null>(null)
@@ -151,7 +154,6 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
   const palette = usePalette(workspaceId)
   const compact = useMediaQuery(COMPACT_QUERY)
 
-  const commits = data?.items ?? []
   const tagsBySha = groupTagsBySha(tags?.items ?? [])
 
   // Like Proposals and Clarification, the reviewer lands on the most recent row.
@@ -219,6 +221,7 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
             <>
               <SurfaceBand
                 title={t('shell.surfaces.history')}
+                count={pageCountOf(history)}
                 trailing={(
                   <>
                     {/* In the band rather than above the list, because a banner
@@ -264,6 +267,9 @@ export function HistoryPage({ workspaceId }: HistoryPageProps) {
                             onSelect={() => handleRowClick(commit.sha)}
                           />
                         ))}
+                        <li>
+                          <PageSentinel list={history} />
+                        </li>
                       </ul>
                     )}
             </>

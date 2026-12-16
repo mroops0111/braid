@@ -66,7 +66,7 @@ function Body({ workspaceId, onUnregistered, onRenamed }: {
 
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: queryKeys.workspaces() })
-    queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'detail'] })
+    queryClient.invalidateQueries({ queryKey: queryKeys.workspaceDetail(workspaceId) })
   }
 
   if (isLoading)

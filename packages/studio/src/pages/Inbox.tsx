@@ -1,8 +1,8 @@
 import type { Clarification, CoverageStage, Locale, ProposalId, RunRecord } from '@braidhq/schema'
 import type { Placement } from '@/components/handoff/placement'
 import type { HandoffReceipt } from '@/components/handoff/receipt'
-import type { Item } from '@/lib/inboxItems'
-import { localize } from '@braidhq/schema'
+import type { InboxTab, Item } from '@/lib/inboxItems'
+import { localize, MAX_PAGE_SIZE } from '@braidhq/schema'
 import { Inbox as InboxIcon, Loader2 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,9 +16,10 @@ import { NO_PLACEMENT, placeClarification, placeProposal } from '@/components/ha
 import { type PreviewView, ProposalDetail } from '@/components/handoff/ProposalDetail'
 import { ReceiptStrip } from '@/components/handoff/ReceiptStrip'
 import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
+import { PageSentinel } from '@/components/PageSentinel'
 import { ReferenceLabel } from '@/components/references/ReferenceLabel'
 import { RunTranscript } from '@/components/RunTranscript'
-import { SurfaceBand } from '@/components/SurfaceBand'
+import { PageCount, SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -26,15 +27,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { api } from '@/lib/api'
 import { TRANSCRIPT_VIEW } from '@/lib/blocks/audience'
 import { useLocaleFormat } from '@/lib/i18n'
-import { buildItems } from '@/lib/inboxItems'
+import { buildItems, focusStep, linkedState, pinFor } from '@/lib/inboxItems'
 import { isInsideOverlay, isTypingTarget } from '@/lib/keyboard'
+import { pageCountOf } from '@/lib/pagedList'
 import { firstSentence } from '@/lib/prose'
-import { useClarificationByStatus, useCoverage, useMe, useProposalsByStatus, useRuns, useWorkspaceMembers } from '@/lib/queries'
+import { useClarificationCount, useCoverage, useInbox, useMe, useProposal, useRuns, useWorkspaceMembers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
 import { useRun } from '@/lib/useRun'
 import { useWorkspacePolicy } from '@/policy'
-
-type KindFilter = 'all' | 'clarifications' | 'proposals'
 
 /** The group key for items no run raised. */
 const NO_RUN = '__no-run__'
@@ -46,7 +46,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   onFocusConsumed?: () => void
 }) {
   const { t, i18n } = useTranslation()
-  const [kind, setKind] = useState<KindFilter>('all')
+  const [kind, setKind] = useState<InboxTab>('all')
   const [listOpen, setListOpen] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
@@ -58,42 +58,60 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
   const { data: members } = useWorkspaceMembers(workspaceId)
   const seesEveryone = useWorkspacePolicy(workspaceId).can('workspace.manage')
 
-  const clarifications = useClarificationByStatus(workspaceId, 'pending', showAll)
-  const answered = useClarificationByStatus(workspaceId, 'answered')
-  const proposals = useProposalsByStatus(workspaceId, 'pending', showAll)
+  // Paged on the server, which also filters by kind, so a tab reads past its first page as the whole queue does.
+  const queue = useInbox(workspaceId, kind, showAll)
+  const { data: waitingOnClarify = 0 } = useClarificationCount(workspaceId, 'answered')
   const coverage = useCoverage(workspaceId)
-  const isLoading = clarifications.isLoading || proposals.isLoading
+  // A proposal linked from elsewhere may sit pages down, so it is fetched on its own and pinned until its page arrives.
+  // Held past the link being consumed, or the pin would vanish the moment it was selected.
+  const [pinnedId, setPinnedId] = useState<string | null>(null)
+  const focused = useProposal(workspaceId, focusedProposalId ?? pinnedId)
+  // Only while it still waits, so a pinned proposal that was just applied leaves the queue like any other.
+  const pinned = focused.data?.status === 'pending' ? focused.data : undefined
+  const linked = linkedState(focused)
+  const isLoading = queue.isLoading
+  const queueCount = pageCountOf(queue)
 
-  const items = useMemo<Item[]>(() => buildItems({
-    pending: clarifications.data?.items ?? [],
-    proposals: proposals.data?.items ?? [],
-    running: (coverage.data?.cards ?? []).filter(card => card.state === 'running'),
-  }), [clarifications.data, proposals.data, coverage.data])
-
-  const shown = useMemo(() => kind === 'all' ? items : items.filter(item => matchesFilter(item, kind)), [items, kind])
-  const selected = shown.find(item => item.id === selectedId) ?? null
+  // Runs in flight are not waiting on anyone, so they lead the whole queue and are left out of either kind.
+  const running = useMemo(
+    () => kind === 'all' ? (coverage.data?.cards ?? []).filter(card => card.state === 'running') : [],
+    [kind, coverage.data],
+  )
+  const items = useMemo<Item[]>(
+    () => buildItems({ queue: queue.items, running, focused: pinFor(kind, pinned) }),
+    [queue.items, running, kind, pinned],
+  )
+  const selected = items.find(item => item.id === selectedId) ?? null
 
   // A deep link outranks landing on the first item, and is consumed once,
   // so the reader is free to move on without being dragged back.
   useEffect(() => {
     if (!focusedProposalId)
       return
-    if (!items.some(item => item.id === focusedProposalId))
-      return
-    setKind('all')
-    setSelectedId(focusedProposalId)
-    onFocusConsumed?.()
-  }, [focusedProposalId, items, onFocusConsumed])
+    const step = focusStep(kind, linked, items.some(item => item.id === focusedProposalId))
+    if (step === 'show-all') {
+      setKind('all')
+    }
+    else if (step === 'land') {
+      setKind('all')
+      setPinnedId(focusedProposalId)
+      setSelectedId(focusedProposalId)
+      onFocusConsumed?.()
+    }
+    else if (step === 'let-go') {
+      onFocusConsumed?.()
+    }
+  }, [focusedProposalId, kind, linked, items, onFocusConsumed])
 
   // Land on something rather than an empty pane, and re-land after answering clears the current one.
   // Working a queue should not cost a click per item.
   // A deep link waiting to land wins, or the first item would take the selection in the same commit.
   const focusPending = focusedProposalId != null && items.some(item => item.id === focusedProposalId)
   useEffect(() => {
-    if (selected || isLoading || shown.length === 0 || focusPending)
+    if (selected || isLoading || items.length === 0 || focusPending)
       return
-    setSelectedId(shown[0]!.id)
-  }, [selected, isLoading, shown, focusPending])
+    setSelectedId(items[0]!.id)
+  }, [selected, isLoading, items, focusPending])
 
   /**
    * Carry the run on, once nothing of its is still open.
@@ -112,10 +130,9 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     if (!runId || ticket.answerMode !== 'resumes')
       return
     void (async () => {
-      const remaining = await api.listClarification(workspaceId, 'pending')
-      const stillOpen = remaining.items.some(
-        item => item.skillRunId === runId && item.answerMode === 'resumes',
-      )
+      // Read with the same reach as the list, so a manager seeing everyone does not resume a run whose owner still has questions open.
+      const remaining = await api.listClarification(workspaceId, { status: 'pending', skillRunId: runId, showAll, limit: MAX_PAGE_SIZE })
+      const stillOpen = remaining.items.some(item => item.answerMode === 'resumes')
       if (stillOpen)
         return
       await runStore.resumeAfterAnswer({
@@ -129,7 +146,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
       // An answer a run cannot take up is still the clarify skill's to pick up.
       // A deferral or a set-aside is not, and that run stays stopped, which nothing here can currently say.
     })
-  }, [workspaceId])
+  }, [workspaceId, showAll])
 
   const palette = usePalette(workspaceId)
   const regions = useRegions(workspaceId)
@@ -150,7 +167,7 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     }
     return out
   }, [items, regions])
-  const groups = useMemo(() => groupByRun(shown), [shown])
+  const groups = useMemo(() => groupByRun(items), [items])
   // The order rows are drawn in, which is what j and k step through.
   const ordered = useMemo(() => groups.flatMap(group => group.items), [groups])
   const listRef = useRef<HTMLUListElement>(null)
@@ -181,9 +198,10 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
     return () => window.removeEventListener('keydown', onKey)
   }, [ordered, selectedId, select])
 
-  const clarificationCount = items.filter(item => item.kind === 'parked' || item.kind === 'question').length
-  const proposalCount = items.filter(item => item.kind === 'proposal').length
-  const waitingOnClarify = answered.data?.items.length ?? 0
+  // Counted by the server across every page, so a tab says how much waits rather than how much has loaded.
+  const counts = queue.first?.counts ?? { clarifications: 0, proposals: 0 }
+  const clarificationCount = counts.clarifications
+  const proposalCount = counts.proposals
 
   return (
     // The height context SurfaceLayout needs.
@@ -219,14 +237,16 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
               </div>
             )}
             >
-              <Tabs value={kind} onValueChange={value => setKind(value as KindFilter)}>
+              <Tabs value={kind} onValueChange={value => setKind(value as InboxTab)}>
                 {/* Tight enough that the three filters and their counts fit beside the band's controls in either language. */}
                 <TabsList variant="line" className="gap-0">
-                  <TabsTrigger value="all" className="flex-none px-1.5">{t('inbox.filter.all', { count: items.length })}</TabsTrigger>
+                  <TabsTrigger value="all" className="flex-none px-1.5">{t('inbox.filter.all', { count: clarificationCount + proposalCount + running.length })}</TabsTrigger>
                   <TabsTrigger value="clarifications" className="flex-none px-1.5">{t('inbox.filter.clarifications', { count: clarificationCount })}</TabsTrigger>
                   <TabsTrigger value="proposals" className="flex-none px-1.5">{t('inbox.filter.proposals', { count: proposalCount })}</TabsTrigger>
                 </TabsList>
               </Tabs>
+              {/* The tabs already give the total, so the band adds how much of it is in hand only while some is not. */}
+              {queueCount && queueCount.loaded < queueCount.total && <PageCount {...queueCount} />}
             </SurfaceBand>
             <PaletteProvider value={palette}>
               <ul ref={listRef} aria-keyshortcuts="j k" className="flex-1 overflow-y-auto scrollbar-thin">
@@ -246,6 +266,9 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
                     ))}
                   </Fragment>
                 ))}
+                <li>
+                  <PageSentinel list={queue} />
+                </li>
               </ul>
             </PaletteProvider>
             {waitingOnClarify > 0 && (
@@ -291,12 +314,6 @@ export function InboxPage({ workspaceId, focusedProposalId, onFocusConsumed }: {
 /** Whether a key press belongs to someone typing, or to a dialog or menu that owns the keyboard, which a list shortcut must never take. */
 function isKeyTaken(target: EventTarget | null): boolean {
   return isTypingTarget(target) || isInsideOverlay(target)
-}
-
-function matchesFilter(item: Item, filter: Exclude<KindFilter, 'all'>): boolean {
-  return filter === 'clarifications'
-    ? item.kind === 'parked' || item.kind === 'question'
-    : item.kind === 'proposal'
 }
 
 type DetailView = 'question' | 'change' | 'live' | 'basis' | typeof TRANSCRIPT_VIEW

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { REACTOR_USER_ID } from '@braidhq/core'
 import { describe, expect, it } from 'vitest'
+import { fileProposal } from '../helpers/fileProposal.js'
 import { asUser, asUserJson, buildMultiUserApp } from '../helpers/multiUser.js'
 
 const COMMAND = 'command'
@@ -18,22 +19,19 @@ async function submitProposal(
   submitter: User,
   nodeId: string,
 ): Promise<string> {
-  const response = await app.request(
-    `/workspaces/${workspaceId}/proposals`,
-    asUserJson(submitter.id, 'POST', {
-      operations: [{
-        operation: 'addNode',
-        payload: {
-          type: COMMAND,
-          name: nodeId,
-          id: nodeId,
-          metadata: { sourceReferences: [], missingRoles: ['code'] },
-        },
-      }],
-      generatedBy: 'extract',
-      rationale: `submitted by ${submitter.displayName}`,
-    }),
-  )
+  const response = await fileProposal(app, workspaceId, {
+    operations: [{
+      operation: 'addNode',
+      payload: {
+        type: COMMAND,
+        name: nodeId,
+        id: nodeId,
+        metadata: { sourceReferences: [], missingRoles: ['code'] },
+      },
+    }],
+    generatedBy: 'extract',
+    rationale: `submitted by ${submitter.displayName}`,
+  }, asUser(submitter.id).headers)
   expect(response.status).toBe(201)
   return (await response.json() as { id: string }).id
 }

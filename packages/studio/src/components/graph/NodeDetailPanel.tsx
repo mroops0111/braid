@@ -50,9 +50,10 @@ export function NodeDetailPanel({
       )}
     >
       {node.description && (
-        <section>
-          <SectionTitle>{t('common.description')}</SectionTitle>
-          <div className="mt-1.5 text-xs text-foreground">
+        // The description opens on its own paragraph under the node's name, so it takes no label of its own.
+        // A rule closes it, so the panel's own sections never read as part of its last heading.
+        <section className="border-b border-border pb-5">
+          <div className="text-xs text-foreground">
             <Markdown text={node.description} />
           </div>
         </section>

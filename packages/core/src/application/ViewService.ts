@@ -1,5 +1,6 @@
 import type {
   BlockKind,
+  DocumentGroup,
   EmittedBlock,
   GeneratedView,
   GenerateViewResponse,
@@ -28,6 +29,7 @@ import type { ModelService } from './ModelService.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import { SkillId as SkillIdSchema } from '@braidhq/schema'
 import { ConflictError, NotFoundError, ValidationError } from '../domain/errors.js'
+import { documentsFrom, documentsMatching } from '../domain/view/documentGroups.js'
 import { argumentsFor, askedOf, formOfId, unsetRequirements } from '../domain/view/forms.js'
 import { viewPathOf, viewPathParts } from '../domain/view/viewPath.js'
 
@@ -78,6 +80,20 @@ export class ViewService {
       subjects: [...(generator.subjects ?? [])],
       forms: [...generator.forms],
     }))
+  }
+
+  /**
+   * The documents gathered under their subjects, newest written first, keeping those the text names.
+   *
+   * Matched on the name the graph gives a subject as well as its id, since the name is what a reader types.
+   */
+  async documents(workspaceId: WorkspaceId, query: string): Promise<DocumentGroup[]> {
+    const groups = documentsFrom(await this.list(workspaceId))
+    if (query.trim() === '')
+      return [...groups]
+    const model = await this.deps.modelService.getSnapshot(workspaceId)
+    const names = new Map<string, string>(model.nodes.map(node => [node.id, node.name]))
+    return documentsMatching(groups, subject => names.get(subject), query)
   }
 
   async list(workspaceId: WorkspaceId): Promise<readonly GeneratedView[]> {

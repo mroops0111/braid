@@ -386,3 +386,16 @@ describe('ViewService.read', () => {
     await expect(service.read(WORKSPACE_ID, `${UNDER}/gone.${FIXTURE_FORMAT}`)).rejects.toThrow(NotFoundError)
   })
 })
+
+describe('ViewService.documents', () => {
+  it('gathers the documents under their subjects, keeping those the text names', async () => {
+    const built = build()
+    built.viewRepository.stored = [
+      { path: `${UNDER}/ctx.orders.${FIXTURE_FORMAT}`, bytes: 10, writtenAt: '2026-01-01T00:00:00.000Z' },
+      { path: `${UNDER}/ctx.billing.${FIXTURE_FORMAT}`, bytes: 10, writtenAt: '2026-01-02T00:00:00.000Z' },
+    ]
+
+    expect((await built.service.documents(WORKSPACE_ID, '')).map(group => group.subject)).toEqual(['ctx.billing', 'ctx.orders'])
+    expect((await built.service.documents(WORKSPACE_ID, 'ORDERS')).map(group => group.subject)).toEqual(['ctx.orders'])
+  })
+})
