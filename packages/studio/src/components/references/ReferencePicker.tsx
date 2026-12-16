@@ -40,9 +40,9 @@ export function ReferencePicker({ id, kind, value, onChange, placeholder, disabl
           type="button"
           onClick={() => onChange('')}
           disabled={disabled}
-          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
-          <X className="size-3" />
+          <X className="size-3.5" />
           {t('references.picker.clearButton')}
         </button>
       </div>

@@ -1,8 +1,9 @@
 import type { SectionLevel, ShowSection } from '@braidhq/schema'
+import { decodeEntities } from '@/lib/entities'
 import { cn } from '@/lib/utils'
 
 const HEADING: Record<SectionLevel, string> = {
-  1: 'text-base font-semibold tracking-tight',
+  1: 'text-base font-semibold',
   2: 'text-sm font-semibold',
   3: 'text-xs font-semibold text-muted-foreground',
 }
@@ -18,7 +19,7 @@ const HEADING: Record<SectionLevel, string> = {
 export function ShowSectionBlock({ block }: { block: ShowSection }) {
   return (
     <header className={cn('mt-2', block.level === 1 && 'mt-6 border-t border-border pt-5 first:mt-0 first:border-0 first:pt-0')}>
-      <h2 className={cn(HEADING[block.level], 'text-foreground')}>{block.heading}</h2>
+      <h2 className={cn(HEADING[block.level], 'text-foreground')}>{decodeEntities(block.heading)}</h2>
     </header>
   )
 }

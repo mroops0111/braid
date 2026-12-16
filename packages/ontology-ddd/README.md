@@ -35,7 +35,7 @@ skills/
 
 A DDD graph reads outward from a bounded context: a `contains` edge holds its aggregates, an aggregate `accepts` commands and queries, a command `emits` events, an event `triggers` downstream work, and a policy `enacts` the command that reacts to it. Operations are `constrainedBy` rules and `performedBy` actors. A separate Context Mapping family wires bounded contexts to one another, partnership, conformist, anticorruption layer, and the rest.
 
-Editing a type here flows through the ontology contract to Studio's palette and legend, the structural and ontology-type validators, and the `GET /workspaces/:ws/ontology` API, with no change needed on those sides. `renderHint` carries further than the canvas. The document projection reads it to decide what a page covers and how it nests, so `container: true` opens a document and an `expandedUnder` chain gives its sections.
+Editing a type here flows through the ontology contract to Studio's palette and legend, the structural and ontology-type validators, and the `GET /workspaces/:ws/ontology` API, with no change needed on those sides. `renderHint` carries further than the map. The document projection reads it to decide what a page covers and how it nests, so `container: true` opens a document and an `expandedUnder` chain gives its sections.
 
 ## Boundaries
 

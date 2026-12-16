@@ -1,4 +1,4 @@
-import type { EdgeId, GraphEdge, NodeId } from '@braidhq/schema'
+import type { EdgeId, GraphEdge, GraphNode, NodeId } from '@braidhq/schema'
 
 export interface Neighborhood {
   /** Selected node and every node connected to it by one edge. Includes the selection itself. */
@@ -36,4 +36,13 @@ export function computeNeighborhood(
     }
   }
   return { neighbors, incidentEdges }
+}
+
+/**
+ * What Focus draws: the target and every node one edge from it, with the edges that touch it.
+ * Every surface that offers Focus narrows through this, so each shows the same slice.
+ */
+export function focusSlice<S extends { readonly nodes: readonly GraphNode[], readonly edges: readonly GraphEdge[] }>(source: S, target: NodeId): S {
+  const hood = computeNeighborhood(target, source.edges)
+  return { ...source, nodes: source.nodes.filter(node => hood.neighbors.has(node.id)), edges: source.edges.filter(edge => hood.incidentEdges.has(edge.id)) }
 }

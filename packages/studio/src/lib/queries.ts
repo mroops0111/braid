@@ -1,6 +1,9 @@
-import type { ReactorCycleId } from '@braidhq/schema'
+import type { CommitMeta, DocumentGroup, InboxItem, InboxResponse, ReactorCycle, ReactorCycleId, SessionGroup } from '@braidhq/schema'
+import type { InboxTab } from './inboxItems'
+import { MAX_PAGE_SIZE } from '@braidhq/schema'
 import { useQuery } from '@tanstack/react-query'
-import { api } from './api'
+import { api, ApiError } from './api'
+import { usePagedList } from './pagedList'
 
 export const queryKeys = {
   users: () => ['users'] as const,
@@ -19,26 +22,45 @@ export const queryKeys = {
   ontology: (workspaceId: string) => ['workspaces', workspaceId, 'ontology'] as const,
   nodes: (workspaceId: string) => ['workspaces', workspaceId, 'nodes'] as const,
   edges: (workspaceId: string) => ['workspaces', workspaceId, 'edges'] as const,
-  proposals: (workspaceId: string, status?: string) => ['workspaces', workspaceId, 'proposals', status ?? 'all'] as const,
-  proposalValidation: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', proposalId, 'validate'] as const,
+  inbox: (workspaceId: string) => ['workspaces', workspaceId, 'inbox'] as const,
+  inboxPages: (workspaceId: string, tab: InboxTab, scope: 'all' | 'mine') => ['workspaces', workspaceId, 'inbox', 'pages', tab, scope] as const,
+  /** Every proposal query in the workspace, for invalidating them all by prefix. */
+  proposals: (workspaceId: string) => ['workspaces', workspaceId, 'proposals'] as const,
+  proposalsByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'proposals', 'status', status] as const,
+  proposalCount: (workspaceId: string, status: string) => [...queryKeys.proposalsByStatus(workspaceId, status), 'count'] as const,
+  runPendingProposals: (workspaceId: string, runId: string) => [...queryKeys.proposalsByStatus(workspaceId, 'pending'), 'run', runId] as const,
+  proposalDetail: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId] as const,
+  proposalValidation: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId, 'validate'] as const,
   clarifications: (workspaceId: string) => ['workspaces', workspaceId, 'clarifications'] as const,
-  clarificationByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'clarifications', status] as const,
+  clarificationsByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'clarifications', 'status', status] as const,
+  clarificationCount: (workspaceId: string, status: string) => [...queryKeys.clarificationsByStatus(workspaceId, status), 'count'] as const,
   clarificationDetail: (workspaceId: string, clarificationId: string) => ['workspaces', workspaceId, 'clarifications', 'detail', clarificationId] as const,
   runs: (workspaceId: string) => ['workspaces', workspaceId, 'runs'] as const,
+  conversationPages: (workspaceId: string, skillId: string, query: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'pages', skillId, query] as const,
+  conversationDetail: (workspaceId: string, groupId: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'detail', groupId] as const,
   coverage: (workspaceId: string) => ['workspaces', workspaceId, 'coverage'] as const,
   nodeSearch: (workspaceId: string, query: string) => ['nodeSearch', workspaceId, query] as const,
   embeddingCoverage: (workspaceId: string) => ['workspaces', workspaceId, 'embeddings'] as const,
-  sessionMetadata: (workspaceId: string) => ['workspaces', workspaceId, 'runs', 'sessions'] as const,
   sessionShares: (workspaceId: string) => ['workspaces', workspaceId, 'runs', 'shares'] as const,
   history: (workspaceId: string) => ['workspaces', workspaceId, 'history'] as const,
-  historyCommit: (workspaceId: string, sha: string) => ['workspaces', workspaceId, 'history', sha] as const,
+  historyPages: (workspaceId: string) => ['workspaces', workspaceId, 'history', 'pages'] as const,
+  historyCommit: (workspaceId: string, sha: string) => ['workspaces', workspaceId, 'history', 'detail', sha] as const,
   historyModelDiff: (workspaceId: string, fromSha: string, toSha: string) =>
     ['workspaces', workspaceId, 'history', 'graph-diff', fromSha, toSha] as const,
   historyTags: (workspaceId: string) => ['workspaces', workspaceId, 'history', 'tags'] as const,
   batch: (workspaceId: string) => ['workspaces', workspaceId, 'batch'] as const,
   viewKinds: () => ['view-kinds'] as const,
   views: (workspaceId: string) => ['workspaces', workspaceId, 'views'] as const,
-  view: (workspaceId: string, path: string) => ['workspaces', workspaceId, 'views', path] as const,
+  viewDetail: (workspaceId: string, path: string) => ['workspaces', workspaceId, 'views', 'detail', path] as const,
+  documentPages: (workspaceId: string, query: string) => ['workspaces', workspaceId, 'views', 'documents', 'pages', query] as const,
+  /** Every reactor pass query in the workspace, for invalidating them all by prefix. */
+  reactorCycles: (workspaceId: string) => ['reactor-cycles', workspaceId] as const,
+  reactorCyclesLatest: (workspaceId: string) => ['reactor-cycles', workspaceId, 'latest'] as const,
+  reactorCyclePages: (workspaceId: string) => ['reactor-cycles', workspaceId, 'pages'] as const,
+  reactorCycleDetail: (workspaceId: string, cycleId: string) => ['reactor-cycles', workspaceId, 'detail', cycleId] as const,
+  ontologies: () => ['ontologies'] as const,
+  /** The key a query holds while the id it reads is missing, which keeps it apart from every real one and never runs. */
+  idle: (name: string) => ['idle', name] as const,
 }
 
 export function useUsers() {
@@ -46,7 +68,12 @@ export function useUsers() {
 }
 
 export function useMe() {
-  return useQuery({ queryKey: queryKeys.me(), queryFn: () => api.getMe() })
+  return useQuery({
+    queryKey: queryKeys.me(),
+    queryFn: () => api.getMe(),
+    // A server that answered is not asked again: a rejected token or an unknown identity will not change on retry.
+    retry: (failures, error) => !(error instanceof ApiError && error.status < 500) && failures < 3,
+  })
 }
 
 export function useAdminInvites(enabled: boolean) {
@@ -93,7 +120,7 @@ export function useAgents() {
 
 export function useWorkspaceMembers(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.workspaceMembers(workspaceId) : ['workspaceMembers', 'none'],
+    queryKey: workspaceId ? queryKeys.workspaceMembers(workspaceId) : queryKeys.idle('workspace-members'),
     queryFn: () => api.listWorkspaceMembers(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -119,7 +146,7 @@ export function useSourceLoaders() {
 
 export function useSkills(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.skills(workspaceId) : ['skills', 'none'],
+    queryKey: workspaceId ? queryKeys.skills(workspaceId) : queryKeys.idle('skills'),
     queryFn: () => api.listSkills(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -127,7 +154,7 @@ export function useSkills(workspaceId: string | undefined) {
 
 export function useModelSnapshot(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.modelSnapshot(workspaceId) : ['model', 'none'],
+    queryKey: workspaceId ? queryKeys.modelSnapshot(workspaceId) : queryKeys.idle('model-snapshot'),
     queryFn: () => api.modelSnapshot(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -141,7 +168,7 @@ export function useModelSnapshot(workspaceId: string | undefined) {
  */
 export function useEmbeddingCoverage(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: queryKeys.embeddingCoverage(workspaceId ?? 'none'),
+    queryKey: workspaceId ? queryKeys.embeddingCoverage(workspaceId) : queryKeys.idle('embedding-coverage'),
     queryFn: () => api.getEmbeddingCoverage(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -150,7 +177,7 @@ export function useEmbeddingCoverage(workspaceId: string | undefined) {
 export function useNodeSearch(workspaceId: string | undefined, query: string) {
   const trimmed = query.trim()
   return useQuery({
-    queryKey: queryKeys.nodeSearch(workspaceId ?? 'none', trimmed),
+    queryKey: workspaceId ? queryKeys.nodeSearch(workspaceId, trimmed) : queryKeys.idle('node-search'),
     queryFn: () => api.searchNodes(workspaceId!, trimmed),
     enabled: !!workspaceId && trimmed.length >= 2,
     staleTime: 30_000,
@@ -159,24 +186,34 @@ export function useNodeSearch(workspaceId: string | undefined, query: string) {
 
 export function useRuns(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.runs(workspaceId) : ['runs', 'none'],
+    queryKey: workspaceId ? queryKeys.runs(workspaceId) : queryKeys.idle('runs'),
     queryFn: () => api.listRuns(workspaceId!),
     enabled: !!workspaceId,
   })
 }
 
-export function useSessionMetadata(workspaceId: string | undefined) {
+/** One skill's conversations, a page at a time, matched on the server against `query`. */
+export function useConversations(workspaceId: string, skillId: string | undefined, query: string) {
+  return usePagedList<SessionGroup>({
+    queryKey: skillId !== undefined ? queryKeys.conversationPages(workspaceId, skillId, query) : queryKeys.idle('conversation-pages'),
+    fetchPage: offset => api.listConversations(workspaceId, { ...(skillId ? { skillId } : {}), q: query, offset }),
+    enabled: skillId !== undefined,
+  })
+}
+
+/** One conversation with every run in it, for the answer it opens on. */
+export function useSessionGroup(workspaceId: string, groupId: string | null) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.sessionMetadata(workspaceId) : ['session-metadata', 'none'],
-    queryFn: () => api.listSessionMetadata(workspaceId!),
-    enabled: !!workspaceId,
+    queryKey: groupId !== null ? queryKeys.conversationDetail(workspaceId, groupId) : queryKeys.idle('conversation-detail'),
+    queryFn: () => api.getConversation(workspaceId, groupId!),
+    enabled: groupId !== null,
   })
 }
 
 /** Who holds a read on one of the viewer's conversations, and what they were lent. */
 export function useSessionShares(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.sessionShares(workspaceId) : ['session-shares', 'none'],
+    queryKey: workspaceId ? queryKeys.sessionShares(workspaceId) : queryKeys.idle('session-shares'),
     queryFn: () => api.listSessionShares(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -184,7 +221,7 @@ export function useSessionShares(workspaceId: string | undefined) {
 
 export function useOntology(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.ontology(workspaceId) : ['ontology', 'none'],
+    queryKey: workspaceId ? queryKeys.ontology(workspaceId) : queryKeys.idle('ontology'),
     queryFn: () => api.getOntology(workspaceId!),
     enabled: !!workspaceId,
     // The ontology is plugin-bound.
@@ -196,64 +233,90 @@ export function useOntology(workspaceId: string | undefined) {
 
 export function useOntologies() {
   return useQuery({
-    queryKey: ['ontologies'] as const,
+    queryKey: queryKeys.ontologies(),
     queryFn: () => api.getOntologies(),
     // Registered plugins are fixed for a server process, so this rarely changes.
     staleTime: 60_000,
   })
 }
 
-export function useProposalsByStatus(workspaceId: string | undefined, status: string, showAll?: boolean) {
+/** How many proposals wait, read off the list's total rather than by fetching the list. */
+export function usePendingProposalCount(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? [...queryKeys.proposals(workspaceId, status), showAll ? 'all' : 'mine'] : ['proposals', 'none'],
-    queryFn: () => api.listProposals(workspaceId!, status, showAll),
+    queryKey: workspaceId ? queryKeys.proposalCount(workspaceId, 'pending') : queryKeys.idle('proposal-count'),
+    queryFn: async () => (await api.listProposals(workspaceId!, { status: 'pending', limit: 1 })).total,
     enabled: !!workspaceId,
   })
 }
 
-export function usePendingProposals(workspaceId: string | undefined) {
-  return useProposalsByStatus(workspaceId, 'pending')
+/**
+ * One run's pending proposals, whole.
+ *
+ * The list carries summaries, so each is fetched by id for its operations.
+ * A run files one proposal, so this is one extra call rather than a page of them.
+ */
+export function useRunPendingProposals(workspaceId: string, runId: string | undefined) {
+  return useQuery({
+    queryKey: runId !== undefined ? queryKeys.runPendingProposals(workspaceId, runId) : queryKeys.idle('run-pending-proposals'),
+    queryFn: async () => {
+      const { items } = await api.listProposals(workspaceId, { status: 'pending', skillRunId: runId!, limit: MAX_PAGE_SIZE })
+      return Promise.all(items.map(summary => api.getProposal(workspaceId, summary.id)))
+    },
+    enabled: runId !== undefined,
+  })
+}
+
+export function useProposal(workspaceId: string, proposalId: string | null) {
+  return useQuery({
+    queryKey: proposalId !== null ? queryKeys.proposalDetail(workspaceId, proposalId) : queryKeys.idle('proposal-detail'),
+    queryFn: () => api.getProposal(workspaceId, proposalId!),
+    enabled: proposalId !== null,
+  })
+}
+
+/** The review queue, a page at a time, with how many of each kind wait. */
+export function useInbox(workspaceId: string, tab: InboxTab, showAll: boolean) {
+  return usePagedList<InboxItem, InboxResponse>({
+    queryKey: queryKeys.inboxPages(workspaceId, tab, showAll ? 'all' : 'mine'),
+    fetchPage: offset => api.listInbox(workspaceId, { ...(tab === 'all' ? {} : { kind: tab }), showAll, offset }),
+  })
 }
 
 export function useProposalValidation(workspaceId: string, proposalId: string | null) {
   return useQuery({
-    queryKey: proposalId ? queryKeys.proposalValidation(workspaceId, proposalId) : ['proposal-validation', 'none'],
+    queryKey: proposalId ? queryKeys.proposalValidation(workspaceId, proposalId) : queryKeys.idle('proposal-validation'),
     queryFn: () => api.validateProposal(workspaceId, proposalId!),
     enabled: !!proposalId,
   })
 }
 
-export function useClarificationByStatus(workspaceId: string | undefined, status: string, showAll?: boolean) {
+/** How many clarifications stand at one status, read off the list's total rather than by fetching the list. */
+export function useClarificationCount(workspaceId: string | undefined, status: string) {
   return useQuery({
-    queryKey: workspaceId ? [...queryKeys.clarificationByStatus(workspaceId, status), showAll ? 'all' : 'mine'] : ['clarifications', 'none'],
-    queryFn: () => api.listClarification(workspaceId!, status, showAll),
+    queryKey: workspaceId ? queryKeys.clarificationCount(workspaceId, status) : queryKeys.idle('clarification-count'),
+    queryFn: async () => (await api.listClarification(workspaceId!, { status, limit: 1 })).total,
     enabled: !!workspaceId,
   })
 }
 
-export function usePendingClarification(workspaceId: string | undefined) {
-  return useClarificationByStatus(workspaceId, 'pending')
-}
-
 export function useClarificationDetail(workspaceId: string, clarificationId: string | null) {
   return useQuery({
-    queryKey: clarificationId ? queryKeys.clarificationDetail(workspaceId, clarificationId) : ['clarifications-detail', 'none'],
+    queryKey: clarificationId ? queryKeys.clarificationDetail(workspaceId, clarificationId) : queryKeys.idle('clarification-detail'),
     queryFn: () => api.getClarification(workspaceId, clarificationId!),
     enabled: !!clarificationId,
   })
 }
 
-export function useHistory(workspaceId: string | undefined) {
-  return useQuery({
-    queryKey: workspaceId ? queryKeys.history(workspaceId) : ['history', 'none'],
-    queryFn: () => api.listHistory(workspaceId!),
-    enabled: !!workspaceId,
+export function useHistory(workspaceId: string) {
+  return usePagedList<CommitMeta>({
+    queryKey: queryKeys.historyPages(workspaceId),
+    fetchPage: offset => api.listHistory(workspaceId, { offset }),
   })
 }
 
 export function useHistoryCommit(workspaceId: string, sha: string | null) {
   return useQuery({
-    queryKey: sha ? queryKeys.historyCommit(workspaceId, sha) : ['history-commit', 'none'],
+    queryKey: sha ? queryKeys.historyCommit(workspaceId, sha) : queryKeys.idle('history-commit'),
     queryFn: () => api.getCommit(workspaceId, sha as never),
     enabled: !!sha,
   })
@@ -264,7 +327,7 @@ export function useCommitModelDiff(workspaceId: string, fromSha: string | null, 
   return useQuery({
     queryKey: enabled
       ? queryKeys.historyModelDiff(workspaceId, fromSha, toSha)
-      : ['history-graph-diff', 'none'],
+      : queryKeys.idle('history-graph-diff'),
     queryFn: () => api.getCommitModelDiff(workspaceId, fromSha as never, toSha as never),
     enabled,
   })
@@ -272,7 +335,7 @@ export function useCommitModelDiff(workspaceId: string, fromSha: string | null, 
 
 export function useHistoryTags(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.historyTags(workspaceId) : ['history-tags', 'none'],
+    queryKey: workspaceId ? queryKeys.historyTags(workspaceId) : queryKeys.idle('history-tags'),
     queryFn: () => api.listHistoryTags(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -280,7 +343,7 @@ export function useHistoryTags(workspaceId: string | undefined) {
 
 export function useBatchStatus(workspaceId: string | undefined) {
   return useQuery({
-    queryKey: workspaceId ? queryKeys.batch(workspaceId) : ['batch', 'none'],
+    queryKey: workspaceId ? queryKeys.batch(workspaceId) : queryKeys.idle('batch'),
     queryFn: () => api.getBatchStatus(workspaceId!),
     enabled: !!workspaceId,
   })
@@ -298,23 +361,32 @@ export function useBatchStatus(workspaceId: string | undefined) {
  */
 export function useCoverage(workspaceId: string | null | undefined) {
   return useQuery({
-    queryKey: queryKeys.coverage(workspaceId ?? ''),
+    queryKey: workspaceId ? queryKeys.coverage(workspaceId) : queryKeys.idle('coverage'),
     queryFn: () => api.getCoverageBoard(workspaceId!),
     enabled: !!workspaceId,
   })
 }
 
+/** The newest reactor passes, the first page only, which is where a pass still under way sits. */
 export function useReactorCycles(workspaceId: string | null | undefined) {
   return useQuery({
-    queryKey: ['reactor-cycles', workspaceId ?? null],
+    queryKey: workspaceId ? queryKeys.reactorCyclesLatest(workspaceId) : queryKeys.idle('reactor-cycles-latest'),
     queryFn: () => api.listReactorCycles(workspaceId!),
     enabled: !!workspaceId,
   })
 }
 
+/** Every reactor pass, a page at a time, for the Activity list. */
+export function usePagedReactorCycles(workspaceId: string) {
+  return usePagedList<ReactorCycle>({
+    queryKey: queryKeys.reactorCyclePages(workspaceId),
+    fetchPage: offset => api.listReactorCycles(workspaceId, { offset }),
+  })
+}
+
 export function useReactorCycle(workspaceId: string | null | undefined, cycleId: ReactorCycleId | null) {
   return useQuery({
-    queryKey: ['reactor-cycles', workspaceId ?? null, cycleId],
+    queryKey: workspaceId && cycleId !== null ? queryKeys.reactorCycleDetail(workspaceId, cycleId) : queryKeys.idle('reactor-cycle-detail'),
     queryFn: () => api.getReactorCycle(workspaceId!, cycleId!),
     enabled: !!workspaceId && cycleId !== null,
   })
@@ -324,18 +396,19 @@ export function useViewKinds() {
   return useQuery({ queryKey: queryKeys.viewKinds(), queryFn: () => api.listViewKinds() })
 }
 
-export function useViews(workspaceId: string) {
-  return useQuery({
-    queryKey: queryKeys.views(workspaceId),
-    queryFn: () => api.listViews(workspaceId),
+/** The documents gathered under their subjects, a page at a time, matched on the server against `query`. */
+export function useDocuments(workspaceId: string, query: string) {
+  return usePagedList<DocumentGroup>({
+    queryKey: workspaceId ? queryKeys.documentPages(workspaceId, query) : queryKeys.idle('document-pages'),
+    fetchPage: offset => api.listDocuments(workspaceId, { q: query, offset }),
     enabled: workspaceId !== '',
   })
 }
 
 export function useView(workspaceId: string, path: string | undefined) {
   return useQuery({
-    queryKey: queryKeys.view(workspaceId, path ?? ''),
-    queryFn: () => api.readView(workspaceId, path ?? ''),
+    queryKey: workspaceId && path !== undefined ? queryKeys.viewDetail(workspaceId, path) : queryKeys.idle('view-detail'),
+    queryFn: () => api.readView(workspaceId, path!),
     enabled: workspaceId !== '' && path !== undefined,
   })
 }

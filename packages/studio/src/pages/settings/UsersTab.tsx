@@ -8,10 +8,10 @@ import { ArmedConfirmBar } from '@/components/ArmedConfirmBar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
 import { humaniseApiError } from '@/lib/errors'
 import { queryKeys, useAdminInvites, useAdminUsers, useMe } from '@/lib/queries'
+import { Field, FormPlate, SELECT_CLASS, SettingsSection } from './SettingsForm'
 
 function isPlausibleEmail(value: string): boolean {
   if (/\s/.test(value))
@@ -24,9 +24,28 @@ function isPlausibleEmail(value: string): boolean {
   return dot > 0 && dot < domain.length - 1
 }
 
+type ServerRole = AdminUser['serverRole']
+type WorkspaceRole = AdminUser['workspaces'][number]['role']
+
+/** A server role by its translated name, never its code. */
+function useServerRoleLabel(): (role: ServerRole) => string {
+  const { t } = useTranslation()
+  return role => role === 'admin' ? t('admin.users.roleAdmin') : t('admin.users.roleUser')
+}
+
+/** A workspace role by the name the workspace details sheet gives it. */
+function useWorkspaceRoleLabel(): (role: WorkspaceRole) => string {
+  const { t } = useTranslation()
+  return role => role === 'owner'
+    ? t('workspace.details.roleOwner')
+    : role === 'maintainer'
+      ? t('workspace.details.roleMaintainer')
+      : t('workspace.details.roleGuest')
+}
+
 export function UsersTab() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-10">
       <InvitesSection />
       <UsersSection />
     </div>
@@ -36,30 +55,37 @@ export function UsersTab() {
 function InvitesSection() {
   const { t } = useTranslation()
   const { data, isLoading, error } = useAdminInvites(true)
+  const [adding, setAdding] = useState(false)
   return (
-    <section className="space-y-2">
-      <h2 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {t('admin.users.pendingInvitations')}
-      </h2>
-      {error && <p className="text-2xs text-destructive">{humaniseApiError(error)}</p>}
+    <SettingsSection
+      title={t('admin.users.pendingInvitations')}
+      action={!adding && (
+        <Button variant="ghost" size="sm" onClick={() => setAdding(true)} className="h-8 text-xs">
+          <Plus className="size-3.5" />
+          {t('admin.users.addInvitationButton')}
+        </Button>
+      )}
+    >
+      {error && <p className="text-xs text-danger-ink">{humaniseApiError(error)}</p>}
       {isLoading
-        ? <p className="text-2xs text-muted-foreground">{t('common.loading')}</p>
+        ? <p className="text-xs text-muted-foreground">{t('common.loading')}</p>
         : data && data.items.length === 0
-          ? <p className="text-2xs text-muted-foreground">{t('admin.users.emptyDescription')}</p>
+          ? <p className="text-xs text-muted-foreground">{t('admin.users.emptyDescription')}</p>
           : (
-              <ul className="space-y-1">
+              <ul className="overflow-hidden rounded-md border border-border bg-card">
                 {data?.items.map(invite => (
                   <InviteRow key={invite.email} email={invite.email} role={invite.serverRole} />
                 ))}
               </ul>
             )}
-      <AddInviteForm />
-    </section>
+      {adding && <AddInviteForm onClose={() => setAdding(false)} />}
+    </SettingsSection>
   )
 }
 
-function InviteRow({ email, role }: { email: string, role: 'admin' | 'user' }) {
+function InviteRow({ email, role }: { email: string, role: ServerRole }) {
   const { t } = useTranslation()
+  const roleLabel = useServerRoleLabel()
   const qc = useQueryClient()
   const [armed, setArmed] = useState(false)
   const revoke = useMutation({
@@ -69,69 +95,62 @@ function InviteRow({ email, role }: { email: string, role: 'admin' | 'user' }) {
     },
   })
   return (
-    <li className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs">
-      <span className="truncate font-mono">{email}</span>
-      <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">
-        {role}
-      </Badge>
-      <div className="ml-auto flex items-center gap-1">
-        {armed
-          ? (
-              <>
-                <Button variant="ghost" size="sm" className="h-7 text-2xs" onClick={() => setArmed(false)}>
-                  {t('common.cancel')}
-                </Button>
-                <Button
-                  size="sm"
-                  className="h-7 text-2xs bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  onClick={() => revoke.mutate()}
-                  disabled={revoke.isPending}
-                >
-                  {t('admin.users.revokeButton')}
-                </Button>
-              </>
-            )
-          : (
-              <Button
-                variant="ghost"
-                size="icon"
-                title={t('admin.users.revokeInvitation')}
-                aria-label={t('admin.users.revokeInvitation')}
-                className="text-destructive hover:text-destructive"
-                onClick={() => setArmed(true)}
-              >
-                <Trash2 />
-              </Button>
-            )}
+    <li className="border-b border-border px-3 py-2 text-xs last:border-b-0">
+      <div className="flex min-h-9 flex-wrap items-center gap-2">
+        <span className="min-w-0 truncate font-mono">{email}</span>
+        <Badge variant="outline" className="text-2xs text-muted-foreground">
+          {roleLabel(role)}
+        </Badge>
+        {!armed && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title={t('admin.users.revokeInvitation')}
+            aria-label={t('admin.users.revokeInvitation')}
+            className="ml-auto text-danger-ink hover:bg-danger-muted hover:text-danger-ink"
+            onClick={() => setArmed(true)}
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        )}
       </div>
+      {armed && (
+        <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-2">
+          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setArmed(false)}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            className="h-8 text-xs"
+            onClick={() => revoke.mutate()}
+            disabled={revoke.isPending}
+          >
+            {t('admin.users.revokeButton')}
+          </Button>
+        </div>
+      )}
     </li>
   )
 }
 
-function AddInviteForm() {
+function AddInviteForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
+  const roleLabel = useServerRoleLabel()
   const qc = useQueryClient()
-  const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<'user' | 'admin'>('user')
+  const [role, setRole] = useState<ServerRole>('user')
   const [error, setError] = useState<string | null>(null)
   const add = useMutation({
     mutationFn: () => api.addInvite({ email: email.trim().toLowerCase(), serverRole: role }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.adminInvites() })
-      reset()
+      onClose()
     },
     onError: (err) => {
       setError(humaniseApiError(err))
     },
   })
-
-  function reset() {
-    setEmail('')
-    setRole('user')
-    setError(null)
-    setOpen(false)
-  }
 
   function submit() {
     setError(null)
@@ -143,48 +162,42 @@ function AddInviteForm() {
     add.mutate()
   }
 
-  if (!open) {
-    return (
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)} className="h-7 text-2xs">
-        <Plus className="mr-1 size-3" />
-        {t('admin.users.addInvitationButton')}
-      </Button>
-    )
-  }
   return (
-    <section className="space-y-3 rounded-md border border-border p-3">
-      <h3 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{t('admin.users.newInvitation')}</h3>
-      <div className="space-y-2">
-        <Label htmlFor="invite-email" className="text-xs">{t('admin.users.email')}</Label>
+    <FormPlate
+      title={t('admin.users.newInvitation')}
+      footer={(
+        <>
+          <Button variant="ghost" size="sm" onClick={onClose} disabled={add.isPending}>{t('common.cancel')}</Button>
+          <Button size="sm" onClick={submit} disabled={add.isPending}>
+            {add.isPending && <Loader2 className="size-3.5 animate-spin" />}
+            {add.isPending ? t('common.saving') : t('common.save')}
+          </Button>
+        </>
+      )}
+    >
+      <Field label={t('admin.users.email')} htmlFor="invite-email" error={error}>
         <Input
           id="invite-email"
+          type="email"
           autoFocus
           placeholder={t('admin.users.invitationEmailPlaceholder')}
           value={email}
+          aria-invalid={error !== null || undefined}
           onChange={e => setEmail(e.target.value)}
         />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="invite-role" className="text-xs">{t('admin.users.initialServerRole')}</Label>
+      </Field>
+      <Field label={t('admin.users.initialServerRole')} htmlFor="invite-role">
         <select
           id="invite-role"
           value={role}
-          onChange={e => setRole(e.target.value as 'user' | 'admin')}
-          className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs"
+          onChange={e => setRole(e.target.value as ServerRole)}
+          className={SELECT_CLASS}
         >
-          <option value="user">user</option>
-          <option value="admin">admin</option>
+          <option value="user">{roleLabel('user')}</option>
+          <option value="admin">{roleLabel('admin')}</option>
         </select>
-      </div>
-      {error && <p className="text-2xs text-destructive">{error}</p>}
-      <div className="flex gap-2">
-        <Button variant="ghost" size="sm" onClick={reset} className="flex-1" disabled={add.isPending}>{t('common.cancel')}</Button>
-        <Button size="sm" onClick={submit} className="flex-1" disabled={add.isPending}>
-          {add.isPending && <Loader2 className="mr-1 size-3 animate-spin" />}
-          {add.isPending ? t('common.saving') : t('common.save')}
-        </Button>
-      </div>
-    </section>
+      </Field>
+    </FormPlate>
   )
 }
 
@@ -194,21 +207,22 @@ function UsersSection() {
   const { data: me } = useMe()
   const sorted = data ? sortUsers(data.items, me?.id) : []
   return (
-    <section className="space-y-2">
-      <h2 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {t('admin.users.title')}
-      </h2>
+    <SettingsSection title={t('admin.users.title')}>
       {isLoading
-        ? <p className="text-2xs text-muted-foreground">{t('common.loading')}</p>
+        ? <p className="text-xs text-muted-foreground">{t('common.loading')}</p>
         : (
-            <div className="overflow-hidden rounded-md border border-border">
-              <table className="w-full text-xs">
+            // A table this wide scrolls sideways inside its own box in a narrow window, rather than crushing its columns.
+            // `relative` makes the box the containing block of the visually hidden header,
+            // which otherwise positions against the page and widens it by the table's overflow.
+            <div className="relative overflow-x-auto rounded-md border border-border bg-card scrollbar-thin">
+              <table className="w-full min-w-[28rem] text-xs">
                 <thead>
-                  <tr className="border-b border-border bg-card/40 text-left text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <th className="px-3 py-1.5">{t('admin.users.columnUser')}</th>
-                    <th className="px-3 py-1.5">{t('common.role')}</th>
-                    <th className="px-3 py-1.5">{t('admin.users.columnWorkspaces')}</th>
-                    <th className="px-3 py-1.5" />
+                  <tr className="border-b border-rule text-left text-xs font-medium text-muted-foreground">
+                    <th className="px-3 py-2 font-medium">{t('admin.users.columnUser')}</th>
+                    <th className="px-3 py-2 font-medium">{t('common.role')}</th>
+                    <th className="px-3 py-2 font-medium">{t('admin.users.columnWorkspaces')}</th>
+                    {/* Pinned to the right edge, so the actions stay in reach while the wider columns scroll under them. */}
+                    <th className="sticky right-0 bg-card px-3 py-2 font-medium"><span className="sr-only">{t('common.actions')}</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -224,23 +238,24 @@ function UsersSection() {
               </table>
             </div>
           )}
-    </section>
+    </SettingsSection>
   )
 }
 
 function WorkspaceList({ workspaces }: { workspaces: AdminUser['workspaces'] }) {
   const { t } = useTranslation()
+  const roleLabel = useWorkspaceRoleLabel()
   if (workspaces.length === 0)
-    return <span className="text-2xs text-muted-foreground/60">{t('common.none')}</span>
+    return <span className="text-2xs text-muted-foreground">{t('common.none')}</span>
   return (
     <ul className="flex flex-wrap gap-1">
       {workspaces.map(w => (
         <li
           key={w.workspaceId}
-          className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-2xs"
+          className="inline-flex items-center gap-1.5 rounded-sm border border-border px-1.5 py-0.5 text-2xs"
         >
-          <span className="font-mono text-foreground/80">{w.workspaceId}</span>
-          <span className="uppercase tracking-wider text-muted-foreground/70">{w.role}</span>
+          <span className="font-mono text-foreground">{w.workspaceId}</span>
+          <span className="text-muted-foreground">{roleLabel(w.role)}</span>
         </li>
       ))}
     </ul>
@@ -267,6 +282,7 @@ function sortUsers(users: AdminUser[], myId: string | undefined): AdminUser[] {
 
 function UserRow({ user, isMe, isLast }: { user: AdminUser, isMe: boolean, isLast: boolean }) {
   const { t } = useTranslation()
+  const roleLabel = useServerRoleLabel()
   const qc = useQueryClient()
   const [armedAction, setArmedAction] = useState<'role' | 'delete' | null>(null)
   const flip = useMutation({
@@ -297,14 +313,14 @@ function UserRow({ user, isMe, isLast }: { user: AdminUser, isMe: boolean, isLas
       <tr className={rowClass}>
         <td className="px-3 py-2">
           <div className="flex items-center gap-1.5">
-            <span className="font-medium">{user.displayName}</span>
+            <span className="font-semibold">{user.displayName}</span>
             {isMe && (
-              <Badge variant="outline" className="bg-primary/15 text-2xs uppercase tracking-wider text-primary">
+              <Badge variant="outline" className="border-rule text-2xs text-foreground">
                 {t('admin.users.currentUserLabel')}
               </Badge>
             )}
             {isServiceAccount && (
-              <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">
+              <Badge variant="outline" className="text-2xs text-muted-foreground">
                 {t('admin.users.serviceAccountLabel')}
               </Badge>
             )}
@@ -314,24 +330,22 @@ function UserRow({ user, isMe, isLast }: { user: AdminUser, isMe: boolean, isLas
         <td className="px-3 py-2">
           <Badge
             variant="outline"
-            className={`gap-0.5 text-2xs uppercase tracking-wider ${
-              user.serverRole === 'admin' ? 'bg-primary/15 text-primary' : 'text-muted-foreground'
-            }`}
+            className={`text-2xs ${user.serverRole === 'admin' ? 'text-foreground' : 'text-muted-foreground'}`}
           >
-            {user.serverRole === 'admin' && <Shield className="size-2.5" />}
-            {user.serverRole}
+            {user.serverRole === 'admin' && <Shield className="size-3.5" />}
+            {roleLabel(user.serverRole)}
           </Badge>
         </td>
         <td className="px-3 py-2">
           <WorkspaceList workspaces={user.workspaces} />
         </td>
-        <td className="px-3 py-2 text-right">
+        <td className="sticky right-0 bg-card px-3 py-2 text-right">
           {!canManage
             ? null
             : (
                 <DropdownPrimitive.Root>
                   <DropdownPrimitive.Trigger asChild>
-                    <Button variant="ghost" size="icon" className="size-7" title={t('admin.users.userActions')} aria-label={t('admin.users.userActions')}>
+                    <Button variant="ghost" size="icon-sm" title={t('admin.users.userActions')} aria-label={t('admin.users.userActions')}>
                       <MoreHorizontal className="size-3.5" />
                     </Button>
                   </DropdownPrimitive.Trigger>
@@ -345,15 +359,15 @@ function UserRow({ user, isMe, isLast }: { user: AdminUser, isMe: boolean, isLas
                         className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none hover:bg-accent focus:bg-accent"
                         onSelect={() => setArmedAction('role')}
                       >
-                        <ChevronDown className="size-3" />
+                        <ChevronDown className="size-3.5" />
                         {nextRoleLabel}
                       </DropdownPrimitive.Item>
                       <DropdownPrimitive.Separator className="my-1 h-px bg-border" />
                       <DropdownPrimitive.Item
-                        className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-destructive outline-none hover:bg-destructive/10 focus:bg-destructive/10"
+                        className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-danger-ink outline-none hover:bg-danger-muted focus:bg-danger-muted"
                         onSelect={() => setArmedAction('delete')}
                       >
-                        <Trash2 className="size-3" />
+                        <Trash2 className="size-3.5" />
                         {t('admin.users.deleteUserButton')}
                       </DropdownPrimitive.Item>
                     </DropdownPrimitive.Content>
@@ -363,12 +377,12 @@ function UserRow({ user, isMe, isLast }: { user: AdminUser, isMe: boolean, isLas
         </td>
       </tr>
       {armedAction && canManage && (
-        <tr className="border-b border-border bg-muted/30">
+        <tr className="border-b border-border bg-muted/40">
           <td colSpan={4} className="px-3 py-2">
             {armedAction === 'role'
               ? (
                   <ArmedConfirmBar
-                    message={t('admin.users.setRoleConfirm', { name: user.displayName, role: nextRole })}
+                    message={t('admin.users.setRoleConfirm', { name: user.displayName, role: roleLabel(nextRole) })}
                     confirmLabel={flip.isPending ? t('common.saving') : nextRoleLabel}
                     confirmTone="primary"
                     disabled={flip.isPending}

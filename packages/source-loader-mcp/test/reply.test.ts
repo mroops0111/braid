@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 import { assertNotError, payloadOf } from '../src/client.js'
 import { interpolateEnv, McpLoaderConfig, readPath } from '../src/config.js'
 import { renderItem, toFilename } from '../src/item.js'
@@ -84,10 +85,28 @@ describe('rendering one item', () => {
     expect(item.updatedAt).toBe('')
   })
 
-  it('drops a nested value rather than serialising it', () => {
-    const item = renderItem({ id: 1, author: { name: 'ana' }, state: 'open' }, config)
-    expect(item.markdown).toContain('state: open')
-    expect(item.markdown).not.toContain('ana')
+  it('carries a list and a nested record, not only scalars', () => {
+    const item = renderItem({ id: 1, labels: ['bug', 'ui'], author: { name: 'ana' }, state: 'open' }, config)
+    expect(parseFrontmatter(item.markdown)).toEqual({
+      author: { name: 'ana' },
+      id: '1',
+      labels: ['bug', 'ui'],
+      state: 'open',
+    })
+  })
+
+  it('renders the same bytes whatever order the server sends keys in, and keeps list order', () => {
+    const first = renderItem({ id: 1, editions: [{ name: 'b', at: 2 }, { name: 'a', at: 1 }] }, config)
+    const second = renderItem({ editions: [{ at: 2, name: 'b' }, { at: 1, name: 'a' }], id: 1 }, config)
+    expect(second.markdown).toBe(first.markdown)
+    expect(parseFrontmatter(first.markdown).editions).toEqual([{ at: 2, name: 'b' }, { at: 1, name: 'a' }])
+  })
+
+  it('leaves out only the body, keeping what sits beside it', () => {
+    const nested = McpLoaderConfig.parse({ url: 'https://gateway.internal/mcp', item: { body: 'content.text' } })
+    const item = renderItem({ id: 1, content: { text: 'The body.', format: 'markdown' } }, nested)
+    expect(parseFrontmatter(item.markdown)).toEqual({ content: { format: 'markdown' }, id: '1' })
+    expect(item.markdown.endsWith('The body.\n')).toBe(true)
   })
 })
 
@@ -101,3 +120,10 @@ describe('interpolating the environment', () => {
     expect(interpolateEnv('${A}/${A}', { A: 'x' })).toBe('x/x')
   })
 })
+
+function parseFrontmatter(markdown: string): Record<string, unknown> {
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(markdown)
+  if (!match)
+    throw new Error('no frontmatter')
+  return parseYaml(match[1] ?? '') as Record<string, unknown>
+}

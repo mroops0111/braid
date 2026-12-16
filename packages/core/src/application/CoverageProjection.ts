@@ -47,7 +47,7 @@ export interface UnitFacts {
   readonly awaitingDecision: boolean
   readonly failed: boolean
   readonly sourceChanged: boolean
-  readonly conflicted: boolean
+  readonly drifted: boolean
   readonly covered: boolean
 }
 
@@ -177,7 +177,7 @@ function buildCard(context: CardContext): CoverageCard {
     sourceChanged: incorporated !== undefined
       && context.observation !== undefined
       && context.observation.lastObservedSha !== incorporated.sha,
-    conflicted: drifts.length > 0,
+    drifted: drifts.length > 0,
     // The graph is itself the evidence of incorporation.
     // A node citing this document is the model having taken it in,
     // whether or not the proposal recorded which version it read.
@@ -210,7 +210,7 @@ function keyOf(sourceId: string, path: string): string {
  * The one state a card shows, from everything true of it.
  *
  * Ordered by `COVERAGE_STATE_PRECEDENCE`, never by whichever check runs first.
- * A unit can be both changed at source and holding a conflict, and it lands in the same column every time.
+ * A unit can be both changed at source and carrying drift, and it lands in the same column every time.
  */
 function pick(facts: UnitFacts): CoverageState {
   for (const state of COVERAGE_STATE_PRECEDENCE) {

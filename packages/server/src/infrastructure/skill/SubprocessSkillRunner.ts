@@ -1,5 +1,6 @@
 import type {
   AgentBinding,
+  DiscardedDraft,
   RunRepository,
   SkillEventListener,
   SkillManifest,
@@ -17,12 +18,16 @@ import type { RunOutputGate } from './RunOutputGate.js'
 import type { RunTokenRegistry } from './RunTokenRegistry.js'
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { carriedEvents, ConflictError, describeViolations, newBlockId, newSkillRunId, NotFoundError, restateRunId, runScope, ServiceUnavailableError, validateOutput } from '@braidhq/core'
+import { carriedEvents, ConflictError, createLogger, describeViolations, newBlockId, newSkillRunId, NotFoundError, restateRunId, runScope, ServiceUnavailableError, validateOutput } from '@braidhq/core'
 import { AbsolutePath as AbsolutePathSchema, localize, McpServerId, rendersBlocks, settleOutputForm, settleRenderCalls, SkillEvent as SkillEventSchema, SkillRunId as SkillRunIdSchema, splitSkillId } from '@braidhq/schema'
 import { sessionDirPath } from '../_shared/paths.js'
+import { GATEWAY_REQUIREMENT } from '../mcp/mcpGatewaySettings.js'
 import { type AsyncQueue, createAsyncQueue } from './asyncQueue.js'
 import { BUILTIN_SKILL_NAMESPACE } from './FsSkillRegistry.js'
 import { attachOutputBuffers, type LineParser } from './subprocessEventStream.js'
+
+// Teardown has no run left to report to, so what goes wrong there goes to the server log.
+const runnerLog = createLogger('server').child({ mod: 'skill-runner' })
 
 export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
 
@@ -64,7 +69,7 @@ export interface SubprocessSkillRunnerDeps {
   /**
    * Enables the built-in `braid-core` MCP gateway.
    * When set, every spawned skill gets a stdio MCP server entry,
-   * running `<uvxBin> openapi-mcp-gateway --spec <specUrl> --transport stdio`.
+   * running `<uvxBin> --from <GATEWAY_REQUIREMENT> openapi-mcp-gateway --spec <specUrl> --transport stdio`.
    * claude spawns the gateway as a per-session child.
    * The gateway fetches the OpenAPI spec from `specUrl`,
    * and exposes the REST surface as MCP tools such as `braid_search_nodes`.
@@ -95,6 +100,11 @@ export interface SubprocessSkillRunnerDeps {
    */
   readonly outputGate?: RunOutputGate
   /**
+   * Throws away a run's unsubmitted proposal drafts when the run ends, naming those that held changes.
+   * Absent where nothing drafts, such as a composition without the draft routes.
+   */
+  readonly discardRunDrafts?: (runId: SkillRunId) => Promise<readonly DiscardedDraft[]>
+  /**
    * Optional pub/sub for workspace-scoped notifications.
    * Studio uses it to invalidate run and proposal lists live, without polling.
    * Tests can leave this undefined.
@@ -112,6 +122,11 @@ export interface SubprocessSkillRunnerDeps {
    * Absent means a product whose readers do not split, and then nothing about audiences is required or injected.
    */
   readonly resolveAudiences?: (workspace: Workspace) => readonly AudienceDescriptor[]
+  /**
+   * Renders the workspace's writing style, which the session holds as a file a prompt reads.
+   * Rendered when the session is built, so a run reads the style its proposals are checked against.
+   */
+  readonly renderWritingStyle?: (workspace: Workspace) => Promise<string>
 }
 
 interface ActiveRun {
@@ -191,6 +206,8 @@ export class SubprocessSkillRunner implements SkillRunner {
       declaredCalls: manifest.frontmatter.braid.output?.calls,
     })
     const gatewayArgs = [
+      '--from',
+      GATEWAY_REQUIREMENT,
       'openapi-mcp-gateway',
       '--spec',
       this.deps.coreGateway?.specUrlFor(toolSurface, outputForm, renderCalls) ?? '',
@@ -273,6 +290,8 @@ export class SubprocessSkillRunner implements SkillRunner {
         ...this.audiencesEnv(workspace),
         // Absolute paths to the reference docs a prompt may Read, so no SKILL.md carries a location of its own.
         ...this.referenceEnv(workspace, skillId, sessionDir),
+        // The workspace's writing style, rendered from the config the server checks descriptions against.
+        ...this.writingStyleEnv(sessionDir),
         // The form this run was settled on, told rather than left to be inferred.
         // The spec is what enforces it, since the operations are genuinely absent.
         // A prompt left to notice their absence goes looking for them,
@@ -458,7 +477,7 @@ export class SubprocessSkillRunner implements SkillRunner {
 
   private probeGateway(spawnFn: SpawnFn, uvxBin: string, specUrl: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const child = spawnFn(uvxBin, ['openapi-mcp-gateway', '--spec', specUrl, '--dry-run'], { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawnFn(uvxBin, ['--from', GATEWAY_REQUIREMENT, 'openapi-mcp-gateway', '--spec', specUrl, '--dry-run'], { stdio: ['ignore', 'pipe', 'pipe'] })
       let output = ''
       const collect = (chunk: string): void => {
         output += chunk
@@ -549,6 +568,25 @@ export class SubprocessSkillRunner implements SkillRunner {
           await this.deps.runRepository.saveRecord(input.workspace, record)
         }
         if (event.type === 'completed') {
+          // Said before the completion, so the run reads as one that failed to hand its work over.
+          // A cleanup that fails must not keep the run from completing, so it is reported as the run's error rather than thrown.
+          const lost = await this.deps.discardRunDrafts?.(input.runId).catch(async (error: unknown) => {
+            sawError = true
+            await this.emit(input.workspace, input.runId, SkillEventSchema.parse({
+              type: 'error',
+              message: `Clearing the run's unsubmitted proposal drafts failed as the run completed, so any draft that held changes went unreported: ${error instanceof Error ? error.message : String(error)}`,
+              at: event.at,
+            }))
+            return []
+          }) ?? []
+          for (const draft of lost) {
+            sawError = true
+            await this.emit(input.workspace, input.runId, SkillEventSchema.parse({
+              type: 'error',
+              message: `The run ended without submitting or discarding draft "${draft.id}", which held ${draft.changeCount} ${draft.changeCount === 1 ? 'change' : 'changes'}. None of it reached review.`,
+              at: event.at,
+            }))
+          }
           record = { ...record, completedAt: event.at, exitCode: event.exitCode }
           exitCode = event.exitCode
           await this.deps.runRepository.saveRecord(input.workspace, record)
@@ -565,6 +603,8 @@ export class SubprocessSkillRunner implements SkillRunner {
       this.deps.agentCredentials?.release(input.runId)
       this.deps.runTokens?.revoke(input.runId)
       this.deps.outputGate?.close(input.runId)
+      // A run that never reached its completion still leaves no draft behind. Reporting it happened above, if it could.
+      await this.deps.discardRunDrafts?.(input.runId).catch((error: unknown) => runnerLog.warn({ err: error, runId: input.runId }, 'could not clear the run\'s proposal drafts'))
       this.deps.eventBus?.publish({
         type: 'run.completed',
         workspaceId: input.workspace.id,
@@ -778,7 +818,17 @@ export class SubprocessSkillRunner implements SkillRunner {
       }
     }
 
+    if (this.deps.renderWritingStyle) {
+      await mkdir(sessionDir, { recursive: true })
+      await writeFile(this.writingStylePath(sessionDir), await this.deps.renderWritingStyle(workspace), 'utf-8')
+    }
+
     return sessionDir
+  }
+
+  // Where a session holds its workspace's writing style, beside the bundles rather than inside one namespace's.
+  private writingStylePath(sessionDir: string): string {
+    return join(sessionDir, 'writing-style.md')
   }
 
   private skillBundleDir(sessionDir: string, namespace: string): string {
@@ -857,6 +907,14 @@ export class SubprocessSkillRunner implements SkillRunner {
       unitBearing: role.unitBearing === true,
     }))
     return { BRAID_SOURCE_ROLES: JSON.stringify(wire) }
+  }
+
+  /**
+   * Where the session's writing style is, so the prompt reads the same style the server checks.
+   * Empty when no renderer is wired, since then no guide was written.
+   */
+  private writingStyleEnv(sessionDir: string): Record<string, string> {
+    return this.deps.renderWritingStyle ? { BRAID_WRITING_STYLE: this.writingStylePath(sessionDir) } : {}
   }
 
   /** The readers this workspace splits an answer for, as the prompt's vocabulary. */

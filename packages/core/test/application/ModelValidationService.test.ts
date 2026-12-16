@@ -6,9 +6,9 @@ import type {
   ValidationIssue,
 } from '@braidhq/schema'
 import type { OntologyValidator } from '../../src/index.js'
-import { makeOntology, makeWorkspace } from '@braidhq/test-utils'
+import { makeEdge, makeNode, makeOntology, makeWorkspace } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { ModelValidationService, PluginRegistry } from '../../src/index.js'
+import { ModelValidationService, PluginRegistry, WritingStyleService } from '../../src/index.js'
 
 const emptySnapshot: ModelSnapshot = { nodes: [], edges: [] }
 
@@ -104,6 +104,46 @@ describe('ModelValidationService', () => {
       // Two new nodes without sourceReferences trip the EvidenceValidator (framework invariant).
       expect(result.ok).toBe(false)
       expect(observedNodeCount).toBe(2)
+    })
+
+    it('adds the writing style\'s warnings without changing ok, unless the caller leaves the style out', async () => {
+      const pluginRegistry = new PluginRegistry()
+      const writingStyle = new WritingStyleService({ pluginRegistry })
+      const service = new ModelValidationService({ pluginRegistry, writingStyle })
+      const ops = [{
+        operation: 'addNode' as const,
+        payload: { type: 'command' as NodeTypeId, name: '**x**', status: 'draft' as NodeStatus, metadata: { sourceReferences: [], missingRoles: ['code'] } },
+      }]
+
+      const withStyle = await service.validateOperations(emptySnapshot, ops as never, makeWorkspace())
+      const withoutStyle = await service.validateOperations(emptySnapshot, ops as never, makeWorkspace(), { style: false })
+
+      expect(withStyle.ok).toBe(true)
+      expect(withStyle.issues).toEqual([expect.objectContaining({ code: 'style.markdown-in-plain-text', severity: 'warning' })])
+      expect(withoutStyle).toEqual({ ok: true, issues: [] })
+    })
+  })
+  describe('integrityIssues', () => {
+    const service = new ModelValidationService({ pluginRegistry: new PluginRegistry() })
+    // The live graph already holds an edge whose target is gone, which no draft put made.
+    const brokenAlready: ModelSnapshot = { nodes: [makeNode('n-a')], edges: [makeEdge('e-old', 'n-a', 'n-gone')] }
+    const addNode = { operation: 'addNode', payload: { ...makeNode('n-b'), metadata: { sourceReferences: [], missingRoles: ['code'] } } } as const
+
+    // Refusing it would refuse every write to a workspace with one stray edge, for a fault the write did not cause.
+    it('lets operations through that leave an orphan the graph already held as it was', () => {
+      expect(service.integrityIssues(brokenAlready, [addNode as never])).toEqual([])
+    })
+
+    // Adding an edge to a missing node fails the preview, so retargeting an edge is how an operation leaves one dangling.
+    it('still refuses an orphan the operations create', () => {
+      const snapshot: ModelSnapshot = { ...brokenAlready, edges: [...brokenAlready.edges, makeEdge('e-1', 'n-a', 'n-a')] }
+      const issues = service.integrityIssues(snapshot, [{ operation: 'updateEdge', edgeId: 'e-1', patch: { toNodeId: 'n-missing' } } as never])
+      expect(issues.map(issue => issue.edgeId)).toEqual(['e-1'])
+    })
+
+    it('refuses an existing orphan the operations point somewhere else that is also missing', () => {
+      const issues = service.integrityIssues(brokenAlready, [{ operation: 'updateEdge', edgeId: 'e-old', patch: { toNodeId: 'n-elsewhere' } } as never])
+      expect(issues.map(issue => issue.edgeId)).toEqual(['e-old'])
     })
   })
 })

@@ -157,7 +157,7 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
           <DialogDescription>{t('sources.addDialog.description')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Field label={t('common.role')}>
               <Select value={role} onValueChange={setRole}>
                 <SelectTrigger size="sm" className="w-full text-xs"><SelectValue /></SelectTrigger>
@@ -214,12 +214,12 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
               <Field label={t('sources.addDialog.googleDriveFolderLabel')}>
                 <Input value={gdriveFolderId} onChange={e => setGdriveFolderId(e.target.value)} placeholder="1abc…" />
                 {gdriveFolderId.trim() === 'root' && (
-                  <p className="text-2xs text-destructive">
+                  <p className="text-xs text-destructive">
                     {t('sources.addDialog.googleDriveRootWarning')}
                   </p>
                 )}
               </Field>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label={t('sources.addDialog.includeRegexLabel')}>
                   <Input value={gdriveInclude} onChange={e => setGdriveInclude(e.target.value)} placeholder="^docs/" />
                 </Field>
@@ -231,7 +231,7 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-medium">{t('sources.addDialog.googleAccountTitle')}</p>
-                    <p className="text-2xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {oauthConnected
                         ? t('sources.addDialog.googleDriveConnected', { sourceId })
                         : t('sources.addDialog.googleDriveConnectHint')}
@@ -243,12 +243,12 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
                     disabled={!name.trim() || startOauth.isPending}
                     onClick={() => startOauth.mutate()}
                   >
-                    {startOauth.isPending && <Loader2 className="mr-1 size-3 animate-spin" />}
+                    {startOauth.isPending && <Loader2 className="mr-1 animate-spin" />}
                     {startOauth.isPending ? t('sources.addDialog.opening') : oauthConnected ? t('sources.addDialog.reconnect') : t('sources.addDialog.connectGoogle')}
                   </Button>
                 </div>
                 {startOauth.error && (
-                  <p className="mt-2 text-2xs text-destructive">{humaniseApiError(startOauth.error)}</p>
+                  <p className="mt-2 text-xs text-destructive">{humaniseApiError(startOauth.error)}</p>
                 )}
               </div>
             </>
@@ -257,9 +257,9 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
             <>
               <Field label={t('sources.addDialog.mcpUrlLabel')}>
                 <Input value={mcpUrl} onChange={e => setMcpUrl(e.target.value)} placeholder="https://gateway.internal/redmine/mcp" />
-                <p className="text-2xs text-muted-foreground">{t('sources.addDialog.mcpUrlHint')}</p>
+                <p className="text-xs text-muted-foreground">{t('sources.addDialog.mcpUrlHint')}</p>
               </Field>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label={t('sources.addDialog.mcpAuthorizationLabel')}>
                   {/* eslint-disable-next-line no-template-curly-in-string -- intentional: shows the literal ${VAR} form */}
                   <Input value={mcpAuthorization} onChange={e => setMcpAuthorization(e.target.value)} placeholder="Bearer ${REDMINE_TOKEN}" />
@@ -268,14 +268,14 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
                   <Input value={mcpTool} onChange={e => setMcpTool(e.target.value)} placeholder="list_items" />
                 </Field>
               </div>
-              <p className="text-2xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {t('sources.addDialog.mcpShapeHint')}
               </p>
             </>
           )}
           {loaderKind === 'github' && (
             <>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label={t('sources.addDialog.ownerLabel')}>
                   <Input value={githubOwner} onChange={e => setGithubOwner(e.target.value)} placeholder="anthropics" />
                 </Field>
@@ -283,14 +283,14 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
                   <Input value={githubRepo} onChange={e => setGithubRepo(e.target.value)} placeholder="claude-code" />
                 </Field>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label={t('sources.addDialog.stateLabel')}>
                   <Select value={githubState} onValueChange={v => setGithubState(v as typeof githubState)}>
                     <SelectTrigger size="sm" className="w-full text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">all</SelectItem>
-                      <SelectItem value="open">open</SelectItem>
-                      <SelectItem value="closed">closed</SelectItem>
+                      <SelectItem value="all">{t('sources.addDialog.githubState.all')}</SelectItem>
+                      <SelectItem value="open">{t('sources.addDialog.githubState.open')}</SelectItem>
+                      <SelectItem value="closed">{t('sources.addDialog.githubState.closed')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </Field>
@@ -299,12 +299,12 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
                 </Field>
               </div>
               <div className="flex flex-col gap-1 rounded-md border border-border p-2">
-                <label className="flex items-center gap-2 text-2xs">
+                <label className="flex items-center gap-2 text-xs">
                   <input type="checkbox" checked={githubIncludeComments} onChange={e => setGithubIncludeComments(e.target.checked)} />
                   {t('sources.addDialog.includeComments')}
                 </label>
               </div>
-              <p className="text-2xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {t('sources.addDialog.githubAuthPrefix')}
                 {' '}
                 <code className="font-mono">BRAID_GITHUB_CLIENT_ID</code>
@@ -336,7 +336,7 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={close}>{t('common.cancel')}</Button>
           <Button size="sm" disabled={!valid || add.isPending} onClick={() => add.mutate()}>
-            {add.isPending && <Loader2 className="mr-1 size-3 animate-spin" />}
+            {add.isPending && <Loader2 className="mr-1 animate-spin" />}
             {add.isPending ? t('common.adding') : t('common.add')}
           </Button>
         </DialogFooter>
@@ -348,7 +348,7 @@ export function AddSourceDialog({ workspaceId, open, onOpenChange, onAdded }: Ad
 function Field({ label, children, className }: { label: string, children: React.ReactNode, className?: string }) {
   return (
     <div className={`space-y-1${className ? ` ${className}` : ''}`}>
-      <Label className="text-2xs">{label}</Label>
+      <Label className="text-xs">{label}</Label>
       {children}
     </div>
   )

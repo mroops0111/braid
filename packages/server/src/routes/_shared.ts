@@ -1,5 +1,5 @@
 import type { OutputForm, RenderCallName, SkillCategory } from '@braidhq/schema'
-import { BraidProblemJson, RENDER_CALL_CATEGORIES, WorkspaceId } from '@braidhq/schema'
+import { BraidProblemJson, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, RENDER_CALL_CATEGORIES, WorkspaceId } from '@braidhq/schema'
 import { z } from '@hono/zod-openapi'
 
 /**
@@ -13,6 +13,32 @@ export const WorkspaceIdParam = z.object({
     example: 'my-workspace',
   }),
 })
+
+/** The paging every list shares, newest first unless the list says otherwise. */
+export const PageQuery = z.object({
+  limit: z.coerce.number().int().positive().max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).openapi({
+    description: `How many to return at most. Defaults to ${DEFAULT_PAGE_SIZE}, and ${MAX_PAGE_SIZE} is the most one call returns.`,
+  }),
+  offset: z.coerce.number().int().nonnegative().default(0).openapi({
+    description: 'How many to skip before returning any, for reading past the first page. Read on while `offset` plus the items returned is below `total`.',
+  }),
+})
+
+/**
+ * A yes-or-no query parameter, absent unless `default` is given.
+ *
+ * Parsed as a string because a query parameter is one, and declared as a boolean because that is what it means.
+ * `coerce.boolean` gets the first half wrong, running `Boolean(value)` so that "false" arrives as true.
+ * Spelling out `type` replaces the generated schema rather than merging with it, so the default is restated there or it is lost.
+ */
+export function queryFlag(flag: { description: string }): z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodBoolean>>
+export function queryFlag(flag: { description: string, default: boolean }): z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodBoolean>>
+export function queryFlag(flag: { description: string, default?: boolean }): z.ZodType {
+  const parsed = z.stringbool()
+  if (flag.default === undefined)
+    return parsed.optional().openapi({ type: 'boolean', description: flag.description })
+  return parsed.default(flag.default).openapi({ type: 'boolean', default: flag.default, description: flag.description })
+}
 
 export const ProblemJsonResponseContent = {
   'application/problem+json': { schema: BraidProblemJson },
@@ -40,7 +66,7 @@ export const ConflictResponse = {
 
 /** What a marked operation may say about the tool it becomes. */
 interface McpToolOverride {
-  /** Shown to the model instead of the operation's `summary`. */
+  /** Shown to the model instead of the operation's `summary` and `description`. */
   readonly description?: string
   /** JSONata that trims the response down to what a model should see. */
   readonly response?: string

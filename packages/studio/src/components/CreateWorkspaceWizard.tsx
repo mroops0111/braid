@@ -7,8 +7,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { statusDot } from '@/components/StatusBadge'
 import { Badge } from '@/components/ui/badge'
-import { api, workspaceEventsUrl } from '@/lib/api'
+import { api } from '@/lib/api'
 import { asMcpServerId, asOntologyId, asStorageKind } from '@/lib/brands'
 import { type ErrorCase, humaniseApiError } from '@/lib/errors'
 import { useLocale } from '@/lib/i18n'
@@ -16,11 +17,12 @@ import { queryKeys, useOntologies, useSourceLoaders } from '@/lib/queries'
 import { draftPathSegment, loaderKindLabel, nameToId, STUDIO_KNOWN_LOADER_KINDS, toSourceDescriptor } from '@/lib/sourceDraft'
 import { useGithubOAuth } from '@/lib/useGithubOAuth'
 import { useGoogleOAuth } from '@/lib/useGoogleOAuth'
+import { cn } from '@/lib/utils'
+import { subscribeWorkspaceEvents } from '@/lib/workspaceEventChannel'
 import { MarkdownDescriptionField } from './MarkdownDescriptionField'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
 import { Input } from './ui/input'
-import { Label } from './ui/label'
 import { UnknownLoaderWarning } from './UnknownLoaderWarning'
 
 type StepKey = 'basics' | 'sources' | 'mcp' | 'advanced' | 'confirm' | 'progress'
@@ -139,8 +141,9 @@ export function CreateWorkspaceWizard({ open, onOpenChange, onCreated }: CreateW
         onOpenChange(false)
       }}
     >
-      <DialogContent className="sm:max-w-[720px]">
-        <DialogHeader>
+      {/* Below sm the wizard takes the whole window, since a form this long has no room to spare for a margin. */}
+      <DialogContent className="max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:content-start max-sm:rounded-none max-sm:border-0 sm:max-w-[720px]">
+        <DialogHeader className="pr-8 text-left">
           <DialogTitle>{t('workspace.wizard.createTitle')}</DialogTitle>
           <DialogDescription>
             {t('workspace.wizard.createDescription')}
@@ -187,6 +190,7 @@ export function CreateWorkspaceWizard({ open, onOpenChange, onCreated }: CreateW
           )}
           {step === 'confirm' && (
             <ConfirmStep
+              roles={sourceRoles}
               name={name}
               description={description}
               sources={sources}
@@ -210,7 +214,7 @@ export function CreateWorkspaceWizard({ open, onOpenChange, onCreated }: CreateW
         </div>
 
         {step !== 'progress' && (
-          <div className="flex items-center justify-between border-t border-border pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
             <Button
               variant="ghost"
               size="sm"
@@ -253,21 +257,28 @@ function StepIndicator({ step }: { step: StepKey }) {
   const { t } = useTranslation()
   const current = STEP_ORDER.indexOf(step)
   return (
-    <ol className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wider">
+    // Stations on a line: passed ones filled in ink, the current one ringed, the rest waiting.
+    // Below sm only the current station keeps its name, so five labels never crush to one character a line.
+    <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-border pb-3 text-xs font-semibold">
       {STEP_ORDER.slice(0, -1).map((key, index) => {
         const active = index === current
         const done = index < current
         return (
-          <li key={key} className="flex items-center gap-1.5 whitespace-nowrap">
+          <li key={key} aria-current={active ? 'step' : undefined} className="flex items-center gap-1.5 whitespace-nowrap">
             <span
-              className={`flex size-5 items-center justify-center rounded-full border text-2xs ${
-                done ? 'border-primary bg-primary text-primary-foreground' : active ? 'border-primary text-primary' : 'border-border text-muted-foreground'
-              }`}
+              className={cn(
+                'flex size-5 items-center justify-center rounded-full border text-2xs',
+                done
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : active
+                    ? 'border-rule text-foreground shadow-[inset_0_0_0_1px_var(--rule)]'
+                    : 'border-border text-muted-foreground',
+              )}
             >
               {index + 1}
             </span>
-            <span className={active ? 'text-foreground' : 'text-muted-foreground/70'}>{t(STEP_LABEL_KEYS[key])}</span>
-            {index < STEP_ORDER.length - 2 && <span className="text-muted-foreground/30">›</span>}
+            <span className={cn(active ? 'text-foreground' : 'hidden text-muted-foreground sm:inline')}>{t(STEP_LABEL_KEYS[key])}</span>
+            {index < STEP_ORDER.length - 2 && <span aria-hidden className="h-px w-3 bg-border" />}
           </li>
         )
       })}
@@ -276,6 +287,13 @@ function StepIndicator({ step }: { step: StepKey }) {
 }
 
 const WORKSPACE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/
+
+// One label style for every field in the wizard, matched to the settings forms.
+const FIELD_LABEL = 'block text-xs font-medium text-foreground'
+
+// Matched to `Input`, so a select beside a text field reads as the same kind of control.
+const SELECT_CLASS
+  = 'h-9 rounded-md border border-input bg-transparent px-3 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30'
 
 function BasicsStep({ name, description, onName, onDescription }: {
   name: string
@@ -286,30 +304,33 @@ function BasicsStep({ name, description, onName, onDescription }: {
   const { t } = useTranslation()
   const invalid = name.length > 0 && !WORKSPACE_NAME_PATTERN.test(name)
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="space-y-1.5">
-        <Label htmlFor="ws-name">{t('workspace.wizard.nameLabel')}</Label>
+        <label htmlFor="ws-name" className={FIELD_LABEL}>{t('workspace.wizard.nameLabel')}</label>
         <Input
           id="ws-name"
           autoFocus
           placeholder={t('workspace.wizard.namePlaceholder')}
           value={name}
+          aria-invalid={invalid || undefined}
           onChange={e => onName(e.target.value)}
         />
-        <p className="text-2xs text-muted-foreground">{t('workspace.wizard.nameHint')}</p>
-        <code className="block truncate rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
+        <p className="text-xs leading-relaxed text-muted-foreground">{t('workspace.wizard.nameHint')}</p>
+        <code className="block truncate rounded-md bg-muted px-2 py-1 font-mono text-2xs text-muted-foreground">
           {t('workspace.wizard.workspacesRootPlaceholder')}
           /
-          {name || '<name>'}
+          {name || t('workspace.wizard.namePathPlaceholder')}
         </code>
         {invalid && (
-          <p className="text-2xs text-destructive">{t('workspace.wizard.nameInvalid')}</p>
+          <p role="alert" className="text-xs text-danger-ink">{t('workspace.wizard.nameInvalid')}</p>
         )}
       </div>
       <MarkdownDescriptionField
         id="ws-desc"
         value={description}
         onChange={onDescription}
+        label={t('workspace.descriptionLabel')}
+        helperText={t('workspace.descriptionHint')}
         placeholder={t('workspace.aboutPlaceholder')}
       />
     </div>
@@ -335,10 +356,15 @@ function SourcesStep({ workspaceName, roles, sources, oauthConnectedFor, onChang
   function remove(uiId: string) {
     onChange(sources.filter(s => s.uiId !== uiId))
   }
+  // A role is a content word, so it is shown as the ontology labels it rather than by its id.
+  function roleLabelFor(roleId: string): string {
+    const descriptor = roles.find(role => role.id === roleId)
+    return descriptor ? localize(descriptor.label, locale) : roleId
+  }
 
   return (
     <div className="space-y-3">
-      <p className="text-2xs text-muted-foreground">
+      <p className="text-xs leading-relaxed text-muted-foreground">
         {t('workspace.wizard.sourcesDescriptionPrefix')}
         {' '}
         <code className="rounded bg-muted px-1">manual</code>
@@ -351,6 +377,7 @@ function SourcesStep({ workspaceName, roles, sources, oauthConnectedFor, onChang
             key={source.uiId}
             workspaceName={workspaceName}
             draft={source}
+            roleLabel={roleLabelFor(source.role)}
             oauthConnected={oauthConnectedFor.has(nameToId(source.name))}
             onUpdate={patch => update(source.uiId, patch)}
             onRemove={() => remove(source.uiId)}
@@ -370,9 +397,10 @@ function SourcesStep({ workspaceName, roles, sources, oauthConnectedFor, onChang
   )
 }
 
-function SourceRow({ workspaceName, draft, oauthConnected, onUpdate, onRemove, onOauthConnected }: {
+function SourceRow({ workspaceName, draft, roleLabel, oauthConnected, onUpdate, onRemove, onOauthConnected }: {
   workspaceName: string
   draft: SourceDraft
+  roleLabel: string
   oauthConnected: boolean
   onUpdate: (patch: Partial<SourceDraft>) => void
   onRemove: () => void
@@ -380,20 +408,28 @@ function SourceRow({ workspaceName, draft, oauthConnected, onUpdate, onRemove, o
 }) {
   const { t } = useTranslation()
   const id = nameToId(draft.name)
-  const targetPath = `./${draftPathSegment(draft)}/${id || '<name>'}`
+  const targetPath = `./${draftPathSegment(draft)}/${id || t('workspace.wizard.namePathPlaceholder')}`
   return (
-    <div className="space-y-2 rounded-md border border-border p-3">
-      <div className="flex items-center gap-2">
-        <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">{draft.role}</Badge>
+    <div className="space-y-3 rounded-md border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="outline" className="text-2xs text-muted-foreground">{roleLabel}</Badge>
         <Input
+          aria-label={t('common.name')}
           placeholder={t('workspace.wizard.sourceNamePlaceholder', { role: draft.role })}
           value={draft.name}
           onChange={e => onUpdate({ name: e.target.value })}
-          className="flex-1"
+          className="min-w-40 flex-1"
         />
         <LoaderSelect value={draft.loaderKind} onChange={k => onUpdate({ loaderKind: k })} />
-        <Button variant="ghost" size="icon" onClick={onRemove}>
-          <Trash2 />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-danger-ink hover:bg-danger-muted hover:text-danger-ink"
+          title={t('common.remove')}
+          aria-label={t('common.remove')}
+          onClick={onRemove}
+        >
+          <Trash2 className="size-3.5" />
         </Button>
       </div>
 
@@ -411,12 +447,12 @@ function SourceRow({ workspaceName, draft, oauthConnected, onUpdate, onRemove, o
 
       <div className="space-y-2">
         {draft.loaderKind === 'git' && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Input
               placeholder="https://github.com/org/repo.git"
               value={draft.gitUrl}
               onChange={e => onUpdate({ gitUrl: e.target.value })}
-              className="flex-1"
+              className="min-w-48 flex-1"
             />
             <Input
               placeholder={t('workspace.wizard.gitBranchPlaceholder')}
@@ -433,7 +469,7 @@ function SourceRow({ workspaceName, draft, oauthConnected, onUpdate, onRemove, o
               value={draft.gdriveFolderId}
               onChange={e => onUpdate({ gdriveFolderId: e.target.value })}
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Input
                 placeholder={t('workspace.wizard.googleDriveIncludePlaceholder')}
                 value={draft.gdriveInclude}
@@ -497,7 +533,8 @@ function LoaderSelect({ value, onChange }: { value: string, onChange: (kind: str
     <select
       value={value}
       onChange={e => onChange(e.target.value)}
-      className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+      aria-label={t('workspace.wizard.loaderLabel')}
+      className={SELECT_CLASS}
     >
       <option value="">{loaderKindLabel('', t)}</option>
       {(data?.loaders ?? []).map(loader => (
@@ -525,10 +562,14 @@ function GdriveOauthBlock({ workspaceName, sourceName, connected, onConnected }:
 
   return (
     <div className="rounded-md border border-border p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs font-medium">{t('workspace.wizard.googleAccount')}</p>
-          <p className="text-2xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-48">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            {/* Connected has succeeded, and anything short of it waits on the reader to authorise. */}
+            {canStart && <span aria-hidden className={cn('size-2 shrink-0 rounded-full', statusDot(connected ? 'completed' : 'sourceChanged'))} />}
+            {t('workspace.wizard.googleAccount')}
+          </p>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             {!canStart
               ? t('workspace.wizard.googleAccountSetNames')
               : connected
@@ -538,7 +579,7 @@ function GdriveOauthBlock({ workspaceName, sourceName, connected, onConnected }:
         </div>
         <Button
           size="sm"
-          variant={connected ? 'ghost' : 'default'}
+          variant={connected ? 'outline' : 'default'}
           disabled={!canStart || startOauth.isPending}
           onClick={() => startOauth.mutate()}
         >
@@ -546,7 +587,7 @@ function GdriveOauthBlock({ workspaceName, sourceName, connected, onConnected }:
         </Button>
       </div>
       {startOauth.error && (
-        <p className="mt-2 text-2xs text-destructive">{humaniseApiError(startOauth.error)}</p>
+        <p className="mt-2 text-xs text-danger-ink">{humaniseApiError(startOauth.error)}</p>
       )}
     </div>
   )
@@ -568,10 +609,14 @@ function GithubOauthBlock({ workspaceName, sourceName, connected, onConnected }:
 
   return (
     <div className="rounded-md border border-border p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs font-medium">{t('workspace.wizard.githubAccount')}</p>
-          <p className="text-2xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-48">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            {/* Connected has succeeded, and anything short of it waits on the reader to authorise. */}
+            {canStart && <span aria-hidden className={cn('size-2 shrink-0 rounded-full', statusDot(connected ? 'completed' : 'sourceChanged'))} />}
+            {t('workspace.wizard.githubAccount')}
+          </p>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             {!canStart
               ? t('workspace.wizard.githubAccountSetNames')
               : connected
@@ -581,7 +626,7 @@ function GithubOauthBlock({ workspaceName, sourceName, connected, onConnected }:
         </div>
         <Button
           size="sm"
-          variant={connected ? 'ghost' : 'default'}
+          variant={connected ? 'outline' : 'default'}
           disabled={!canStart || startOauth.isPending}
           onClick={() => startOauth.mutate()}
         >
@@ -589,7 +634,7 @@ function GithubOauthBlock({ workspaceName, sourceName, connected, onConnected }:
         </Button>
       </div>
       {startOauth.error && (
-        <p className="mt-2 text-2xs text-destructive">{humaniseApiError(startOauth.error)}</p>
+        <p className="mt-2 text-xs text-danger-ink">{humaniseApiError(startOauth.error)}</p>
       )}
     </div>
   )
@@ -612,7 +657,7 @@ function McpStep({ servers, onChange }: {
 
   return (
     <div className="space-y-3">
-      <p className="text-2xs text-muted-foreground">
+      <p className="text-xs leading-relaxed text-muted-foreground">
         {t('workspace.wizard.mcpDescriptionPrefix')}
         {' '}
         <code className="rounded bg-muted px-1">
@@ -624,22 +669,31 @@ function McpStep({ servers, onChange }: {
       </p>
       <div className="space-y-2">
         {servers.map(server => (
-          <div key={server.uiId} className="space-y-2 rounded-md border border-border p-3">
-            <div className="flex gap-2">
+          <div key={server.uiId} className="space-y-3 rounded-md border border-border bg-card p-3">
+            <div className="flex flex-wrap gap-2">
               <Input
                 placeholder={t('workspace.wizard.mcpServerIdPlaceholder')}
                 value={server.id}
+                aria-label={t('workspace.wizard.mcpServerIdPlaceholder')}
                 onChange={e => update(server.uiId, { id: e.target.value })}
-                className="w-40"
+                className="w-56 grow sm:grow-0"
               />
               <Input
                 placeholder="https://example.com/mcp"
                 value={server.url}
+                aria-label="URL"
                 onChange={e => update(server.uiId, { url: e.target.value })}
-                className="flex-1"
+                className="min-w-48 flex-1"
               />
-              <Button variant="ghost" size="icon" onClick={() => remove(server.uiId)}>
-                <Trash2 />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-danger-ink hover:bg-danger-muted hover:text-danger-ink"
+                title={t('common.remove')}
+                aria-label={t('common.remove')}
+                onClick={() => remove(server.uiId)}
+              >
+                <Trash2 className="size-3.5" />
               </Button>
             </div>
             <MarkdownDescriptionField
@@ -657,7 +711,8 @@ function McpStep({ servers, onChange }: {
               value={server.headersText}
               onChange={e => update(server.uiId, { headersText: e.target.value })}
               rows={2}
-              className="w-full rounded-md border border-border bg-background px-2 py-1 font-mono text-xs"
+              aria-label={t('workspace.wizard.mcpHeadersLabel')}
+              className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
             />
           </div>
         ))}
@@ -678,21 +733,24 @@ function AdvancedStep({ ontologyId, storageKind, onOntologyId, onStorageKind }: 
 }) {
   const { t } = useTranslation()
   return (
-    <div className="space-y-4">
-      <p className="text-2xs text-muted-foreground">{t('workspace.wizard.advancedDescription')}</p>
+    <div className="space-y-5">
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('workspace.wizard.advancedDescription')}</p>
       <div className="space-y-1.5">
-        <Label htmlFor="ws-ontology">{t('workspace.wizard.ontologyLabel')}</Label>
+        <label htmlFor="ws-ontology" className={FIELD_LABEL}>{t('workspace.wizard.ontologyLabel')}</label>
         <Input id="ws-ontology" value={ontologyId} onChange={e => onOntologyId(e.target.value)} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="ws-storage">{t('workspace.wizard.storageKindLabel')}</Label>
+        <label htmlFor="ws-storage" className={FIELD_LABEL}>{t('workspace.wizard.storageKindLabel')}</label>
         <Input id="ws-storage" value={storageKind} onChange={e => onStorageKind(e.target.value)} />
       </div>
     </div>
   )
 }
 
-function ConfirmStep({ name, description, sources, mcpServers, ontologyId, storageKind }: {
+const REVIEW_TITLE = 'text-xs font-medium text-muted-foreground'
+
+function ConfirmStep({ roles, name, description, sources, mcpServers, ontologyId, storageKind }: {
+  roles: readonly SourceRoleDescriptor[]
   name: string
   description: string
   sources: SourceDraft[]
@@ -701,66 +759,61 @@ function ConfirmStep({ name, description, sources, mcpServers, ontologyId, stora
   storageKind: string
 }) {
   const { t } = useTranslation()
+  const { locale } = useLocale()
+  const roleLabelFor = (roleId: string): string => {
+    const descriptor = roles.find(role => role.id === roleId)
+    return descriptor ? localize(descriptor.label, locale) : roleId
+  }
   return (
-    <div className="space-y-3 text-xs">
-      <Field label={t('common.name')} value={name} />
-      <Field label={t('workspace.wizard.folderLabel')} value={`${t('workspace.wizard.workspacesRootPlaceholder')}/${name}`} mono />
-      {description && <Field label={t('common.description')} value={description} />}
-      <Field label={t('workspace.wizard.ontologyLabel')} value={ontologyId} />
-      <Field label={t('workspace.wizard.storageLabel')} value={storageKind} />
-      <div>
-        <div className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{t('workspace.wizard.sourcesTitle')}</div>
+    <div className="space-y-5 text-xs">
+      {/* Label above value, the same pairing the forms use, so the review reads as the steps did. */}
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+        <ReviewField label={t('common.name')} value={name} mono />
+        <ReviewField label={t('workspace.wizard.folderLabel')} value={`${t('workspace.wizard.workspacesRootPlaceholder')}/${name}`} mono />
+        <ReviewField label={t('workspace.wizard.ontologyLabel')} value={ontologyId} mono />
+        <ReviewField label={t('workspace.wizard.storageLabel')} value={storageKind} mono />
+        {description && <div className="sm:col-span-2"><ReviewField label={t('common.description')} value={description} /></div>}
+      </dl>
+      <section className="space-y-2">
+        <h3 className={REVIEW_TITLE}>{t('workspace.wizard.sourcesTitle')}</h3>
         {sources.length === 0
-          ? <p className="text-muted-foreground/70">{t('workspace.wizard.sourcesEmpty')}</p>
+          ? <p className="text-muted-foreground">{t('workspace.wizard.sourcesEmpty')}</p>
           : (
-              <ul className="mt-1 space-y-1">
+              <ul className="overflow-hidden rounded-md border border-border bg-card">
                 {sources.map(source => (
-                  <li key={source.uiId} className="font-mono">
-                    <span className="text-muted-foreground">
-                      [
-                      {source.role}
-                      ]
-                    </span>
-                    {' '}
-                    {source.name}
-                    {' '}
-                    <span className="text-muted-foreground">
-                      {source.loaderKind ? `(${source.loaderKind})` : '(manual)'}
-                    </span>
+                  <li key={source.uiId} className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 last:border-b-0">
+                    <Badge variant="outline" className="text-2xs text-muted-foreground">{roleLabelFor(source.role)}</Badge>
+                    <span className="min-w-0 break-all font-semibold">{source.name}</span>
+                    <span className="ml-auto text-2xs text-muted-foreground">{loaderKindLabel(source.loaderKind, t)}</span>
                   </li>
                 ))}
               </ul>
             )}
-      </div>
-      <div>
-        <div className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{t('workspace.wizard.mcpServersTitle')}</div>
+      </section>
+      <section className="space-y-2">
+        <h3 className={REVIEW_TITLE}>{t('workspace.wizard.mcpServersTitle')}</h3>
         {mcpServers.length === 0
-          ? <p className="text-muted-foreground/70">{t('workspace.wizard.mcpEmpty')}</p>
+          ? <p className="text-muted-foreground">{t('workspace.wizard.mcpEmpty')}</p>
           : (
-              <ul className="mt-1 space-y-1">
+              <ul className="overflow-hidden rounded-md border border-border bg-card">
                 {mcpServers.map(server => (
-                  <li key={server.uiId} className="font-mono">
-                    {server.id}
-                    {' '}
-                    <span className="text-muted-foreground">{server.url}</span>
+                  <li key={server.uiId} className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 font-mono last:border-b-0">
+                    <span className="font-semibold">{server.id}</span>
+                    <span className="min-w-0 break-all text-muted-foreground">{server.url}</span>
                   </li>
                 ))}
               </ul>
             )}
-      </div>
+      </section>
     </div>
   )
 }
 
-function Field({ label, value, mono }: { label: string, value: string, mono?: boolean }) {
+function ReviewField({ label, value, mono }: { label: string, value: string, mono?: boolean }) {
   return (
-    <div>
-      <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-        {label}
-        :
-        {' '}
-      </span>
-      <span className={mono ? 'font-mono' : ''}>{value}</span>
+    <div className="min-w-0 space-y-1">
+      <dt className={REVIEW_TITLE}>{label}</dt>
+      <dd className={cn('break-all text-foreground', mono && 'font-mono')}>{value}</dd>
     </div>
   )
 }
@@ -778,6 +831,7 @@ function ProgressStep({ workspaceName, status, error, provision, expectedSources
   provision: ProvisionSummary[]
   expectedSources: readonly ExpectedSource[]
   onClose: () => void
+  /** Returns to the review step after a failure, keeping what was entered. */
 }) {
   const { t } = useTranslation()
   const errorCases: readonly ErrorCase[] = [
@@ -794,46 +848,41 @@ function ProgressStep({ workspaceName, status, error, provision, expectedSources
   useEffect(() => {
     if (status !== 'pending' || !workspaceName)
       return
-    const source = new EventSource(workspaceEventsUrl(workspaceName))
-    const onSynced = (event: MessageEvent): void => {
-      try {
-        const data = JSON.parse(event.data) as { sourceId?: string }
-        if (data.sourceId)
-          setSyncedIds(prev => new Set(prev).add(data.sourceId!))
-      }
-      catch {}
-    }
-    source.addEventListener('source.synced', onSynced as EventListener)
-    return () => source.close()
+    return subscribeWorkspaceEvents(workspaceName, {
+      'source.synced': (event) => {
+        try {
+          const data = JSON.parse(event.data) as { sourceId?: string }
+          if (data.sourceId)
+            setSyncedIds(prev => new Set(prev).add(data.sourceId!))
+        }
+        catch {}
+      },
+    })
   }, [status, workspaceName])
 
   if (status === 'pending') {
     return (
       <div className="space-y-3 py-4">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <div className="size-4 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <div className="size-4 shrink-0 animate-spin rounded-full border-2 border-info border-t-transparent motion-reduce:animate-none" />
           {t('workspace.wizard.creatingWorkspace')}
           {expectedSources.length > 0 && t('workspace.wizard.provisioningSources', { count: expectedSources.length })}
           …
         </div>
         {expectedSources.length > 0 && (
-          <ul className="space-y-1 rounded-md border border-border p-2 text-2xs">
+          <ul className="space-y-1.5 rounded-md border border-border bg-card p-3 text-xs">
             {expectedSources.map(s => (
-              <li key={s.id} className="flex items-center gap-2 font-mono">
+              <li key={s.id} className="flex items-center gap-2">
                 {syncedIds.has(s.id)
-                  ? <span className="text-primary">✓</span>
-                  : <span className="size-2.5 animate-pulse rounded-full bg-muted-foreground/40" />}
+                  ? <span aria-hidden className={cn('size-2 rounded-full', statusDot('completed'))} />
+                  : <span aria-hidden className={cn('size-2 animate-pulse rounded-full motion-reduce:animate-none', statusDot('running'))} />}
                 <span className={syncedIds.has(s.id) ? 'text-foreground' : 'text-muted-foreground'}>{s.name}</span>
-                <span className="text-muted-foreground">
-                  (
-                  {s.loaderKind || 'manual'}
-                  )
-                </span>
+                <span className="text-muted-foreground">{loaderKindLabel(s.loaderKind, t)}</span>
               </li>
             ))}
           </ul>
         )}
-        <p className="text-2xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t('workspace.wizard.progressWarning')}
         </p>
       </div>
@@ -842,10 +891,13 @@ function ProgressStep({ workspaceName, status, error, provision, expectedSources
   if (status === 'error') {
     return (
       <div className="space-y-3 py-2">
-        <p className="text-sm text-destructive">{t('workspace.wizard.creationFailed')}</p>
-        <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-2xs">{humaniseApiError(error, errorCases)}</pre>
-        <div className="flex justify-end">
-          <Button size="sm" onClick={onClose}>{t('common.close')}</Button>
+        <p className="flex items-center gap-2 text-sm font-semibold text-danger-ink">
+          <span aria-hidden className={cn('size-2 rounded-full', statusDot('failed'))} />
+          {t('workspace.wizard.creationFailed')}
+        </p>
+        <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-danger-border bg-danger-muted p-3 text-xs text-danger-ink">{humaniseApiError(error, errorCases)}</pre>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={onClose}>{t('common.close')}</Button>
         </div>
       </div>
     )
@@ -853,13 +905,16 @@ function ProgressStep({ workspaceName, status, error, provision, expectedSources
   if (status === 'success') {
     return (
       <div className="space-y-3 py-2">
-        <p className="text-sm text-foreground">{t('workspace.wizard.creationSucceeded')}</p>
+        <p className="flex items-center gap-2 text-sm font-semibold text-success-ink">
+          <span aria-hidden className={cn('size-2 rounded-full', statusDot('completed'))} />
+          {t('workspace.wizard.creationSucceeded')}
+        </p>
         {provision.length > 0 && (
-          <ul className="space-y-1 text-2xs">
+          <ul className="space-y-1 text-xs">
             {provision.map(entry => (
-              <li key={entry.sourceId} className="flex items-center gap-2 font-mono">
-                <span className="size-1.5 rounded-full bg-green-500" />
-                {entry.sourceId}
+              <li key={entry.sourceId} className="flex items-center gap-2">
+                <span aria-hidden className={cn('size-2 rounded-full', statusDot('completed'))} />
+                <span className="font-mono">{entry.sourceId}</span>
                 <span className="text-muted-foreground">{t('workspace.wizard.provisionedLabel')}</span>
               </li>
             ))}

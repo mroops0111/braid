@@ -94,15 +94,17 @@ export function ReferenceMenu({
               onPick(candidate)
             }}
             className={cn(
-              'flex cursor-pointer items-baseline gap-2 rounded-sm px-2 py-1.5 text-xs',
+              'flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-xs',
               index === activeIndex ? 'bg-accent text-accent-foreground' : 'text-foreground',
             )}
           >
-            {/* The id is the identity a reader is picking, so the title yields space first. */}
-            <span className="shrink-0 font-mono text-2xs text-primary/90">{candidate.reference.id}</span>
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{candidate.title}</span>
+            {/* The name is what a reader recognises, so it leads, and the id follows on its own line as the identity being picked. */}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-foreground">{candidate.title}</span>
+              <span className="truncate font-mono text-2xs text-muted-foreground">{candidate.reference.id}</span>
+            </span>
             {candidate.badge && (
-              <span className="ml-auto shrink-0 text-2xs uppercase tracking-wider text-muted-foreground/70">
+              <span className="ml-auto shrink-0">
                 {candidate.badge}
               </span>
             )}

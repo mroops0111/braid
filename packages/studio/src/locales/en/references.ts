@@ -6,7 +6,7 @@ export const references = {
   openInGraph: 'Open in Graph',
   openFallback: 'Open',
   peek: {
-    missingTitle: 'Reference Not Found',
+    missingTitle: 'Reference not found',
     missingDescription: 'Nothing in this workspace answers to "{id}". It may have been renamed or removed.',
   },
   // Shown under a menu that stopped listing, so a reader narrows the query rather than assuming they saw everything.

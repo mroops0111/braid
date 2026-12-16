@@ -169,6 +169,24 @@ export function silentOperations(
     .sort()
 }
 
+/**
+ * Operations whose summary a model never reads, by id.
+ *
+ * The gateway describes a tool by its `description` when there is one, and keeps `summary` only as a title,
+ * which a client need not show a model. So a summary the description does not carry is lost.
+ */
+export function shadowedSummaries(
+  operations: Array<{ id: string, operation: Operation }>,
+): readonly string[] {
+  return operations
+    .filter(({ operation }) => {
+      const { summary, description } = operation
+      return typeof summary === 'string' && typeof description === 'string' && !description.includes(summary.trim())
+    })
+    .map(({ id }) => id)
+    .sort()
+}
+
 function everyDescription(held: unknown): readonly string[] {
   const found: string[] = []
   const visit = (value: unknown): void => {

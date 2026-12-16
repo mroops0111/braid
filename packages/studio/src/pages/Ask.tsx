@@ -1,17 +1,21 @@
-import type { AudienceDescriptor, EvidenceDetail, Locale, OutputForm, RunRecord, SkillManifest } from '@braidhq/schema'
-import { localize, rendersBlocks } from '@braidhq/schema'
+import type { AudienceDescriptor, EvidenceDetail, Locale, OutputForm, RunRecord, SessionGroup, SkillManifest } from '@braidhq/schema'
+import { formatReference, localize, NODE_REFERENCE_KIND, rendersBlocks } from '@braidhq/schema'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlignLeft, Layers, Lock, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Send, Share2, Trash2, X } from 'lucide-react'
+import { AlignLeft, Check, Layers, Lock, MapIcon, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Search, Send, Share2, Trash2, X } from 'lucide-react'
 import { DropdownMenu as DropdownPrimitive } from 'radix-ui'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BlockCanvas } from '@/components/blocks/BlockCanvas'
+import { BlockCanvas, scrollToBlock } from '@/components/blocks/BlockCanvas'
 import { BlockOutline } from '@/components/blocks/BlockOutline'
 import { RunCost } from '@/components/blocks/RunCost'
+import { type TrustSummary, trustSummary } from '@/components/blocks/trustSummary'
 import { EmptyState } from '@/components/EmptyState'
-import { ListRow, ListRowTitle } from '@/components/ListRow'
+import { cardTitle } from '@/components/graph/map/layout'
+import { ListRow, ListRowMeta, ListRowTitle } from '@/components/ListRow'
+import { PageSentinel } from '@/components/PageSentinel'
 import { MentionTextarea } from '@/components/references/MentionTextarea'
 import { ReferenceLabel } from '@/components/references/ReferenceLabel'
+import { usePeekTarget } from '@/components/references/ReferencePeek'
 import { ReferenceText } from '@/components/references/ReferenceText'
 import { ShareConversationDialog } from '@/components/ShareConversationDialog'
 import { SkillTranscript } from '@/components/SkillTranscript'
@@ -19,24 +23,35 @@ import { SurfaceBand } from '@/components/SurfaceBand'
 import { CollapseListButton, SurfaceLayout } from '@/components/SurfaceLayout'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { type AnswerView, TRANSCRIPT_VIEW, useAnswerView, visibleBlocks } from '@/lib/blocks/audience'
+import { citedNodeIds } from '@/lib/blocks/citedNodes'
 import { collectTurns } from '@/lib/blocks/collectBlocks'
 import { summariseActivity } from '@/lib/blocks/runActivity'
 import { readStats } from '@/lib/blocks/runStats'
 import { EvidenceDetailContext, WorkspaceScopeContext } from '@/lib/blocks/WorkspaceScopeContext'
-import { formatTimestamp, groupBySession, type SessionGroup } from '@/lib/conversations'
+import { useLocaleFormat } from '@/lib/i18n'
 import { formOfConversation, useOutputForm } from '@/lib/outputForm'
-import { queryKeys, useMe, useOntology, useRuns, useSessionMetadata, useSkills, useUsers } from '@/lib/queries'
+import { pageCountOf } from '@/lib/pagedList'
+import { queryKeys, useConversations, useMe, useModelSnapshot, useOntology, useSessionGroup, useSkills, useUsers } from '@/lib/queries'
 import { runStore } from '@/lib/runStore'
+import { SEARCH_DELAY_MS, useDebounced } from '@/lib/useDebounced'
+import { useGraphNavigation } from '@/lib/useGraphNavigation'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useConversation, useTurns } from '@/lib/useRun'
 import { useSessionShareState } from '@/lib/useSessionShareState'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
+import { largestRegions, nodesNamedIn, withoutNode } from './askDerive'
 
 const ASK_CATEGORY = 'ask'
+const PROMPT_ID = 'ask-prompt'
+// Tailwind's `xl`, the width at which the list, the answer and its outline all fit.
+const WIDE_QUERY = '(min-width: 1280px)'
+const FORMS: readonly OutputForm[] = ['blocks', 'prose']
 
 /** A workspace that declares no audiences hides nothing, so `full` is the floor. */
 function detailFor(view: AnswerView, audiences: readonly AudienceDescriptor[]): EvidenceDetail {
@@ -51,18 +66,17 @@ function detailFor(view: AnswerView, audiences: readonly AudienceDescriptor[]): 
  */
 export function AskPage({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation()
-  // Reading an answer wants the width, so the list of past ones folds away.
-  const [listOpen, setListOpen] = useState(true)
   const { data: skillsData } = useSkills(workspaceId)
-  const { data: runsData } = useRuns(workspaceId)
-  const { data: titleData } = useSessionMetadata(workspaceId)
 
   const askSkill = (skillsData?.items ?? []).find(
     skill => skill.frontmatter.braid.category === ASK_CATEGORY && !skill.frontmatter.braid.hidden,
   )
-  const answers = askSkill
-    ? groupBySession(runsData?.items ?? [], titleData?.items ?? []).filter(group => group.skillId === askSkill.id)
-    : []
+  // Reading an answer wants the width, so below `xl` an open answer starts with the list of past ones put away.
+  // Null until the reader moves the list themselves, after which their choice holds.
+  const openTurns = useTurns(workspaceId, askSkill?.id ?? null)
+  const wide = useMediaQuery(WIDE_QUERY)
+  const [listChoice, setListChoice] = useState<boolean | null>(null)
+  const listOpen = listChoice ?? (wide || openTurns.length === 0)
 
   if (!skillsData)
     return <div className="p-4 text-sm text-muted-foreground">{t('ask.loading')}</div>
@@ -82,15 +96,14 @@ export function AskPage({ workspaceId }: { workspaceId: string }) {
       <SurfaceLayout
         collapse={{
           collapsed: !listOpen,
-          onToggle: next => setListOpen(!next),
+          onToggle: next => setListChoice(!next),
           showLabel: t('common.showList'),
         }}
         list={(
           <AnswerList
             workspaceId={workspaceId}
             skill={askSkill}
-            answers={answers}
-            onCollapse={() => setListOpen(false)}
+            onCollapse={() => setListChoice(false)}
           />
         )}
       >
@@ -100,25 +113,43 @@ export function AskPage({ workspaceId }: { workspaceId: string }) {
   )
 }
 
-function AnswerList({ workspaceId, skill, answers, onCollapse }: {
+function AnswerList({ workspaceId, skill, onCollapse }: {
   workspaceId: string
   skill: SkillManifest
-  answers: readonly SessionGroup[]
   onCollapse: () => void
 }) {
   const { t } = useTranslation()
   const activeTurns = useTurns(workspaceId, skill.id)
+  const [query, setQuery] = useState('')
+  // The server matches the title and the opening question, so the box asks it once the reader pauses rather than per keystroke.
+  const searched = useDebounced(query.trim(), SEARCH_DELAY_MS)
+  const answers = useConversations(workspaceId, skill.id, searched)
+  // Nothing asked at all, as against nothing matching, which only the unfiltered list can say.
+  // Judged on the typed text as well as the settled one, so clearing a search keeps the box until the full list answers.
+  const noAnswers = query === '' && searched === '' && !answers.isLoading && answers.total === 0
+  const isActive = (group: SessionGroup): boolean => activeTurns.includes(group.records[0]?.runId ?? '')
+
+  const row = (group: SessionGroup) => (
+    <AnswerRow
+      key={group.groupId}
+      workspaceId={workspaceId}
+      group={group}
+      active={isActive(group)}
+      onOpen={() => runStore.setTurns(workspaceId, skill.id, group.records.map(record => record.runId))}
+    />
+  )
 
   return (
     <>
       <SurfaceBand
         title={t('ask.answersHeading')}
+        count={noAnswers ? undefined : pageCountOf(answers)}
         trailing={(
           <>
             <Button
               variant="ghost"
               size="xs"
-              className="[&_svg]:size-3"
+              className="[&_svg]:size-3.5"
               onClick={() => runStore.clearTurns(workspaceId, skill.id)}
             >
               <Plus />
@@ -128,20 +159,35 @@ function AnswerList({ workspaceId, skill, answers, onCollapse }: {
           </>
         )}
       />
+      {!noAnswers && (
+        <div className="relative shrink-0 border-b border-border px-3 py-2">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            placeholder={t('ask.filterPlaceholder')}
+            aria-label={t('ask.filterPlaceholder')}
+            className="h-8 pl-7 text-xs md:text-xs"
+          />
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto scrollbar-thin">
-        {answers.length === 0
-          ? (
-              <p className="px-3 py-3 text-xs text-muted-foreground">{t('ask.noAnswers')}</p>
-            )
-          : answers.map(group => (
-              <AnswerRow
-                key={group.groupId}
-                workspaceId={workspaceId}
-                group={group}
-                active={activeTurns.includes(group.records[0]?.runId ?? '')}
-                onOpen={() => runStore.setTurns(workspaceId, skill.id, group.records.map(record => record.runId))}
-              />
-            ))}
+        {/* Nothing is said while the first page is on its way, so neither empty state flashes before the list. */}
+        {answers.isLoading
+          ? null
+          : noAnswers
+            ? (
+                <EmptyState icon={MessageCircleQuestion} title={t('ask.noAnswersTitle')} description={t('ask.noAnswers')} />
+              )
+            : answers.items.length === 0
+              ? <p className="px-4 py-3 text-xs text-muted-foreground">{t('ask.filterNoMatches')}</p>
+              : (
+                  <ul>
+                    {answers.items.map(row)}
+                  </ul>
+                )}
+        <PageSentinel list={answers} />
       </div>
     </>
   )
@@ -172,6 +218,7 @@ function AnswerRow({ workspaceId, group, active, onOpen }: {
   onOpen: () => void
 }) {
   const { t } = useTranslation()
+  const { formatRelativeTime, formatDateTime } = useLocaleFormat()
   const queryClient = useQueryClient()
   const { data: me } = useMe()
   const { data: users } = useUsers()
@@ -218,8 +265,8 @@ function AnswerRow({ workspaceId, group, active, onOpen }: {
         : null
 
   function invalidate(): void {
+    // The conversations, titles included, are read under the runs, so one prefix refreshes the list and the open answer.
     void queryClient.invalidateQueries({ queryKey: queryKeys.runs(workspaceId) })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.sessionMetadata(workspaceId) })
   }
 
   const rename = useMutation({
@@ -292,7 +339,7 @@ function AnswerRow({ workspaceId, group, active, onOpen }: {
                 menuOpen ? 'inline-flex text-foreground' : 'hidden group-hover/row:inline-flex',
               )}
             >
-              <MoreHorizontal className="size-3" />
+              <MoreHorizontal className="size-3.5" />
             </button>
           </DropdownPrimitive.Trigger>
           <DropdownPrimitive.Portal>
@@ -307,7 +354,7 @@ function AnswerRow({ workspaceId, group, active, onOpen }: {
                   className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none hover:bg-accent focus:bg-accent"
                   onSelect={() => setShareOpen(true)}
                 >
-                  <Share2 className="size-3" />
+                  <Share2 className="size-3.5" />
                   {t('ask.share')}
                 </DropdownPrimitive.Item>
               )}
@@ -316,7 +363,7 @@ function AnswerRow({ workspaceId, group, active, onOpen }: {
                   className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none hover:bg-accent focus:bg-accent"
                   onSelect={() => setEditing(true)}
                 >
-                  <Pencil className="size-3" />
+                  <Pencil className="size-3.5" />
                   {t('ask.rename')}
                 </DropdownPrimitive.Item>
               )}
@@ -327,7 +374,7 @@ function AnswerRow({ workspaceId, group, active, onOpen }: {
                     className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-destructive outline-none hover:bg-destructive/10 focus:bg-destructive/10"
                     onSelect={() => setConfirmOpen(true)}
                   >
-                    <Trash2 className="size-3" />
+                    <Trash2 className="size-3.5" />
                     {t('common.delete')}
                   </DropdownPrimitive.Item>
                 </>
@@ -344,16 +391,25 @@ function AnswerRow({ workspaceId, group, active, onOpen }: {
         <div className="flex w-full items-start gap-2">
           <ListRowTitle><ReferenceLabel text={group.title ?? group.firstPrompt} /></ListRowTitle>
         </div>
-        <div className="flex w-full items-center gap-1.5 text-2xs text-muted-foreground">
-          <span className="shrink-0">{formatTimestamp(group.lastStartedAt)}</span>
-          {shareNote && (
-            <>
-              <span aria-hidden className="shrink-0">·</span>
-              <Share2 className="size-2.5 shrink-0" />
-              <span className="truncate">{shareNote}</span>
-            </>
+        <ListRowMeta
+          parts={[
+            shareNote && (
+              <span key="share" className="flex min-w-0 items-center gap-1">
+                <Share2 className="size-3.5 shrink-0" />
+                <span className="truncate">{shareNote}</span>
+              </span>
+            ),
+          ]}
+          // Relative, the way Inbox, Build and History list theirs, with the exact time a hover away.
+          at={(
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span>{formatRelativeTime(group.lastStartedAt)}</span>
+              </TooltipTrigger>
+              <TooltipContent>{formatDateTime(group.lastStartedAt)}</TooltipContent>
+            </Tooltip>
           )}
-        </div>
+        />
       </ListRow>
       {canShare && group.sessionId && (
         <ShareConversationDialog
@@ -411,29 +467,50 @@ function openingQuestion(turnIds: readonly string[], records: readonly RunRecord
   return null
 }
 
+/** Unsent questions by conversation, kept for the session so a reader can step away and come back to one. */
+const drafts = new Map<string, string>()
+
 function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManifest }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const conversation = useConversation(workspaceId, skill.id)
-  const { data: runsData } = useRuns(workspaceId)
+  // Only the open conversation's runs, which is all the form, the opener and the opening question are read from.
+  // Before the agent reports a session, the conversation is keyed on its first run, as the server keys an orphan.
+  const { data: session } = useSessionGroup(workspaceId, conversation.sessionId ?? conversation.turnIds[0] ?? null)
   const { data: ontology } = useOntology(workspaceId)
   const policy = useWorkspacePolicy(workspaceId)
   const audiences = ontology?.audiences ?? []
   const [question, setQuestion] = useState('')
+  // Each conversation keeps its own unsent draft, so switching answers never carries a half-written question across.
+  const draftKey = `${workspaceId}:${conversation.turnIds[0] ?? 'new'}`
+  const [draftFor, setDraftFor] = useState(draftKey)
+  if (draftFor !== draftKey) {
+    drafts.set(draftFor, question)
+    setDraftFor(draftKey)
+    setQuestion(drafts.get(draftKey) ?? '')
+  }
+  const [composerFocused, setComposerFocused] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
   const running = conversation.phase === 'streaming' || submitting
-  const records = runsData?.items ?? []
+  const records = session?.records ?? []
   const [requestedForm, setOutputForm] = useOutputForm()
   // A conversation already under way is read in the form its author asked for,
   // so somebody reading one lent to them sees what was made,
   // rather than an answer emptied of the blocks their own habit hides.
   const settledForm = formOfConversation(records, conversation.sessionId)
   const outputForm = settledForm ?? requestedForm
+  const turns = collectTurns(conversation.events, carriedOnRuns(records))
+  // A conversation that finished without one block answered in its transcript.
+  // Runs recorded before the form was kept, and runs that stopped early, say nothing about their form,
+  // so what they rendered decides, and every such answer opens on its transcript the same way.
+  // A replayed run need not carry its `started` event, so the turns can be empty, and the phase says it has been read.
+  const renderedNothing = !running && conversation.turnIds.length > 0 && conversation.phase !== 'idle'
+    && turns.every(turn => turn.blocks.length === 0)
   // A run that rendered nothing has no audience to read it as.
-  const readableAs = rendersBlocks(outputForm) ? audiences : []
+  const readableAs = rendersBlocks(outputForm) && !renderedNothing ? audiences : []
   const [view, setView] = useAnswerView(readableAs)
-  const openedBy = records.find(record => record.sessionId === conversation.sessionId)?.startedBy ?? null
+  const openedBy = session?.startedBy ?? null
   const share = useSessionShareState(workspaceId, conversation.sessionId, openedBy)
   // A conversation somebody lent you is read-only.
   // The server already refuses the turn, but it refuses by saying the session is absent,
@@ -442,16 +519,65 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
   // `workspace.manage` reads every run and may carry any of them on, so a grant adds nothing to what it already holds,
   // and locking it out would be the lie this block exists to avoid.
   const isBorrowed = share.isBorrowed && !policy.can('workspace.manage')
-  const turns = collectTurns(conversation.events, carriedOnRuns(records))
   // The transcript is not an audience, so it filters nothing.
   const shownTurns = view === TRANSCRIPT_VIEW
     ? turns
     : turns.map(turn => ({ ...turn, blocks: visibleBlocks(turn.blocks, view) }))
+  // An answer can be written wholly for other readers, and an empty page would then claim nothing was asked.
+  // The canvas says which reader it lacks and offers the readings that do have it.
+  const viewLabel = (id: string): string => {
+    const audience = readableAs.find(one => one.id === id)
+    return audience ? localize(audience.label, i18n.language as Locale) : id
+  }
+  const unwritten = view !== TRANSCRIPT_VIEW && !running
+    && turns.some(turn => turn.blocks.length > 0)
+    && shownTurns.every(turn => turn.blocks.length === 0)
+    ? {
+        audience: viewLabel(view),
+        alternatives: readableAs
+          .filter(audience => audience.id !== view && turns.some(turn => visibleBlocks(turn.blocks, audience.id).length > 0))
+          .map(audience => ({ id: audience.id, label: viewLabel(audience.id) })),
+        onSwitch: (next: AnswerView) => setView(next),
+      }
+    : undefined
   const stats = readStats(conversation.events)
   const askedQuestion = openingQuestion(conversation.turnIds, records)
   const activeRunId = conversation.phase === 'streaming' ? conversation.turnIds.at(-1) ?? null : null
   const toolCalls = conversation.events.filter(event => event.type === 'tool-call').length
   const activity = summariseActivity(conversation.events)
+  // Every node the conversation stood on, so the map can show where the answer sits and what is recorded as doubtful nearby.
+  const graph = useGraphNavigation()
+  const cited = citedNodeIds(turns.flatMap(turn => turn.blocks))
+  // Counted from the blocks on the page, so a conflict the reader is sent to is one they can see.
+  // The transcript renders no blocks, so it counts the whole answer and has nowhere to send them.
+  const trust = trustSummary((view === TRANSCRIPT_VIEW ? turns : shownTurns).flatMap(turn => turn.blocks))
+  // The peek takes the outline's room, since rail, list, outline and peek together leave the answer a sliver to read in.
+  const peekOpen = usePeekTarget() !== null
+  // Nothing asked yet, so there is no reading to choose and nothing to count, only somewhere to begin.
+  const hasAnswer = conversation.turnIds.length > 0 || running
+  // A finished answer is what the reader came for, so the box for the next question keeps to one line until they use it.
+  const composerCollapsed = hasAnswer && !running && !composerFocused && question.length === 0
+
+  function startFrom(nodeId: string): void {
+    const reference = formatReference({ kind: NODE_REFERENCE_KIND, id: nodeId })
+    // A region already in the question is taken back out, so the chip works as a toggle.
+    if (nodesNamedIn(question).has(nodeId)) {
+      setQuestion(withoutNode(question, nodeId))
+      document.getElementById(PROMPT_ID)?.focus()
+      return
+    }
+    const token = `${reference} `
+    const next = question.trim() ? `${question.trimEnd()} ${token}` : token
+    setQuestion(next)
+    // The value lands on the next render, so the caret is placed after it.
+    requestAnimationFrame(() => {
+      const box = document.getElementById(PROMPT_ID)
+      if (box instanceof HTMLTextAreaElement) {
+        box.focus()
+        box.setSelectionRange(next.length, next.length)
+      }
+    })
+  }
 
   const cancel = useMutation({
     mutationFn: () => activeRunId ? api.cancelRun(workspaceId, activeRunId) : Promise.resolve(),
@@ -488,7 +614,7 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
   // Keyed on the run ids rather than on the live turn list, because adopting changes that list,
   // and depending on what you mutate re-fires forever.
   const sessionId = conversation.sessionId
-  const sessionRunIds = (runsData?.items ?? [])
+  const sessionRunIds = records
     .filter(record => sessionId !== null && record.sessionId === sessionId)
     .map(record => record.runId)
     .join(',')
@@ -505,14 +631,28 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
   const error = localError ?? conversation.error ?? null
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="flex min-h-11 shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-2.5">
+    // A size container, so the composer lays out by the column's width, which the reference peek narrows too.
+    <div className="@container/answer flex min-w-0 flex-1 flex-col overflow-hidden">
+      <header className="flex min-h-11 shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-2.5 sm:gap-4 sm:px-5">
         <div className="min-w-0 flex-1">
           {askedQuestion
             ? <p className="line-clamp-2 text-sm leading-relaxed text-foreground"><ReferenceText text={askedQuestion} /></p>
             : <p className="text-sm text-muted-foreground">{t('ask.placeholderHeading')}</p>}
+          {hasAnswer && <TrustLine trust={trust} canJump={view !== TRANSCRIPT_VIEW} />}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {graph && !running && cited.length > 0 && (
+            // Narrower than the outline needs, the button keeps only its icon so the question keeps its width.
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="outline" size="sm" className="h-9" onClick={() => graph.focusNodes(cited, askedQuestion ?? t('ask.mapOrigin'))}>
+                  <MapIcon />
+                  <span className="sr-only xl:not-sr-only">{t('ask.showOnMap', { count: cited.length })}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent className="xl:hidden">{t('ask.showOnMap', { count: cited.length })}</TooltipContent>
+            </Tooltip>
+          )}
           {activeRunId && (
             <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
               <X />
@@ -524,41 +664,59 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
 
       {/* A run that rendered nothing leaves one view, the one it wrote,
           and a toggle offering a single choice is a control that does nothing. */}
-      {readableAs.length > 0 && (
+      {hasAnswer && readableAs.length > 0 && (
         <SurfaceBand className="px-4">
           <ViewToggle value={view} onChange={setView} audiences={readableAs} toolCalls={toolCalls} />
         </SurfaceBand>
       )}
 
-      {view === TRANSCRIPT_VIEW
-        ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <SkillTranscript events={[...conversation.events]} error={error} running={running} />
-              <RunCost stats={stats} />
-            </div>
-          )
-        : (
-            <WorkspaceScopeContext value={workspaceId}>
-              <EvidenceDetailContext value={detailFor(view, audiences)}>
-                <div className="flex min-h-0 flex-1">
-                  <BlockCanvas turns={shownTurns} running={running} activity={activity} />
-                  <BlockOutline blocks={shownTurns.flatMap(turn => turn.blocks)} />
-                </div>
-              </EvidenceDetailContext>
-            </WorkspaceScopeContext>
-          )}
+      {!hasAnswer
+        ? <StartingPoints workspaceId={workspaceId} onPick={startFrom} question={question} />
+        : view === TRANSCRIPT_VIEW
+          ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <SkillTranscript events={[...conversation.events]} error={error} running={running} />
+                <RunCost stats={stats} />
+              </div>
+            )
+          : (
+              <WorkspaceScopeContext value={workspaceId}>
+                <EvidenceDetailContext value={detailFor(view, audiences)}>
+                  <div className="flex min-h-0 flex-1">
+                    <BlockCanvas
+                      turns={shownTurns}
+                      running={running}
+                      activity={activity}
+                      unwritten={unwritten}
+                      scrollKey={conversation.sessionId ? `${workspaceId}:${skill.id}:${conversation.sessionId}:${view}` : null}
+                    />
+                    {!peekOpen && <BlockOutline blocks={shownTurns.flatMap(turn => turn.blocks)} />}
+                  </div>
+                </EvidenceDetailContext>
+              </WorkspaceScopeContext>
+            )}
 
       {isBorrowed && (
-        <div className="flex shrink-0 items-start gap-2 border-t border-border bg-muted/40 px-4 py-2 text-2xs text-muted-foreground">
-          <Lock className="mt-0.5 size-3 shrink-0" />
+        <div className="flex shrink-0 items-start gap-2 border-t border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+          <Lock className="mt-0.5 size-3.5 shrink-0" />
           <span>{t('ask.sharedReadOnlyNotice')}</span>
         </div>
       )}
-      <div className="flex shrink-0 items-end gap-2 border-t border-border px-4 py-2.5">
+      {/* One row at every width: the box gives up width before the reading area gives up height. */}
+      <div
+        className="flex shrink-0 items-end gap-2 border-t border-border px-4 py-2.5"
+        onFocus={() => setComposerFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            setComposerFocused(false)
+        }}
+      >
         <MentionTextarea
-          id="ask-prompt"
-          className="flex-1"
-          placeholder={isBorrowed ? t('ask.sharedPlaceholder') : t('ask.inputPlaceholder')}
+          id={PROMPT_ID}
+          className="min-w-0 flex-1"
+          rows={composerCollapsed ? 1 : 4}
+          // One line holds a short prompt, where the full one would wrap out of sight.
+          placeholder={isBorrowed ? t('ask.sharedPlaceholder') : composerCollapsed ? t('ask.followUpPlaceholder') : t('ask.inputPlaceholder')}
           value={question}
           onChange={setQuestion}
           disabled={running || isBorrowed}
@@ -570,13 +728,13 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
             }
           }}
         />
-        <FormToggle
+        <FormMenu
           value={outputForm}
           onChange={setOutputForm}
           settled={settledForm !== null}
           disabled={running || isBorrowed}
         />
-        <Button size="sm" disabled={running || isBorrowed || !question.trim()} onClick={() => void send()}>
+        <Button size="sm" className="h-9" disabled={running || isBorrowed || !question.trim()} onClick={() => void send()}>
           <Send />
           {running ? t('ask.asking') : t('ask.send')}
         </Button>
@@ -586,42 +744,176 @@ function Answer({ workspaceId, skill }: { workspaceId: string, skill: SkillManif
 }
 
 /**
+ * How far the answer can be trusted, under the question it answers.
+ *
+ * Kept in the header rather than the outline, so every width shows it.
+ * A count of conflicts is only said once something was checked, since "none" from nothing checked would claim more than the answer did.
+ */
+function TrustLine({ trust, canJump }: { trust: TrustSummary, canJump: boolean }) {
+  const { t } = useTranslation()
+  const parts: ReactNode[] = []
+  if (trust.traced)
+    parts.push(<span key="sources">{t('ask.trust.sources', { count: trust.sources })}</span>)
+  if (trust.conflicts > 0 || trust.consistent > 0) {
+    const label = t('ask.trust.conflicts', { count: trust.conflicts })
+    const firstConflict = trust.firstConflictId
+    parts.push(trust.conflicts > 0
+      ? (
+          <span key="conflicts" className="inline-flex items-center gap-1.5">
+            {/* The same mark a conflict wears on the map and in the outline. */}
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-signal ring-1 ring-signal-border" />
+            {canJump && firstConflict
+              ? (
+                  <button
+                    type="button"
+                    onClick={() => scrollToBlock(firstConflict)}
+                    className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 transition-colors duration-150 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    {label}
+                  </button>
+                )
+              : <span className="font-medium text-foreground">{label}</span>}
+          </span>
+        )
+      // Findings that agree, with none in conflict, read as agreement, which "0 conflicts" would bury as an absence.
+      : (
+          <span key="consistent" className="inline-flex items-center gap-1 text-success-ink">
+            <Check aria-hidden className="size-3.5 shrink-0" />
+            {t('ask.trust.consistent', { count: trust.consistent })}
+          </span>
+        ))
+  }
+  // What was read and left out is a detail of the search trail, which the trail itself states.
+  if (parts.length === 0)
+    return null
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs text-muted-foreground">
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && <span aria-hidden>·</span>}
+          {part}
+        </Fragment>
+      ))}
+    </p>
+  )
+}
+
+const STARTING_POINT_LIMIT = 6
+
+/**
+ * Where a first question can begin, before there is an answer to read.
+ *
+ * The largest regions of the domain, weighed the way the map weighs them,
+ * each of which puts a mention of itself in the question box rather than asking anything on the reader's behalf.
+ */
+function StartingPoints({ workspaceId, onPick, question }: { workspaceId: string, onPick: (nodeId: string) => void, question: string }) {
+  const { t } = useTranslation()
+  const { data: snapshot } = useModelSnapshot(workspaceId)
+  const { data: ontology } = useOntology(workspaceId)
+  const regions = useMemo(
+    () => largestRegions(snapshot?.nodes ?? [], snapshot?.edges ?? [], ontology?.nodeTypes ?? [], STARTING_POINT_LIMIT),
+    [snapshot, ontology],
+  )
+  const named = useMemo(() => nodesNamedIn(question), [question])
+  if (regions.length === 0)
+    return <div className="flex-1" />
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-4 py-5 sm:px-6">
+      <h2 className="text-xs font-medium text-muted-foreground">{t('ask.startingPoints')}</h2>
+      <ul className="mt-2.5 flex max-w-2xl flex-wrap gap-2">
+        {regions.map((region) => {
+          // Already in the question, so it shows as taken, and pressing it again takes the region back out.
+          const picked = named.has(region.id)
+          return (
+            <li key={region.id} className="min-w-0">
+              <button
+                type="button"
+                aria-pressed={picked}
+                onClick={() => onPick(region.id)}
+                aria-label={t('ask.startFrom', { name: region.name })}
+                className={cn(
+                  'flex h-8 max-w-full items-center gap-2 rounded-md border px-2.5 text-xs transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-9',
+                  picked
+                    ? 'border-rule bg-accent text-foreground hover:bg-card'
+                    : 'border-border bg-card text-foreground hover:bg-accent',
+                )}
+              >
+                {picked && <Check aria-hidden className="size-3.5 shrink-0" />}
+                <span className="truncate">{cardTitle(region.name)}</span>
+                <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">{t('ask.regionSize', { count: region.size })}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/**
  * Which form the next run produces.
  *
  * Beside the question rather than in a setting,
  * because it decides what the run is charged for and cannot be changed once the answer exists.
+ * Folded into a small menu, since it is set once per conversation and the row is the reading area's to give.
  */
-function FormToggle({ value, onChange, settled, disabled }: {
+function FormMenu({ value, onChange, settled, disabled }: {
   value: OutputForm
   onChange: (next: OutputForm) => void
   settled: boolean
   disabled: boolean
 }) {
   const { t } = useTranslation()
-  // Two forms make this a flip rather than a picker.
-  // A third would need a menu, which is a different control,
-  // so the pair is named here rather than hidden behind a lookup.
-  const next: OutputForm = rendersBlocks(value) ? 'prose' : 'blocks'
+  const label = t('ask.form.current', { form: t(`ask.form.${value}`) })
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-1.5 text-muted-foreground [&_svg]:size-3"
-          disabled={disabled || settled}
-          onClick={() => onChange(next)}
+    <DropdownPrimitive.Root>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownPrimitive.Trigger asChild>
+            <Button variant="outline" size="icon" className="size-9 text-muted-foreground" disabled={disabled} aria-label={label}>
+              {rendersBlocks(value) ? <Layers /> : <AlignLeft />}
+            </Button>
+          </DropdownPrimitive.Trigger>
+        </TooltipTrigger>
+        <TooltipContent side="top">{label}</TooltipContent>
+      </Tooltip>
+      <DropdownPrimitive.Portal>
+        <DropdownPrimitive.Content
+          align="end"
+          side="top"
+          sideOffset={6}
+          className="z-50 w-64 rounded-md border border-border bg-popover p-1 text-xs shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0"
         >
-          {rendersBlocks(value) ? <Layers /> : <AlignLeft />}
-          {t(`ask.form.${value}`)}
-        </Button>
-      </TooltipTrigger>
-      {/* A disabled trigger swallows its own pointer events,
-          so the reason it is disabled has to live on the wrapper. */}
-      <TooltipContent side="top" className="max-w-xs">
-        {settled ? t('ask.form.settled') : t(`ask.form.${value}Hint`)}
-      </TooltipContent>
-    </Tooltip>
+          <DropdownPrimitive.Label className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
+            {t('ask.form.menuTitle')}
+          </DropdownPrimitive.Label>
+          <DropdownPrimitive.RadioGroup value={value} onValueChange={next => onChange(next as OutputForm)}>
+            {FORMS.map(form => (
+              <DropdownPrimitive.RadioItem
+                key={form}
+                value={form}
+                disabled={settled}
+                className="flex cursor-pointer items-start gap-2 rounded px-2 py-1.5 outline-none hover:bg-accent focus:bg-accent data-[disabled]:cursor-default data-[disabled]:hover:bg-transparent"
+              >
+                {rendersBlocks(form) ? <Layers className="mt-0.5 size-3.5 shrink-0" /> : <AlignLeft className="mt-0.5 size-3.5 shrink-0" />}
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-foreground">{t(`ask.form.${form}`)}</span>
+                  <span className="mt-0.5 block text-2xs leading-relaxed text-muted-foreground">{t(`ask.form.${form}Hint`)}</span>
+                </span>
+                <span className="mt-0.5 size-3.5 shrink-0">
+                  <DropdownPrimitive.ItemIndicator>
+                    <Check className="size-3.5" />
+                  </DropdownPrimitive.ItemIndicator>
+                </span>
+              </DropdownPrimitive.RadioItem>
+            ))}
+          </DropdownPrimitive.RadioGroup>
+          {settled && (
+            <p className="mt-1 border-t border-border px-2 pt-1.5 pb-1 text-2xs text-muted-foreground">{t('ask.form.settled')}</p>
+          )}
+        </DropdownPrimitive.Content>
+      </DropdownPrimitive.Portal>
+    </DropdownPrimitive.Root>
   )
 }
 
@@ -654,8 +946,8 @@ function ViewToggle({ value, onChange, audiences, toolCalls }: {
           )
         })}
         <TabsTrigger value={TRANSCRIPT_VIEW} className="gap-1.5">
-          {t('ask.view.transcript')}
-          {toolCalls > 0 && <span className="font-mono text-muted-foreground/60">{toolCalls}</span>}
+          {t('common.recordView.transcript')}
+          {toolCalls > 0 && <span className="text-muted-foreground">{toolCalls}</span>}
         </TabsTrigger>
       </TabsList>
     </Tabs>

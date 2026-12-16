@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Minus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { HintText } from '@/components/blocks/HintText'
 import { Badge } from '@/components/ui/badge'
 import { api } from '@/lib/api'
 import { queryKeys, useMe, useSkills, useUsers, useWorkspaceMembers } from '@/lib/queries'
@@ -24,7 +25,7 @@ interface SectionHeaderProps {
 
 function SectionHeader({ title }: SectionHeaderProps) {
   return (
-    <h3 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+    <h3 className="flex min-h-8 items-center text-xs font-medium text-muted-foreground">
       {title}
     </h3>
   )
@@ -41,7 +42,7 @@ export function WorkspaceSkillPermissions({ workspaceId }: { workspaceId: string
     return (
       <section>
         <SectionHeader title={t('workspace.permissions.title')} />
-        <p className="mt-2 text-2xs text-muted-foreground">{t('common.loading')}</p>
+        <p className="mt-3 text-xs text-muted-foreground">{t('common.loading')}</p>
       </section>
     )
   }
@@ -57,7 +58,7 @@ export function WorkspaceSkillPermissions({ workspaceId }: { workspaceId: string
     return (
       <section>
         <SectionHeader title={t('workspace.permissions.title')} />
-        <p className="mt-2 text-2xs text-muted-foreground">
+        <p className="mt-3 text-xs text-muted-foreground">
           {visibleMembers.length === 0
             ? t('workspace.permissions.noMembers')
             : t('workspace.permissions.noSkills')}
@@ -69,17 +70,21 @@ export function WorkspaceSkillPermissions({ workspaceId }: { workspaceId: string
   return (
     <section>
       <SectionHeader title={t('workspace.permissions.title')} />
-      <p className="mt-1 text-2xs text-muted-foreground">
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
         {t('workspace.permissions.cycleHint')}
       </p>
-      <div className="mt-2 overflow-x-auto rounded-md border border-border">
+      <CellLegend />
+      {/* A grid this wide scrolls sideways inside its own box, with the member column pinned so a row keeps its name. */}
+      <div className="mt-3 overflow-x-auto rounded-md border border-border bg-card scrollbar-thin">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b border-border bg-card/40 text-left text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-              <th className="sticky left-0 bg-card/40 px-3 py-1.5">{t('workspace.permissions.memberLabel')}</th>
+            <tr className="border-b border-rule text-left text-xs font-medium text-muted-foreground">
+              <th className="sticky left-0 z-10 bg-card px-3 py-2">{t('workspace.permissions.memberLabel')}</th>
               {visibleSkills.map(skill => (
-                <th key={skill.id} className="px-2 py-1.5 text-center" title={skillTooltip(skill, t)}>
-                  <div className="font-mono">{skill.id.replace(/^braid-/, '')}</div>
+                <th key={skill.id} className="px-2 py-2 text-center font-normal">
+                  <HintText hint={skillTooltip(skill, t)} className="font-mono text-2xs text-foreground">
+                    {skill.id.replace(/^braid-/, '')}
+                  </HintText>
                 </th>
               ))}
             </tr>
@@ -140,16 +145,16 @@ function PermissionRow({ workspaceId, member, displayName, skills, isMe, isLast 
 
   return (
     <tr className={isLast ? '' : 'border-b border-border'}>
-      <td className="sticky left-0 bg-background px-3 py-1.5">
+      <td className="sticky left-0 z-10 bg-card px-3 py-1.5">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-foreground/90">{displayName}</span>
+          <span className="truncate font-semibold text-foreground">{displayName}</span>
           {isMe && (
-            <span className="rounded bg-primary/15 px-1 py-0.5 text-2xs uppercase tracking-wider text-primary">
+            <Badge variant="outline" className="border-rule text-2xs text-foreground">
               {t('workspace.permissions.currentUserLabel')}
-            </span>
+            </Badge>
           )}
-          <Badge variant="outline" className="text-2xs uppercase tracking-wider text-muted-foreground">
-            {member.role}
+          <Badge variant="outline" className="text-2xs text-muted-foreground">
+            {roleLabel(member.role, t)}
           </Badge>
         </div>
       </td>
@@ -162,8 +167,9 @@ function PermissionRow({ workspaceId, member, displayName, skills, isMe, isLast 
               type="button"
               onClick={() => flip(skill.id)}
               disabled={patch.isPending}
-              className="inline-flex size-6 items-center justify-center rounded transition-colors hover:bg-accent disabled:opacity-50"
+              className="inline-flex size-9 items-center justify-center rounded-md outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
               title={cellTooltip(state, allowedByDefault, member.role, t)}
+              aria-label={`${displayName}, ${skill.id}: ${cellTooltip(state, allowedByDefault, member.role, t)}`}
             >
               <CellIcon state={state} allowedByDefault={allowedByDefault} />
             </button>
@@ -174,29 +180,61 @@ function PermissionRow({ workspaceId, member, displayName, skills, isMe, isLast 
   )
 }
 
+/**
+ * An override is a mark in its family, allow as success and deny as danger.
+ * Inherit stays a quiet dash in the default's family, so the cell still says what access is in effect,
+ * while reading as weaker than a choice someone made.
+ */
 function CellIcon({ state, allowedByDefault }: { state: CellState, allowedByDefault: boolean }) {
   if (state === 'allow')
-    return <Check className="size-3.5 text-emerald-500" />
+    return <Check aria-hidden className="size-4 text-success-ink" strokeWidth={2.5} />
   if (state === 'deny')
-    return <X className="size-3.5 text-destructive" />
-  // Inherit, so dim the icon but reflect the underlying default,
-  // so the cell still communicates effective access at a glance.
+    return <X aria-hidden className="size-4 text-danger-ink" strokeWidth={2.5} />
   return (
-    <Minus className={allowedByDefault ? 'size-3.5 text-emerald-500/40' : 'size-3.5 text-muted-foreground/40'} />
+    <Minus aria-hidden className={allowedByDefault ? 'size-4 text-success' : 'size-4 text-muted-foreground'} />
   )
 }
 
-function skillTooltip(skill: SkillManifest, t: TFunction): string {
-  return t('workspace.permissions.defaultRoles', { roles: skill.frontmatter.braid.allowedRoles.join(', ') })
+/** What the three marks mean, set once above the grid rather than discovered one hover at a time. */
+function CellLegend() {
+  const { t } = useTranslation()
+  return (
+    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <li className="flex items-center gap-1">
+        <Check aria-hidden className="size-3.5 text-success-ink" strokeWidth={2.5} />
+        {t('workspace.permissions.overrideAllow')}
+      </li>
+      <li className="flex items-center gap-1">
+        <X aria-hidden className="size-3.5 text-danger-ink" strokeWidth={2.5} />
+        {t('workspace.permissions.overrideDeny')}
+      </li>
+      <li className="flex items-center gap-1">
+        <Minus aria-hidden className="size-3.5 text-success" />
+        {t('workspace.permissions.legendInherit')}
+      </li>
+    </ul>
+  )
 }
 
-function cellTooltip(state: CellState, allowedByDefault: boolean, role: string, t: TFunction): string {
+function roleLabel(role: WorkspaceMember['role'], t: TFunction): string {
+  return role === 'owner'
+    ? t('workspace.details.roleOwner')
+    : role === 'maintainer'
+      ? t('workspace.details.roleMaintainer')
+      : t('workspace.details.roleGuest')
+}
+
+function skillTooltip(skill: SkillManifest, t: TFunction): string {
+  return t('workspace.permissions.defaultRoles', { roles: skill.frontmatter.braid.allowedRoles.map(role => roleLabel(role, t)).join(', ') })
+}
+
+function cellTooltip(state: CellState, allowedByDefault: boolean, role: WorkspaceMember['role'], t: TFunction): string {
   if (state === 'allow')
     return t('workspace.permissions.overrideAllow')
   if (state === 'deny')
     return t('workspace.permissions.overrideDeny')
   const stateLabel = allowedByDefault ? t('workspace.permissions.allowedLabel') : t('workspace.permissions.deniedLabel')
-  return t('workspace.permissions.inheritTooltip', { state: stateLabel, role })
+  return t('workspace.permissions.inheritTooltip', { state: stateLabel, role: roleLabel(role, t) })
 }
 
 function orderSkillsForGrid(skills: SkillManifest[]): SkillManifest[] {

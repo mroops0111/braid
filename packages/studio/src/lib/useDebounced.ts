@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 
+/** Long enough to wait out a word being typed, short enough that a list searched as the reader types keeps up. */
+export const SEARCH_DELAY_MS = 250
+
 /**
  * Trails a value by a delay, so a per-keystroke change becomes one request.
  *

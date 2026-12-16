@@ -2,7 +2,9 @@ import type { AppDependencies } from './composeApp.js'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
 import { createLogger } from '@braidhq/core'
+import { GATEWAY_REQUIREMENT } from './infrastructure/mcp/mcpGatewaySettings.js'
 import { reapOrphanRuns } from './infrastructure/skill/orphanReaper.js'
+import { SUBEDIT_REQUIREMENT, subeditEnabled } from './infrastructure/style/SubeditStyleChecker.js'
 
 /**
  * The blocking startup pass, run once after composition, before the server accepts requests.
@@ -76,6 +78,7 @@ export async function startupAfterServe(deps: AppDependencies): Promise<void> {
   // Warm the MCP gateway package so the first skill run's braid-core connects fast,
   // rather than paying the uvx cold-start mid-conversation.
   warmGateway()
+  warmSubedit()
 }
 
 // Pre-fetch the openapi-mcp-gateway package,
@@ -85,10 +88,27 @@ export async function startupAfterServe(deps: AppDependencies): Promise<void> {
 // This lives in the after-serve pass, not composition, so it stays out of tests that build the app directly.
 function warmGateway(): void {
   const uvxBin = process.env.BRAID_UVX_BIN || 'uvx'
-  const child = spawn(uvxBin, ['openapi-mcp-gateway', '--help'], { stdio: 'ignore' })
+  const child = spawn(uvxBin, ['--from', GATEWAY_REQUIREMENT, 'openapi-mcp-gateway', '--help'], { stdio: 'ignore' })
   child.once('error', () => {})
   child.unref()
   const timer = setTimeout(() => child.kill(), 30_000)
+  timer.unref()
+  child.once('exit', () => clearTimeout(timer))
+}
+
+// Pre-fetch subedit, and Vale behind it, which the first proposal of a fresh deployment would otherwise wait on.
+// Checking one line rather than asking for `--help` is what makes subedit fetch Vale.
+// Best-effort in the same way as the gateway warm-up, so a failure leaves the first check to pay the download.
+function warmSubedit(): void {
+  if (!subeditEnabled())
+    return
+  const uvxBin = process.env.BRAID_UVX_BIN || 'uvx'
+  const child = spawn(uvxBin, ['-q', '--from', SUBEDIT_REQUIREMENT, 'subedit', 'check', '-', '--stdin-filename', 'warm.md'], { stdio: ['pipe', 'ignore', 'ignore'] })
+  child.once('error', () => {})
+  child.stdin.on('error', () => {})
+  child.stdin.end('Warm.\n')
+  child.unref()
+  const timer = setTimeout(() => child.kill(), 120_000)
   timer.unref()
   child.once('exit', () => clearTimeout(timer))
 }

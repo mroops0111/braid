@@ -34,17 +34,17 @@ export function DetailPanel({ badges, title, subtitle, actions, views, onClose, 
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="relative space-y-1.5 border-b border-border p-4">
+      <header className="relative space-y-1.5 border-b border-rule p-4">
         <button
           type="button"
           onClick={onClose}
           aria-label={t('graph.detail.closeDetailButton')}
-          className="absolute right-3 top-3 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="absolute right-3 top-3 flex items-center justify-center rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:right-1.5 max-md:top-1.5 max-md:size-9"
         >
           <X className="size-3.5" />
         </button>
         {badges && <div className="flex flex-wrap items-center gap-1.5 pr-8">{badges}</div>}
-        <h2 className="pr-8 text-sm font-semibold leading-snug text-foreground">{title}</h2>
+        <h2 className="pr-8 text-base font-semibold leading-snug text-foreground">{title}</h2>
         {subtitle && <p className="break-all font-mono text-2xs text-muted-foreground">{subtitle}</p>}
         {actions && <div className="pt-1">{actions}</div>}
       </header>
@@ -58,19 +58,19 @@ export function DetailPanel({ badges, title, subtitle, actions, views, onClose, 
   )
 }
 
-/** The small caps heading every section in a detail pane takes. */
+/** The small caps heading every section in a detail pane takes, set in ink like the map's own signage. */
 export function SectionTitle({ children }: { children: ReactNode }) {
   return (
-    <h3 className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">{children}</h3>
+    <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>
   )
 }
 
 /** A label and its value, for the facts a subject states about itself. */
 export function DetailFact({ label, value }: { label: string, value: ReactNode }) {
   return (
-    <div className="flex items-baseline gap-2 text-2xs">
-      <span className="w-20 shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-foreground">{value}</span>
+    <div className="flex items-baseline gap-2 text-xs">
+      <span className="w-24 shrink-0 whitespace-nowrap text-muted-foreground">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-foreground">{value}</span>
     </div>
   )
 }

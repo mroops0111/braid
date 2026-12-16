@@ -25,6 +25,7 @@ import { createEdgesRouter } from './routes/edges.js'
 import { createEmbeddingsRouter } from './routes/embeddings.js'
 import { healthRouter } from './routes/health.js'
 import { createHistoryRouter } from './routes/history.js'
+import { createInboxRouter } from './routes/inbox.js'
 import { createMcpProxyRouter } from './routes/mcpProxy.js'
 import { createMcpStatusRouter } from './routes/mcpStatus.js'
 import { createModelRouter } from './routes/model.js'
@@ -32,6 +33,7 @@ import { createNodesRouter } from './routes/nodes.js'
 import { createOAuthCallbackRouter, createOAuthStartRouter, OAuthFlowStore } from './routes/oauth.js'
 import { createOntologiesRouter } from './routes/ontologies.js'
 import { createOntologyRouter } from './routes/ontology.js'
+import { createProposalDraftsRouter } from './routes/proposalDrafts.js'
 import { createProposalsRouter } from './routes/proposals.js'
 import { createProtectedResourceRouter } from './routes/protectedResource.js'
 import { createReactorCyclesRouter } from './routes/reactorCycles.js'
@@ -257,9 +259,12 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
     pluginRegistry: deps.pluginRegistry,
     sourceSyncStateRepository: deps.syncStateRepository,
   }))
+  workspaceScoped.route('/proposal-drafts', createProposalDraftsRouter({
+    proposalDraftService: deps.proposalDraftService,
+    ...(deps.outputGate ? { outputGate: deps.outputGate } : {}),
+  }))
   workspaceScoped.route('/proposals', createProposalsRouter({
     hitlService: deps.hitlService,
-    ...(deps.outputGate ? { outputGate: deps.outputGate } : {}),
     proposalRepository: deps.proposalRepository,
     modelRepository: deps.modelRepository,
     modelValidationService: deps.modelValidationService,
@@ -268,6 +273,10 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
   workspaceScoped.route('/clarifications', createClarificationRouter({
     hitlService: deps.hitlService,
     ...(deps.outputGate ? { outputGate: deps.outputGate } : {}),
+    clarificationRepository: deps.clarificationRepository,
+  }))
+  workspaceScoped.route('/inbox', createInboxRouter({
+    proposalRepository: deps.proposalRepository,
     clarificationRepository: deps.clarificationRepository,
   }))
   workspaceScoped.route('/source-unit-states', createSourceUnitObservationsRouter({
@@ -298,6 +307,7 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
       pluginRegistry: deps.pluginRegistry,
     }))
     workspaceScoped.route('/runs', createRunsRouter({
+      modelService: deps.modelService,
       runRepository: deps.runRepository,
       sessionShareRepository: deps.sessionShareRepository,
       skillRunner: deps.skillRunner,

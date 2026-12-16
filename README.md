@@ -10,7 +10,7 @@
 
 _A framework for one reviewed model of your domain. Agents draft it from your sources, people decide what lands, and every node cites what it was drawn from._
 
-![Braid Studio: running extract over one issue, reading the evidence and the operations behind a proposal, then applying it](docs/assets/review-loop.webp)
+![Braid Studio: a document waiting on review in Build, then its proposal in the Inbox: the rationale, the change list, the basis behind it, and the Apply button](docs/assets/review-loop.webp)
 
 _A finished model: [`examples/conciergent`](examples/conciergent/), 120 nodes Braid drew from one codebase with no intent docs._
 
@@ -84,13 +84,13 @@ The graph is readable on its own, and readable through something that composes a
 
 [![Braid Studio: the command palette answering "how a chat message becomes a reply" with nodes that never use those words](docs/assets/graph-and-ask.png)](docs/assets/graph-and-ask.webp)
 
-_The question says message and reply. `Run Turn` and `Conversation Turn Lifecycle` say neither, and they are what it was asking for. [Play the clip](docs/assets/graph-and-ask.webp) to see one opened, then the same question put to Ask._
+_The question says message and reply. `Run Turn` and `Conversation Turn Lifecycle` say neither, and they are what it was asking for. [Play the clip](docs/assets/graph-and-ask.webp) to see one opened on the map, then an Ask answer that cites the same subsystem._
 
-[![Braid Studio showing the tutorial written out of one subsystem, with the reference of the same subsystem beside it in the row, both marked out of date](docs/assets/reference-and-tutorial.png)](docs/assets/reference-and-tutorial.webp)
+[![Braid Studio showing the tutorial written out of one subsystem, its reference one tab away, and a notice that it is out of date](docs/assets/reference-and-tutorial.png)](docs/assets/reference-and-tutorial.webp)
 
 _One subject, two forms, both already out of date because the graph moved under them. [Play the clip](docs/assets/reference-and-tutorial.webp) to read down each of them._
 
-- **The Graph Surface**: the canvas and the table, search, and a node with its evidence and its neighbours. Point an embedding endpoint at a workspace and search ranks by meaning as well as by name, so a question finds a node that never uses its words.
+- **The Graph Surface**: the map and the table, search, and a node with its evidence and its neighbours. Point an embedding endpoint at a workspace and search ranks by meaning as well as by name, so a question finds a node that never uses its words.
 - **MCP**: a read-only endpoint at `<api>/braid/mcp` carrying seven operations, from node search to the whole snapshot. It exchanges each caller's own token, so a person's client reads the graph as them.
 - **Ask**: a question a run answers over the graph, composed as blocks.
 - **Views**: a generator declares what it may be written about and the forms it writes, projects the subject into material, and one skill per form writes the page.

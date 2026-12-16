@@ -1,7 +1,8 @@
 import type { EdgeId, EdgeTypeId, GraphEdge, GraphNode, NodeId, NodeTypeId, ProposalDiff } from '@braidhq/schema'
 import type { GraphDataSource } from '@/components/graph/GraphDataSource'
+import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { emphasizeAddedFor, narrowToChanges } from '@/components/graph/GraphDataSource'
+import { emphasizeAddedFor, narrowToChanges, withRemoved } from '@/components/graph/GraphDataSource'
 
 function node(id: string): GraphNode {
   return {
@@ -75,5 +76,22 @@ describe('narrowToChanges', () => {
   it('returns the source untouched when nothing changed', () => {
     const full = source(['a', 'b'], edges)
     expect(narrowToChanges(full)).toBe(full)
+  })
+})
+
+describe('withRemoved', () => {
+  const kept = makeNode('kept')
+  const gone = makeNode('gone')
+  const source = { nodes: [kept], edges: [] }
+
+  it('draws back what a change removed, with an edge only when both its ends are drawn', () => {
+    const removed = { nodes: [gone], edges: [makeEdge('e-in', 'kept', 'gone'), makeEdge('e-out', 'kept', 'elsewhere')] }
+    const drawn = withRemoved(source, { removed })
+    expect(drawn.nodes.map(node => node.id)).toEqual(['kept', 'gone'])
+    expect(drawn.edges.map(edge => edge.id)).toEqual(['e-in'])
+  })
+
+  it('leaves the source as it is when there is no change to show', () => {
+    expect(withRemoved(source, undefined)).toBe(source)
   })
 })
