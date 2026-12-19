@@ -8,6 +8,7 @@ The github loader turns a repo's Issues into a directory of markdown files, one 
 
 - **The Ingest**: Each issue renders to `<destination>/issues/<number>.md` with a deterministic YAML frontmatter, the body, and an optional `## Comments` section, so an unchanged issue stays byte-identical across syncs.
 - **The Filter**: The realized-intent filter (always on) writes an issue only when it is closed and carries a linked merged pull request, so speculative or abandoned issues never reach the ledger.
+- **The Links**: An issue's text naming another issue of the same repository, as `#12` or as its URL, links the two units for Studio's Units view. A number that names a pull request or no mirrored issue links nothing.
 - **The Cursor**: Sync tracks a `since` cursor on disk and reactively deletes files whose issue no longer passes the filter, so incremental runs stay cheap and the directory stays aligned.
 
 ## Structure

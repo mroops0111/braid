@@ -1,13 +1,14 @@
-import type { EdgeId, GraphEdge, GraphNode, NodeId, NodeTypeId } from '@braidhq/schema'
+import type { EdgeId, GraphEdge, GraphNode, NodeId, NodeTypeId, RegionIndex } from '@braidhq/schema'
 import type { ReactNode } from 'react'
 import type { OntologyPalette } from '../ontologyPalette'
 import type { ImageFormat } from './exportImage'
 import type { Bounds, Placed, WeightedLink } from './layout'
-import type { RegionIndex, Stack } from './regions'
-import { localize } from '@braidhq/schema'
+import type { OverviewCardShape } from './OverviewCard'
+import type { Stack } from './regions'
+import { ancestorsOf, indexRegions, localize, readHierarchy } from '@braidhq/schema'
 import { select } from 'd3-selection'
 import { zoomIdentity, zoomTransform } from 'd3-zoom'
-import { Download, GitBranch, Maximize, Minus, Plus, Shapes, Sparkles, X } from 'lucide-react'
+import { Download, GitBranch, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '@/components/EmptyState'
@@ -23,39 +24,24 @@ import { unacknowledgedDrifts } from '../drift'
 import { EdgeDetailPanel } from '../EdgeDetailPanel'
 import { useLiveGraphDataSource } from '../GraphDataSource'
 import { formatLocation, NodeDetailPanel } from '../NodeDetailPanel'
+import { TypeMark } from '../NodeTypeBadge'
 import { detailAsideWidth, OVERLAY_ASIDE_CLASS } from '../styleTokens'
 import { useNodeNeighbors } from '../useNodeNeighbors'
 import { PaletteProvider, usePalette } from '../usePalette'
 import { exportMapImage, imageStamp } from './exportImage'
-import { backboneLinks, boundsOf, cardTitle, layoutOverview, layoutRegion, placeEdgeLabels, weightTiers, wrapText } from './layout'
-import { BADGE_GAP, badgeSize, curve, DriftBadge, driftBadgeWidth, MapNode, NODE_H, NODE_W } from './MapNode'
-import { measureText, SANS, useFontsReady } from './measure'
-import { ancestorsOf, foldRegion, indexRegions, readHierarchy, regionLinks } from './regions'
+import { backboneLinks, boundsOf, cardTitle, clamp, fitTransform, layoutOverview, layoutRegion, neighbourMap, placeEdgeLabels, weightTiers } from './layout'
+import { CONTROLS_CLEARANCE, LegendItem, LegendPopover, LegendToggle, MAP_TOOLBAR_CLASS, MapArrowMarker, MapBreadcrumb, MIN_FIT_ZOOM, MIN_OVERVIEW_ZOOM, ZOOM_EXTENT, ZoomControls } from './MapChrome'
+import { curve, MapNode, NODE_H, NODE_W } from './MapNode'
+import { EDGE_LABEL_FONT, measureText, useFontsReady } from './measure'
+import { measureCard, OverviewCard, OverviewLinks } from './OverviewCard'
+import { foldRegion, regionLinks } from './regions'
 import { useMapZoom } from './useMapZoom'
 
 /** Most nodes and stacks a region draws before its fold climbs a level. */
 const BUDGET = 32
 const NO_HIDDEN_TYPES: ReadonlySet<NodeTypeId> = new Set()
-/** How far the reader may zoom out and in. The overview of a large model needs further out than a slice does. */
-const ZOOM_EXTENT: readonly [number, number] = [0.15, 2.5]
-/** The font an edge's label is set in, as `.map-edge-label` sets it. */
-const EDGE_LABEL_FONT = `600 11px ${SANS}`
-/** Fitting never shrinks text below this, a region wider than the pane scrolls instead. */
-const MIN_FIT_ZOOM = 0.85
-/**
- * The overview is a picture of the whole workspace, so it fits the pane further down than a region does.
- * Its cards stay legible as shapes and counts, and a region opens at a readable zoom.
- */
-const MIN_OVERVIEW_ZOOM = 0.4
-/** The zoom controls' column at the pane's left edge, which a framed focus keeps clear of. */
-const CONTROLS_CLEARANCE = 64
 /** Regions drawn beside a selection, beyond which the rest are counted. */
 const MAX_ELSEWHERE = 5
-const TIERS = [
-  { fs: 12, lh: 15, pad: 10, stroke: 1.25, bar: 4, max: 140 },
-  { fs: 14, lh: 18, pad: 13, stroke: 2, bar: 5, max: 170 },
-  { fs: 16.5, lh: 21, pad: 16, stroke: 3, bar: 7, max: 200 },
-] as const
 
 export interface GraphMapProps {
   workspaceId: string
@@ -77,6 +63,8 @@ export interface GraphMapProps {
   onRegionChange?: (region: NodeId | null) => void
   hiddenTypes?: ReadonlySet<NodeTypeId>
   onHiddenTypesChange?: (types: ReadonlySet<NodeTypeId>) => void
+  /** Opens a unit in the Units view, from the node panel's list of units behind the node. Absent, the panel lists none. */
+  onOpenUnit?: (key: string) => void
   /** Offered from the empty graph, so a fresh workspace finds the way to fill it. */
   onStartBootstrap?: () => void
   /** Rendered instead when the graph has nodes but the ontology draws no regions from them. */
@@ -100,20 +88,13 @@ export function GraphMap(props: GraphMapProps) {
   )
 }
 
-interface OverviewCard {
+interface RegionCard extends OverviewCardShape {
   readonly id: NodeId
-  readonly name: string
-  readonly lines: readonly string[]
-  readonly tier: 0 | 1 | 2
-  readonly w: number
-  readonly h: number
   readonly size: number
-  readonly drift: number
-  readonly composition: ReadonlyArray<{ type: NodeTypeId, count: number }>
 }
 
 interface OverviewShape {
-  readonly cards: readonly OverviewCard[]
+  readonly cards: readonly RegionCard[]
   readonly links: readonly WeightedLink[]
   readonly backbone: ReadonlySet<WeightedLink>
   readonly positions: ReadonlyMap<string, Placed>
@@ -131,7 +112,7 @@ interface RegionEdge {
   readonly label: string
 }
 
-function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, onSelectEdge, centerRequest = 0, spotlightIds, driftRequested = false, onDriftOpened, onStartBootstrap, region: controlledRegion, onRegionChange, hiddenTypes: controlledHiddenTypes, onHiddenTypesChange, fallback, palette }: GraphMapProps & { palette: OntologyPalette }) {
+function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, onSelectEdge, centerRequest = 0, spotlightIds, driftRequested = false, onDriftOpened, onStartBootstrap, region: controlledRegion, onRegionChange, hiddenTypes: controlledHiddenTypes, onHiddenTypesChange, onOpenUnit, fallback, palette }: GraphMapProps & { palette: OntologyPalette }) {
   const { t } = useTranslation()
   const { locale } = useLocale()
   const source = useLiveGraphDataSource(workspaceId)
@@ -279,18 +260,12 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
       return null
     const sizes = index.regions.map(id => index.members.get(id)?.length ?? 0)
     const tierOf = weightTiers(sizes)
-    const cards: OverviewCard[] = index.regions.map((id) => {
+    const cards: RegionCard[] = index.regions.map((id) => {
       const members = index.members.get(id) ?? []
       const tier = tierOf(members.length)
-      const spec = TIERS[tier]
-      // One weight at every tier. The tier's size carries the region's weight in the graph.
-      const font = `600 ${spec.fs}px ${SANS}`
       const name = byId.get(id)?.name ?? id
       const drift = members.reduce((sum, member) => sum + driftCount(member), 0)
-      const badge = drift > 0 ? driftBadgeWidth(drift, badgeSize(spec.fs)) + BADGE_GAP : 0
-      const lines = wrapText(cardTitle(name), spec.max - badge, 2, font, measureText)
-      const w = Math.max(70, Math.max(...lines.map(line => measureText(line, font))) + badge + spec.pad * 2)
-      const h = lines.length * spec.lh + spec.pad * 1.4 + spec.bar + 6
+      const { lines, w, h } = measureCard(cardTitle(name), tier, drift)
       const counts = new Map<NodeTypeId, number>()
       for (const member of members) {
         const type = typeOf(member)
@@ -303,16 +278,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
     const links: WeightedLink[] = regionLinks(index, edges).map(link => ({ a: link.a, b: link.b, weight: link.weight }))
     const backbone = backboneLinks(links)
     const positions = layoutOverview(cards, links, backbone)
-    const neighbours = new Map<string, Set<string>>()
-    for (const link of links) {
-      for (const [x, y] of [[link.a, link.b], [link.b, link.a]] as const) {
-        const set = neighbours.get(x)
-        if (set)
-          set.add(y)
-        else
-          neighbours.set(x, new Set([y]))
-      }
-    }
+    const neighbours = neighbourMap(links)
     const bounds = boundsOf(cards.map(card => ({ ...positions.get(card.id)!, w: card.w, h: card.h })), 20)
     return { cards, links, backbone, positions, neighbours, bounds }
     // fontsReady re-measures titles once the real face has loaded.
@@ -445,11 +411,9 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
       : []
     const b = focused.length > 0 ? boundsOf(focused, 20) : overview.bounds
     // A focus is framed whole and clear of the zoom controls at the left edge, since an arrival that cuts off a cited region has not shown it.
-    const left = focused.length > 0 ? CONTROLS_CLEARANCE : pad
-    const room = width - left - pad
     // A focus stops at full size, so the regions around it stay in view as context.
-    const k = clamp(Math.min(room / b.w, (height - pad * 2) / b.h), MIN_OVERVIEW_ZOOM, focused.length > 0 ? 1 : 1.2)
-    select(svg).call(behaviour.transform, zoomIdentity.translate(left + room / 2 - k * (b.x + b.w / 2), height / 2 - k * (b.y + b.h / 2)).scale(k))
+    const { x, y, k } = fitTransform(b, { width, height }, { left: focused.length > 0 ? CONTROLS_CLEARANCE : pad, right: 0, pad }, { min: MIN_OVERVIEW_ZOOM, max: focused.length > 0 ? 1 : 1.2 })
+    select(svg).call(behaviour.transform, zoomIdentity.translate(x, y).scale(k))
   }, [overview])
 
   const fit = useCallback(() => {
@@ -715,35 +679,19 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
     // The overview draws regions, not nodes, so a type filter would change nothing there.
     // It shows the legend as a plain key, and the filter comes back inside a region.
     if (!region) {
-      return (
-        <span key={type} className="flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap py-0.5 pl-1.5 pr-2 text-xs font-medium">
-          <i aria-hidden className="h-[5px] w-4 shrink-0 rounded-full" style={{ background: palette.nodeColor(type) }} />
-          {label}
-        </span>
-      )
+      return <LegendItem key={type} color={palette.nodeColor(type)} label={label} />
     }
-    // The pressed state says whether the type shows, and the tooltip names what a press will do.
     return (
-      <Tooltip key={type}>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-pressed={!off}
-            onClick={() => toggleType(type)}
-            className={cn('flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full py-0.5 pl-1.5 pr-2 text-left text-xs font-medium hover:bg-accent', off && 'text-muted-foreground line-through')}
-          >
-            <i className="h-[5px] w-4 shrink-0 rounded-full" style={{ background: palette.nodeColor(type) }} />
-            {label}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent>{t(off ? 'graph.map.showType' : 'graph.map.hideType', { type: label })}</TooltipContent>
-      </Tooltip>
+      <LegendToggle key={type} off={off} onToggle={() => toggleType(type)} hint={t(off ? 'graph.map.showType' : 'graph.map.hideType', { type: label })}>
+        <TypeMark color={palette.nodeColor(type)} className="w-4" />
+        {label}
+      </LegendToggle>
     )
   })
 
   return (
     <div className="graph-map flex min-h-0 flex-1 flex-col overflow-clip">
-      <div ref={toolbarRef} className="relative flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-card px-4 py-1.5">
+      <div ref={toolbarRef} className={MAP_TOOLBAR_CLASS}>
         {/* An unseen single-line copy of the legend, measured to decide whether the real one fits inline.
             The clipped box around it keeps its width out of the layout, since an overflowing copy
             would widen what the map scrolls, and focusing a node would then push the whole map aside. */}
@@ -752,17 +700,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
             {legendButtons}
           </div>
         </div>
-        <nav data-toolbar-fixed aria-label={t('graph.toolbar.graphView')} className="flex min-w-0 max-w-full items-center gap-1.5 text-sm font-semibold">
-          {region
-            ? (
-                <>
-                  <button type="button" onClick={openOverview} className="min-h-9 shrink-0 text-muted-foreground hover:text-foreground hover:underline">{t('graph.map.overview')}</button>
-                  <span className="text-muted-foreground">/</span>
-                  <span className="min-w-0 truncate">{cardTitle(byId.get(region)?.name ?? region)}</span>
-                </>
-              )
-            : <span>{t('graph.map.overview')}</span>}
-        </nav>
+        <MapBreadcrumb data-toolbar-fixed label={t('graph.toolbar.graphView')} current={region ? cardTitle(byId.get(region)?.name ?? region) : null} onOverview={openOverview} />
         <span data-toolbar-fixed className="shrink-0 text-xs text-muted-foreground">
           {region
             ? t('graph.map.regionCount', { nodes: (index.members.get(region)?.length ?? 0).toLocaleString(), linked: linkedRegions })
@@ -783,17 +721,13 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
         {/* The trigger and Drift wrap as one pair, so a narrow toolbar never strands Drift on a line alone. */}
         <div className={cn('flex items-center gap-2', !legendInline && 'ml-auto')}>
           {!legendInline && (
-            <Popover open={legendOpen} onOpenChange={setLegendOpen}>
-              <PopoverTrigger asChild>
-                <button type="button" className="flex h-9 shrink-0 items-center gap-1.5 rounded-sm border border-border px-2.5 text-xs font-medium hover:bg-accent">
-                  <Shapes className="size-3.5" />
-                  {region && hiddenTypes.size > 0 ? t('graph.map.legendHidden', { count: hiddenTypes.size }) : t('graph.map.legend')}
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="flex w-56 flex-col gap-0.5 p-1.5">
-                {legendButtons}
-              </PopoverContent>
-            </Popover>
+            <LegendPopover
+              label={region && hiddenTypes.size > 0 ? t('graph.map.legendHidden', { count: hiddenTypes.size }) : t('graph.map.legend')}
+              open={legendOpen}
+              onOpenChange={setLegendOpen}
+            >
+              {legendButtons}
+            </LegendPopover>
           )}
           <button
             data-toolbar-fixed
@@ -870,9 +804,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
           }}
         >
           <defs>
-            <marker id="graph-map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto">
-              <path d="M0 0L10 5L0 10z" className="fill-muted-foreground" />
-            </marker>
+            <MapArrowMarker id="graph-map-arrow" />
           </defs>
           <g ref={viewportRef} data-map-viewport>
             {overview && (
@@ -907,18 +839,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
           </g>
         </svg>
 
-        <div className="absolute bottom-3.5 left-3.5 flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-sm">
-          {/* Search heads the group, as the way to a node by name rather than by looking. */}
-          {[
-            { label: t('graph.map.zoomIn'), icon: Plus, run: () => zoomBy(1.25) },
-            { label: t('graph.map.zoomOut'), icon: Minus, run: () => zoomBy(0.8) },
-            { label: t('graph.map.fit'), icon: Maximize, run: fit },
-          ].map(control => (
-            <button key={control.label} type="button" title={control.label} aria-label={control.label} onClick={() => control.run()} className="grid size-9 place-items-center border-b border-border text-muted-foreground last:border-b-0 hover:bg-accent hover:text-foreground">
-              <control.icon className="size-3.5" />
-            </button>
-          ))}
-        </div>
+        <ZoomControls zoomBy={zoomBy} fit={fit} className="bottom-3.5 left-3.5" />
         {exportFailed && (
           <p role="alert" className="absolute right-3.5 top-3.5 z-20 flex max-w-64 items-center gap-2 rounded-md border border-danger-border bg-danger-muted px-2.5 py-1.5 text-xs text-danger-ink">
             {t('graph.export.failed')}
@@ -939,6 +860,7 @@ function MapInner({ workspaceId, selectedNodeId, onSelectNode, selectedEdgeId, o
                     outgoing={neighbours.outgoing}
                     onClose={() => onSelectNode(null)}
                     onSelectNode={id => onSelectNode(id)}
+                    {...(onOpenUnit ? { units: { workspaceId, onOpenUnit } } : {})}
                   />
                 )
               : selectedEdge
@@ -991,68 +913,24 @@ function OverviewLayer({ overview, hover, setHover, onOpen, palette, spotlight, 
   const near = hover ? overview.neighbours.get(hover) : undefined
   return (
     <>
-      <g>
-        {overview.links.map((link) => {
-          const a = overview.positions.get(link.a)!
-          const b = overview.positions.get(link.b)!
-          const touches = hover !== null && (link.a === hover || link.b === hover)
-          if (!overview.backbone.has(link) && !touches)
-            return null
-          const both = cited.has(link.a) && cited.has(link.b)
-          return (
-            <path
-              key={`${link.a}-${link.b}`}
-              className={cn('map-link', touches && 'hot', both && 'cited', ((hover && !touches) || (!hover && cited.size > 0 && !both)) && 'dim')}
-              strokeWidth={both ? 6 : 1 + Math.sqrt(link.weight) * 2.2}
-              d={`M${a.x},${a.y}L${b.x},${b.y}`}
-            />
-          )
-        })}
-      </g>
+      <OverviewLinks links={overview.links} positions={overview.positions} backbone={overview.backbone} hover={hover} cited={cited} />
       <g>
         {overview.cards.map((card) => {
-          const at = overview.positions.get(card.id)!
-          const spec = TIERS[card.tier]
-          const total = card.composition.reduce((sum, part) => sum + part.count, 0)
-          const barWidth = card.w - spec.pad * 2
-          let cursor = spec.pad
           // An arrival quiets every region it did not touch, so the cited ones lead without shouting.
           const dim = (hover !== null && card.id !== hover && !near?.has(card.id))
             || (hover === null && driftOnly && card.drift === 0)
             || (hover === null && cited.size > 0 && !cited.has(card.id))
           return (
-            <g
+            <OverviewCard
               key={card.id}
-              role="button"
-              tabIndex={0}
-              aria-label={card.name}
-              className={cn('map-card', cited.has(card.id) && 'cited', dim && 'dim')}
-              transform={`translate(${at.x - card.w / 2},${at.y - card.h / 2})`}
-              onMouseEnter={() => setHover(card.id)}
-              onMouseLeave={() => setHover(null)}
-              onClick={() => onOpen(card.id)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  onOpen(card.id)
-                }
-              }}
-            >
-              <title>{`${card.name}\n${t('graph.map.regionTooltip', { nodes: card.size })}: ${card.composition.map(part => `${part.count} ${palette.nodeLabel(part.type)}`).join(', ')}`}</title>
-              {cited.has(card.id) && <rect className="halo" x={-5} y={-5} width={card.w + 10} height={card.h + 10} rx={7} />}
-              <rect className="b" width={card.w} height={card.h} rx={4} strokeWidth={spec.stroke} />
-              <rect className="focus-ring" data-export-skip x={-4} y={-4} width={card.w + 8} height={card.h + 8} rx={7} />
-              {card.lines.map((line, i) => (
-                <text key={i} x={spec.pad} y={spec.pad * 0.7 + spec.fs + i * spec.lh} style={{ fontSize: spec.fs, fontWeight: 600 }}>{line}</text>
-              ))}
-              {card.composition.map((part) => {
-                const w = barWidth * part.count / total
-                const x = cursor
-                cursor += w
-                return <rect key={part.type} x={x} y={card.h - spec.pad * 0.7 - spec.bar} width={Math.max(0, w - 1.5)} height={spec.bar} rx={spec.bar / 2} fill={palette.nodeColor(part.type)} />
-              })}
-              {card.drift > 0 && <DriftBadge right={card.w - spec.pad} centerY={spec.pad * 0.7 + spec.fs * 0.62} count={card.drift} size={badgeSize(spec.fs)} />}
-            </g>
+              card={card}
+              at={overview.positions.get(card.id)!}
+              tooltip={`${card.name}\n${t('graph.map.regionTooltip', { nodes: card.size })}: ${card.composition.map(part => `${part.count} ${palette.nodeLabel(part.type)}`).join(', ')}`}
+              cited={cited.has(card.id)}
+              dim={dim}
+              onOpen={() => onOpen(card.id)}
+              onHover={hovering => setHover(hovering ? card.id : null)}
+            />
           )
         })}
       </g>
@@ -1305,8 +1183,4 @@ function DriftList({ index, region, byId, regionName, onOpenRegion, onSelect, on
       </div>
     </div>
   )
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
 }

@@ -58,6 +58,11 @@ export interface NodeTypeDescriptor {
    * Absent, the description's form is left free.
    */
   readonly descriptionTemplate?: DescriptionTemplate
+  /**
+   * Whether nearly every unit touches a node of this type, as a role many documents name does.
+   * Two units sharing such a node are not related by it, so the unit network leaves these out.
+   */
+  readonly ubiquitous?: boolean
 }
 
 export interface EdgeTypeDescriptor {
@@ -74,6 +79,13 @@ export interface EdgeTypeDescriptor {
   readonly cardinality?: '1:1' | '1:N' | 'N:1' | 'N:N'
   /** Optional UI accent colour. Same semantics as `NodeTypeDescriptor.color`. */
   readonly color?: string
+  /**
+   * Which end relies on the other, so a change to the other end means re-checking it.
+   * `from` reads "from depends on to", and `to` reads "to reacts to from".
+   * The unit network draws these as arrows between the units behind each end.
+   * Absent, as on a containment edge, the edge carries no change between units.
+   */
+  readonly dependent?: 'from' | 'to'
 }
 
 /**

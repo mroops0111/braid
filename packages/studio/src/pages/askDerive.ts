@@ -1,6 +1,5 @@
 import type { GraphEdge, GraphNode, NodeId, NodeTypeDescriptor } from '@braidhq/schema'
-import { NODE_REFERENCE_KIND, scanReferences } from '@braidhq/schema'
-import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
+import { indexRegions, NODE_REFERENCE_KIND, readHierarchy, scanReferences } from '@braidhq/schema'
 
 /** One region of the domain a reader can start a question from. */
 export interface StartingRegion {

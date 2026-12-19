@@ -497,3 +497,17 @@ describe('GithubLoader webhook capability', () => {
     expect(loader.webhook?.shouldDispatch?.(config, { event: 'pull_request', payload: {} })).toBe(false)
   })
 })
+
+describe('GithubLoader unit links', () => {
+  const config = { owner: 'octo', repo: 'widgets' }
+  const linksIn = (content: string): readonly string[] =>
+    makeLoader().unitLinks!({ config, unitPath: 'issues/1.md', content })
+
+  it('names the issues an issue refers to by number or by its URL on this repository', () => {
+    expect(linksIn('Follows #4, see https://github.com/octo/widgets/issues/7 and #4 again.')).toEqual(['issues/4.md', 'issues/7.md'])
+  })
+
+  it('ignores a number that is part of a word, an entity, or a path, and an issue on another repository', () => {
+    expect(linksIn('step#3 &#39; a/#5 https://github.com/other/repo/issues/9')).toEqual([])
+  })
+})

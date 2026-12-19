@@ -1,7 +1,7 @@
 import type { GraphEdge, GraphNode, NodeId } from '@braidhq/schema'
 import { ArrowDownToDot, ArrowUpFromDot, FileText, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { NodeTypeBadge } from './NodeTypeBadge'
+import { NodeTypeBadge, TypeMark } from './NodeTypeBadge'
 import { usePaletteContext } from './usePalette'
 
 interface EdgeDetailPanelProps {
@@ -47,7 +47,7 @@ export function EdgeDetailPanel({
         </button>
         {/* The type is marked as a node's is, a bar in its colour and an ink label, so a pale colour never costs the label contrast. */}
         <span className="inline-flex items-center gap-1.5 pr-8 text-2xs font-semibold [font-variant-caps:all-small-caps] text-foreground">
-          <i aria-hidden className="h-[5px] w-3 shrink-0 rounded-full" style={{ background: typeColor }} />
+          <TypeMark color={typeColor} />
           {palette.edgeLabel(edge.type)}
         </span>
         {/* Named by what it joins, which is how a reader tells one relation from another. */}

@@ -1,6 +1,8 @@
+import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
 import { SurfaceBand } from './SurfaceBand'
 
 /**
@@ -72,5 +74,39 @@ export function DetailFact({ label, value }: { label: string, value: ReactNode }
       <span className="w-24 shrink-0 whitespace-nowrap text-muted-foreground">{label}</span>
       <span className="min-w-0 flex-1 truncate text-foreground">{value}</span>
     </div>
+  )
+}
+
+/** A relation's name on a row, in small caps as the table sets a type. */
+export const ROW_MARK_CLASS = 'shrink-0 text-2xs font-semibold [font-variant-caps:all-small-caps] text-muted-foreground'
+
+/**
+ * One related thing on a detail pane, opened by a press.
+ * The row reads as a sentence, so a relation may be set before the name or after it.
+ */
+export function DetailRow({ icon: Icon, swatch, before, label, after, title, onClick, className }: {
+  icon?: LucideIcon
+  /** A colour mark for the thing's type, set just before its name. */
+  swatch?: ReactNode
+  before?: string
+  label: string
+  after?: string
+  title?: string
+  onClick: () => void
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title ?? label}
+      className={cn('flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent', className)}
+    >
+      {Icon && <Icon className="size-3.5 shrink-0 text-muted-foreground" />}
+      {before && <span className={ROW_MARK_CLASS}>{before}</span>}
+      {swatch}
+      <span className="line-clamp-2 min-w-0 font-medium text-foreground">{label}</span>
+      {after && <span className={ROW_MARK_CLASS}>{after}</span>}
+    </button>
   )
 }
