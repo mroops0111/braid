@@ -87,6 +87,16 @@ export interface SourceLoaderPlugin extends Plugin {
   webUrlFor?: (input: SourceWebUrlInput) => Promise<string | null> | string | null
 
   /**
+   * Which other units of this source one unit's text names, as unit paths relative to the provisioned root.
+   *
+   * Only the loader knows how its host writes a reference, such as `#12` for issue 12,
+   * so the framework hands over the text and never parses it.
+   * A path naming no unit is dropped by the caller, so a loader may return a guess without checking it exists.
+   * Omit the method when the host has no way of naming one unit from another.
+   */
+  unitLinks?: (input: SourceUnitLinksInput) => readonly string[]
+
+  /**
    * What this loader contributes to push-based refresh.
    * Two questions, both answerable without knowing which platform sends it.
    * First, where its content lives, so a delivery can be matched to a source.
@@ -95,6 +105,14 @@ export interface SourceLoaderPlugin extends Plugin {
    * Verifying the delivery is not here. That is the receiver's job.
    */
   readonly webhook?: WebhookCapability
+}
+
+export interface SourceUnitLinksInput {
+  readonly config: unknown
+  /** Path of the unit within the source, relative to the provisioned root. */
+  readonly unitPath: string
+  /** The unit's text as the loader wrote it. */
+  readonly content: string
 }
 
 export interface SourceWebUrlInput {

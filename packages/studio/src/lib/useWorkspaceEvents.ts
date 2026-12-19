@@ -49,6 +49,8 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       // Pre-validation results depend on the current graph.
       // Re-fetch after any mutation, so the Proposals tab can't show stale "no issues" after a change.
       queryClient.invalidateQueries({ queryKey: queryKeys.proposals(workspaceId) })
+      // The unit network is read off the graph, so it moves with it.
+      queryClient.invalidateQueries({ queryKey: queryKeys.unitNetwork(workspaceId) })
       invalidateCoverage()
     }
     const invalidateWorkspace = (): void => {

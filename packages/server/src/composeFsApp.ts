@@ -59,6 +59,7 @@ import { SubprocessSkillRunner } from './infrastructure/skill/SubprocessSkillRun
 import { FsSourceSyncStateRepository } from './infrastructure/source/FsSourceSyncStateRepository.js'
 import { FsSourceUnitDigest } from './infrastructure/source/FsSourceUnitDigest.js'
 import { FsSourceUnitObservationRepository } from './infrastructure/source/FsSourceUnitObservationRepository.js'
+import { createUnitLinkReader } from './infrastructure/source/unitLinks.js'
 import { listUnitItems, unitBearingRolesOf } from './infrastructure/source/unitScan.js'
 import { FsWorkspaceStyleSource } from './infrastructure/style/FsWorkspaceStyleSource.js'
 import { subeditEnabled, SubeditStyleChecker } from './infrastructure/style/SubeditStyleChecker.js'
@@ -609,6 +610,7 @@ export async function composeFsAppWithRegistry(
     embeddingRepository,
     ...(embedder ? { embedder } : {}),
     unitLister: workspace => listUnitItems(workspace, unitBearingRolesOf(pluginRegistry, workspace)),
+    unitLinkReader: createUnitLinkReader(pluginRegistry),
     ...(options.defaultOntologyId ? { defaultOntologyId: options.defaultOntologyId } : {}),
     // The reactor has no human caller, so it acts as the `reactor` service account,
     // minting a short-lived session so its API calls authenticate.

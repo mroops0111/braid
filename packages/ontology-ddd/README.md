@@ -37,6 +37,8 @@ A DDD graph reads outward from a bounded context: a `contains` edge holds its ag
 
 Editing a type here flows through the ontology contract to Studio's palette and legend, the structural and ontology-type validators, and the `GET /workspaces/:ws/ontology` API, with no change needed on those sides. `renderHint` carries further than the map. The document projection reads it to decide what a page covers and how it nests, so `container: true` opens a document and an `expandedUnder` chain gives its sections.
 
+The Units view in Studio reads three declarations to relate documents to one another. The same `expandedUnder` chain rolls a cited command or rule up to its aggregate. `ubiquitous: true` on `actor` keeps a role every document names from relating them all. Each edge type's `dependent` end says which way a change travels, so `dependsOn` and `constrainedBy` point back at the side that relies on the other, while `triggers` and `emits` point forward.
+
 ## Boundaries
 
 - **DDD Lives Here**: The vocabulary and its reasoning are confined to this package. Core stays worldview-agnostic, and a generative or narrative ontology is a sibling package.

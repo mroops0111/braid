@@ -1,7 +1,5 @@
-import type { Clarification, GraphNode, GraphOperation, ModelSnapshot, NodeId, NodeTypeId } from '@braidhq/schema'
-import type { Hierarchy, RegionIndex } from '@/components/graph/map/regions'
-import { previewProposal } from '@braidhq/schema'
-import { indexRegions } from '@/components/graph/map/regions'
+import type { Clarification, GraphNode, GraphOperation, Hierarchy, ModelSnapshot, NodeId, NodeTypeId, RegionIndex } from '@braidhq/schema'
+import { indexRegions, previewProposal } from '@braidhq/schema'
 
 /** A node a change lands in, named from whichever graph holds it. */
 export interface PlacedNode {

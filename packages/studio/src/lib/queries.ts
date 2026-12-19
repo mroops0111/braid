@@ -39,6 +39,7 @@ export const queryKeys = {
   conversationPages: (workspaceId: string, skillId: string, query: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'pages', skillId, query] as const,
   conversationDetail: (workspaceId: string, groupId: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'detail', groupId] as const,
   coverage: (workspaceId: string) => ['workspaces', workspaceId, 'coverage'] as const,
+  unitNetwork: (workspaceId: string) => ['workspaces', workspaceId, 'unit-network'] as const,
   nodeSearch: (workspaceId: string, query: string) => ['nodeSearch', workspaceId, query] as const,
   embeddingCoverage: (workspaceId: string) => ['workspaces', workspaceId, 'embeddings'] as const,
   sessionShares: (workspaceId: string) => ['workspaces', workspaceId, 'runs', 'shares'] as const,
@@ -363,6 +364,15 @@ export function useCoverage(workspaceId: string | null | undefined) {
   return useQuery({
     queryKey: workspaceId ? queryKeys.coverage(workspaceId) : queryKeys.idle('coverage'),
     queryFn: () => api.getCoverageBoard(workspaceId!),
+    enabled: !!workspaceId,
+  })
+}
+
+/** How the workspace's units relate, read off the graph that cites them. */
+export function useUnitNetwork(workspaceId: string | null | undefined) {
+  return useQuery({
+    queryKey: workspaceId ? queryKeys.unitNetwork(workspaceId) : queryKeys.idle('unit-network'),
+    queryFn: () => api.getUnitNetwork(workspaceId!),
     enabled: !!workspaceId,
   })
 }

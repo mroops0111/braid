@@ -1,5 +1,6 @@
 import type { NodeTypeId } from '@braidhq/schema'
 import { cn } from '@/lib/utils'
+import { TypeMark } from './map/MapChrome'
 import { usePaletteContext } from './usePalette'
 
 /**
@@ -11,7 +12,7 @@ export function NodeTypeBadge({ type, className }: { type: NodeTypeId, className
   const palette = usePaletteContext()
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-2xs font-semibold [font-variant-caps:all-small-caps] text-foreground', className)}>
-      <i aria-hidden className="h-[5px] w-3 shrink-0 rounded-full" style={{ background: palette.nodeColor(type) }} />
+      <TypeMark color={palette.nodeColor(type)} />
       {palette.nodeLabel(type)}
     </span>
   )

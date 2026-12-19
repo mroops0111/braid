@@ -73,6 +73,16 @@ export function weightTiers(counts: readonly number[]): (count: number) => 0 | 1
   return count => count >= high && high > mid ? 2 : count >= mid && count > 0 && sorted.length > 1 ? 1 : 0
 }
 
+/**
+ * An overview card's type size, padding, rule and composition bar at each weight tier.
+ * The tier's size carries the card's weight, at one font weight throughout.
+ */
+export const CARD_TIERS = [
+  { fs: 12, lh: 15, pad: 10, stroke: 1.25, bar: 4, max: 140 },
+  { fs: 14, lh: 18, pad: 13, stroke: 2, bar: 5, max: 170 },
+  { fs: 16.5, lh: 21, pad: 16, stroke: 3, bar: 7, max: 200 },
+] as const
+
 export interface WeightedLink {
   readonly a: string
   readonly b: string
@@ -205,10 +215,11 @@ export interface RouteRequest {
  * Lays a region out left to right, each rank a step along the flow, so it reads in the direction a sentence does.
  * Top to bottom spread the same region across thousands of pixels once its leaves were many.
  */
-export function layoutRegion(boxes: readonly Box[], edges: readonly RouteRequest[]): LaidOutRegion {
+export function layoutRegion(boxes: readonly Box[], edges: readonly RouteRequest[], ranksep = 64): LaidOutRegion {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   // Edges between one pair are routed far enough apart that each can be hovered and picked on its own.
-  graph.setGraph({ rankdir: 'LR', ranksep: 64, nodesep: 14, edgesep: 20, marginx: 20, marginy: 20 })
+  // A caller whose labels are wider than the default gap between ranks widens it, so each label has room to sit.
+  graph.setGraph({ rankdir: 'LR', ranksep, nodesep: 14, edgesep: 20, marginx: 20, marginy: 20 })
   graph.setDefaultEdgeLabel(() => ({}))
   for (const box of boxes)
     graph.setNode(box.id, { width: box.w, height: box.h })
@@ -311,4 +322,33 @@ export function boundsOf(boxes: ReadonlyArray<{ x: number, y: number, w: number,
   const right = Math.max(...boxes.map(box => box.x + box.w / 2)) + pad
   const bottom = Math.max(...boxes.map(box => box.y + box.h / 2)) + pad
   return { x, y, w: right - x, h: bottom - y }
+}
+
+/** Each end of the links with the ends it is linked to. */
+export function neighbourMap(links: ReadonlyArray<{ readonly a: string, readonly b: string }>): Map<string, Set<string>> {
+  const neighbours = new Map<string, Set<string>>()
+  for (const link of links) {
+    for (const [x, y] of [[link.a, link.b], [link.b, link.a]] as const) {
+      const set = neighbours.get(x)
+      if (set)
+        set.add(y)
+      else
+        neighbours.set(x, new Set([y]))
+    }
+  }
+  return neighbours
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+/**
+ * The zoom that fits a box into a pane and centres it, clear of `left` and `right` and a `pad` round the rest,
+ * at a scale held between `min` and `max`. A box larger than the room at `min` spills evenly past both sides.
+ */
+export function fitTransform(box: Bounds, pane: { width: number, height: number }, room: { left: number, right: number, pad: number }, scale: { min: number, max: number }): { x: number, y: number, k: number } {
+  const width = pane.width - room.left - room.right - room.pad
+  const k = clamp(Math.min(width / box.w, (pane.height - room.pad * 2) / box.h), scale.min, scale.max)
+  return { k, x: room.left + width / 2 - k * (box.x + box.w / 2), y: pane.height / 2 - k * (box.y + box.h / 2) }
 }

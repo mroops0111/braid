@@ -143,6 +143,8 @@ export const dddOntology = defineOntologyPlugin({
       description: 'External role that triggers a command or query (Customer, Admin, BillingService). EventStorming primitive (Brandolini; the yellow stick-figure sticky) and Khononov 2021. Not in strict Evans / Vernon canon, where the issuer lives on the command\'s metadata.',
       color: 'oklch(0.72 0.11 310)',
       renderHint: { section: 'Actors' },
+      // A role names who acts in nearly every document, so two documents sharing one are not related by it.
+      ubiquitous: true,
     },
     {
       id: NodeTypeId.parse('policy'),
@@ -176,6 +178,8 @@ export const dddOntology = defineOntologyPlugin({
       fromTypes: [NodeTypeId.parse('command'), NodeTypeId.parse('aggregate')],
       toTypes: [NodeTypeId.parse('event')],
       cardinality: '1:N',
+      // The event is the outcome of the command, so changing the command means re-checking the event.
+      dependent: 'to',
       color: 'oklch(0.69 0.14 58)',
     },
     {
@@ -184,6 +188,8 @@ export const dddOntology = defineOntologyPlugin({
       fromTypes: [NodeTypeId.parse('event')],
       toTypes: [NodeTypeId.parse('command'), NodeTypeId.parse('policy')],
       cardinality: 'N:N',
+      // The reaction relies on the event, so changing the event means re-checking what it drives.
+      dependent: 'to',
       color: 'oklch(0.65 0.14 250)',
     },
     {
@@ -192,6 +198,8 @@ export const dddOntology = defineOntologyPlugin({
       fromTypes: [NodeTypeId.parse('policy')],
       toTypes: [NodeTypeId.parse('command')],
       cardinality: 'N:N',
+      // The policy relies on the command it issues.
+      dependent: 'from',
       color: 'oklch(0.62 0.15 310)',
     },
     {
@@ -200,6 +208,8 @@ export const dddOntology = defineOntologyPlugin({
       fromTypes: [NodeTypeId.parse('command'), NodeTypeId.parse('query'), NodeTypeId.parse('aggregate')],
       toTypes: [NodeTypeId.parse('rule')],
       cardinality: 'N:N',
+      // The operation relies on the rule, so changing the rule means re-checking the operation.
+      dependent: 'from',
       color: 'oklch(0.65 0.15 20)',
     },
     {
@@ -208,6 +218,8 @@ export const dddOntology = defineOntologyPlugin({
       fromTypes: [NodeTypeId.parse('aggregate')],
       toTypes: [NodeTypeId.parse('aggregate')],
       cardinality: 'N:N',
+      // The dependent aggregate relies on the one it references.
+      dependent: 'from',
       color: 'oklch(0.7 0.11 220)',
     },
     {

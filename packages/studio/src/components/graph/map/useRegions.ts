@@ -1,8 +1,7 @@
-import type { GraphNode, ModelSnapshot, NodeId } from '@braidhq/schema'
-import type { Hierarchy, RegionIndex } from './regions'
+import type { GraphNode, Hierarchy, ModelSnapshot, NodeId, RegionIndex } from '@braidhq/schema'
+import { indexRegions, readHierarchy } from '@braidhq/schema'
 import { useMemo } from 'react'
 import { useModelSnapshot, useOntology } from '@/lib/queries'
-import { indexRegions, readHierarchy } from './regions'
 
 /** The graph as it stands, indexed into the regions the ontology's container type draws, as the map draws them. */
 export interface Regions {

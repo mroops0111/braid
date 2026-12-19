@@ -3,7 +3,6 @@ import type { GraphDataSource, RemovedInChange } from '../GraphDataSource'
 import { NODE_REFERENCE_KIND } from '@braidhq/schema'
 import { select } from 'd3-selection'
 import { zoomIdentity } from 'd3-zoom'
-import { Maximize, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReferencePeek } from '@/components/references/ReferencePeek'
@@ -13,6 +12,7 @@ import { unacknowledgedDrifts } from '../drift'
 import { withRemoved } from '../GraphDataSource'
 import { PaletteProvider, usePalette } from '../usePalette'
 import { cardTitle, layoutRegion } from './layout'
+import { MapArrowMarker, ZoomControls } from './MapChrome'
 import { curve, MapNode, NODE_H, NODE_W } from './MapNode'
 import { useFontsReady } from './measure'
 import { useMapZoom } from './useMapZoom'
@@ -196,9 +196,7 @@ function SubgraphMapInner({ source, emphasizeAdded, changes, palette, framed = f
   const drawing = (
     <>
       <defs>
-        <marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-          <path d="M0 0L10 5L0 10z" className="fill-muted-foreground" />
-        </marker>
+        <MapArrowMarker id={arrow} size={7} />
       </defs>
       <g>
         {drawn.edges.map((edge) => {
@@ -311,24 +309,7 @@ function SubgraphMapInner({ source, emphasizeAdded, changes, palette, framed = f
         >
           <g ref={viewportRef}>{drawing}</g>
         </svg>
-        <div className="absolute bottom-0 left-0 flex flex-col overflow-hidden rounded-md border border-border bg-card shadow-sm">
-          {[
-            { label: t('graph.map.zoomIn'), icon: Plus, run: () => zoomBy(1.25) },
-            { label: t('graph.map.zoomOut'), icon: Minus, run: () => zoomBy(0.8) },
-            { label: t('graph.map.fit'), icon: Maximize, run: fit },
-          ].map((control, index, all) => (
-            <button
-              key={control.label}
-              type="button"
-              title={control.label}
-              aria-label={control.label}
-              onClick={() => control.run()}
-              className={cn('grid size-9 place-items-center text-muted-foreground hover:bg-accent hover:text-foreground', index < all.length - 1 && 'border-b border-border')}
-            >
-              <control.icon className="size-3.5" />
-            </button>
-          ))}
-        </div>
+        <ZoomControls zoomBy={zoomBy} fit={fit} className="bottom-0 left-0" />
       </div>
     </div>
   )

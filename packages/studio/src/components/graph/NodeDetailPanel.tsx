@@ -1,12 +1,14 @@
 import type { GraphEdge, GraphNode, NodeId } from '@braidhq/schema'
 import { ArrowDownToDot, ArrowUpFromDot, FileText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { DetailPanel, SectionTitle } from '@/components/DetailPanel'
+import { DetailPanel, DetailRow, SectionTitle } from '@/components/DetailPanel'
 import { ReferenceText } from '@/components/references/ReferenceText'
 import { Markdown } from '@/components/SkillTranscript/Markdown'
 import { StatusBadge } from '@/components/StatusBadge'
 import { unacknowledgedDrifts } from './drift'
+import { TypeMark } from './map/MapChrome'
 import { NodeTypeBadge } from './NodeTypeBadge'
+import { NodeUnitsSection } from './units/NodeUnitsSection'
 import { usePaletteContext } from './usePalette'
 
 interface NodeDetailPanelProps {
@@ -16,10 +18,9 @@ interface NodeDetailPanelProps {
   outgoing: readonly GraphEdge[]
   onClose: () => void
   onSelectNode: (nodeId: NodeId) => void
+  /** Lists the units behind the node, each opening the Units view. Absent where there is no Units view to open. */
+  units?: { workspaceId: string, onOpenUnit: (key: string) => void }
 }
-
-// An edge type set as a mark on a relation row, in small caps as `NodeTypeBadge` and the table set a type.
-const EDGE_MARK = 'shrink-0 text-2xs font-semibold [font-variant-caps:all-small-caps] text-muted-foreground'
 
 /**
  * Shared right-side detail panel for the Map drawer, the Table, and a node reference.
@@ -34,6 +35,7 @@ export function NodeDetailPanel({
   outgoing,
   onClose,
   onSelectNode,
+  units,
 }: NodeDetailPanelProps) {
   const { t } = useTranslation()
   const sources = node.metadata.sourceReferences ?? []
@@ -82,6 +84,8 @@ export function NodeDetailPanel({
         nodesById={nodesById}
         onSelectNode={onSelectNode}
       />
+
+      {units && <NodeUnitsSection workspaceId={units.workspaceId} nodeId={node.id} onOpenUnit={units.onOpenUnit} />}
 
       <section>
         <SectionTitle>{t('graph.detail.sources')}</SectionTitle>
@@ -134,21 +138,15 @@ function EdgeList({ title, icon: Icon, direction, edges, getOther, nodesById, on
           const other = nodesById.get(otherId)
           return (
             <li key={edge.id}>
-              <button
-                type="button"
+              {/* Read as a sentence in the relation's direction. An incoming row names the other node first,
+                  so "X depends on" means X depends on this node, and an outgoing row names the relation first. */}
+              <DetailRow
+                icon={Icon}
+                swatch={other && <TypeMark color={palette.nodeColor(other.type)} />}
+                {...(direction === 'out' ? { before: palette.edgeLabel(edge.type) } : { after: palette.edgeLabel(edge.type) })}
+                label={other?.name ?? otherId}
                 onClick={() => onSelectNode(otherId)}
-                title={other?.name ?? otherId}
-                className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent"
-              >
-                <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                {/* The relation is a mark on the row, so its label is set in small caps as the table sets it.
-                    Read as a sentence in the relation's direction: an incoming row names the other node first,
-                    so "X depends on" means X depends on this node, and an outgoing row names the relation first. */}
-                {direction === 'out' && <span className={EDGE_MARK}>{palette.edgeLabel(edge.type)}</span>}
-                {other && <i aria-hidden className="h-[5px] w-3 shrink-0 rounded-full" style={{ background: palette.nodeColor(other.type) }} />}
-                <span className="line-clamp-2 min-w-0 font-medium text-foreground">{other?.name ?? otherId}</span>
-                {direction === 'in' && <span className={EDGE_MARK}>{palette.edgeLabel(edge.type)}</span>}
-              </button>
+              />
             </li>
           )
         })}
