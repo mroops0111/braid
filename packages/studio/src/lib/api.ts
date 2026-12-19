@@ -1,4 +1,4 @@
-import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxResponse, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, Page, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
+import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxResponse, ListSourceLoadersResponse, ListViewKindsResponse, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, Page, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, UnitNetwork, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
 import { getAuthToken } from './authToken.js'
 import { getCurrentUserId } from './currentUser.js'
 import { getTokenFor } from './remotes.js'
@@ -383,6 +383,8 @@ export const api = {
 
   getCoverageBoard: (workspaceId: string) =>
     fetchJson<CoverageBoard>(`/workspaces/${workspaceId}/coverage`),
+  getUnitNetwork: (workspaceId: string) =>
+    fetchJson<UnitNetwork>(`/workspaces/${workspaceId}/unit-network`),
 
   listReactorCycles: (workspaceId: string, page: { offset?: number, limit?: number } = {}) =>
     fetchJson<Page<ReactorCycle>>(`/workspaces/${workspaceId}/reactor-cycles${queryString(page)}`),

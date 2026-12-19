@@ -49,6 +49,8 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       // Pre-validation results depend on the current graph.
       // Re-fetch after any mutation, so the Proposals tab can't show stale "no issues" after a change.
       queryClient.invalidateQueries({ queryKey: queryKeys.proposals(workspaceId) })
+      // The unit network is read off the graph, so it moves with it.
+      queryClient.invalidateQueries({ queryKey: queryKeys.unitNetwork(workspaceId) })
       invalidateCoverage()
     }
     const invalidateWorkspace = (): void => {
@@ -80,7 +82,11 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       invalidateGraph()
     }
     handlers['clarification.skipped'] = invalidateClarification
-    handlers['source.synced'] = invalidateWorkspace
+    handlers['source.synced'] = () => {
+      invalidateWorkspace()
+      // A sync can add units, and the links one unit's text makes to another.
+      queryClient.invalidateQueries({ queryKey: queryKeys.unitNetwork(workspaceId) })
+    }
     handlers['history.committed'] = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.history(workspaceId) })
     }

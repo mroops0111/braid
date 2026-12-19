@@ -1,7 +1,7 @@
 import type { Clarification, EdgeTypeId, GraphEdge, GraphNode, GraphOperation, ModelSnapshot, NodeId, NodeTypeDescriptor, NodeTypeId, WorkspaceId } from '@braidhq/schema'
+import { indexRegions, readHierarchy } from '@braidhq/schema'
 import { makeClarification, makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { indexRegions, readHierarchy } from '../../../src/components/graph/map/regions'
 import { placeClarification, placeProposal } from '../../../src/components/handoff/placement'
 
 function node(id: string, type: string, name = id): GraphNode {

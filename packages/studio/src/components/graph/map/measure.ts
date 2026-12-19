@@ -13,6 +13,8 @@ export const measureText: Measure = (text, font) => {
 }
 
 export const SANS = '"Braid Middle Dot", "Braid Sans", "Overpass Variable", "Noto Sans TC Variable", system-ui, sans-serif'
+/** The font a line's label is set in, as `.map-edge-label` sets it. */
+export const EDGE_LABEL_FONT = `600 11px ${SANS}`
 
 /**
  * False until the web fonts have loaded.

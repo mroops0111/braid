@@ -17,6 +17,7 @@ import type {
   SourceSyncStateRepository,
   SourceUnitDigest,
   SourceUnitObservationRepository,
+  UnitLinkReader,
   UnitLister,
   UserDirectory,
   ViewRepository,
@@ -63,6 +64,7 @@ import {
   SystemClock,
   SystemScheduler,
   TaskCoalescer,
+  UnitNetworkProjection,
   ViewService,
   WorkspaceLock,
   WorkspaceService,
@@ -176,6 +178,8 @@ export interface AppDependencies {
    * Absent without a unit lister, which is the only way to know what documents there are.
    */
   coverageProjection?: CoverageProjection
+  /** How the units relate. Absent without a unit lister, for the same reason coverage is. */
+  unitNetworkProjection?: UnitNetworkProjection
 
   // Source-unit extraction, the filesystem walk and content digest, threaded into the source-unit-states diff endpoint.
   unitLister?: UnitLister
@@ -288,6 +292,8 @@ export interface ComposeOptions {
   // to a no-op stub that throws, fine unless a batch or reactor runs.
   unitLister?: UnitLister
   sourceUnitDigest?: SourceUnitDigest
+  /** Reads which units name which, through each source's loader. Absent, the unit network carries no explicit links. */
+  unitLinkReader?: UnitLinkReader
   /**
    * Yields the caller token the reactor's autonomous runs act under.
    * Absent means the reactor runs tokenless, falling back to the default principal.
@@ -475,6 +481,14 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
       ...(options.skillRunner ? { skillRunner: options.skillRunner } : {}),
     })
     : undefined
+  const unitNetworkProjection = options.unitLister
+    ? new UnitNetworkProjection({
+      unitLister: options.unitLister,
+      modelRepository,
+      pluginRegistry,
+      ...(options.unitLinkReader ? { unitLinkReader: options.unitLinkReader } : {}),
+    })
+    : undefined
   const reactorService = options.skillRunner && options.unitLister && sourceUnitDigest && !(sourceUnitDigest instanceof FailingSourceUnitDigest)
     ? new ReactorService({
       eventBus,
@@ -520,6 +534,7 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
     ...(reactorService ? { reactorService } : {}),
     reactorCycleRepository,
     ...(coverageProjection ? { coverageProjection } : {}),
+    ...(unitNetworkProjection ? { unitNetworkProjection } : {}),
     ...(options.unitLister ? { unitLister: options.unitLister } : {}),
     ...(options.sourceUnitDigest ? { sourceUnitDigest: options.sourceUnitDigest } : {}),
     ...(options.bootstrap ? { bootstrap: options.bootstrap } : {}),

@@ -1,6 +1,6 @@
-import type { CommitMeta, DocumentGroup, InboxItem, InboxResponse, ReactorCycle, ReactorCycleId, SessionGroup } from '@braidhq/schema'
+import type { CommitMeta, DocumentGroup, InboxItem, InboxResponse, ReactorCycle, ReactorCycleId, SessionGroup, UnitNetwork, UnitNetworkUnit, UnitRelation } from '@braidhq/schema'
 import type { InboxTab } from './inboxItems'
-import { MAX_PAGE_SIZE } from '@braidhq/schema'
+import { MAX_PAGE_SIZE, unitRelations } from '@braidhq/schema'
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError } from './api'
 import { usePagedList } from './pagedList'
@@ -39,6 +39,7 @@ export const queryKeys = {
   conversationPages: (workspaceId: string, skillId: string, query: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'pages', skillId, query] as const,
   conversationDetail: (workspaceId: string, groupId: string) => ['workspaces', workspaceId, 'runs', 'conversations', 'detail', groupId] as const,
   coverage: (workspaceId: string) => ['workspaces', workspaceId, 'coverage'] as const,
+  unitNetwork: (workspaceId: string) => ['workspaces', workspaceId, 'unit-network'] as const,
   nodeSearch: (workspaceId: string, query: string) => ['nodeSearch', workspaceId, query] as const,
   embeddingCoverage: (workspaceId: string) => ['workspaces', workspaceId, 'embeddings'] as const,
   sessionShares: (workspaceId: string) => ['workspaces', workspaceId, 'runs', 'shares'] as const,
@@ -364,6 +365,32 @@ export function useCoverage(workspaceId: string | null | undefined) {
     queryKey: workspaceId ? queryKeys.coverage(workspaceId) : queryKeys.idle('coverage'),
     queryFn: () => api.getCoverageBoard(workspaceId!),
     enabled: !!workspaceId,
+  })
+}
+
+/** The workspace's units and every relation between them, one per pair and kind. */
+export interface UnitGraph {
+  readonly units: readonly UnitNetworkUnit[]
+  readonly relations: readonly UnitRelation[]
+}
+
+// Defined once, since a new select function on every render would rebuild the graph, and every layout read from it, each time.
+function toUnitGraph(network: UnitNetwork): UnitGraph {
+  return { units: network.units, relations: unitRelations(network) }
+}
+
+/**
+ * How the workspace's units relate, read off the graph that cites them.
+ * Held for minutes rather than seconds, since each read goes through every unit's text,
+ * and a graph change or a sync invalidates it at once.
+ */
+export function useUnitNetwork(workspaceId: string | null | undefined) {
+  return useQuery({
+    queryKey: workspaceId ? queryKeys.unitNetwork(workspaceId) : queryKeys.idle('unit-network'),
+    queryFn: () => api.getUnitNetwork(workspaceId!),
+    select: toUnitGraph,
+    enabled: !!workspaceId,
+    staleTime: 5 * 60 * 1000,
   })
 }
 

@@ -1,5 +1,4 @@
-import type { CoverageCard, GraphNode, NodeId, NodeTypeId } from '@braidhq/schema'
-import type { RegionIndex } from '@/components/graph/map/regions'
+import type { CoverageCard, GraphNode, NodeId, NodeTypeId, RegionIndex } from '@braidhq/schema'
 import { CoverageState } from '@braidhq/schema'
 
 /**

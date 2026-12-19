@@ -1,58 +1,52 @@
-import { Focus, LayoutGrid, MapIcon } from 'lucide-react'
+import { Files, Focus, MapIcon, Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
-export type GraphView = 'map' | 'table'
+export type GraphView = 'map' | 'table' | 'units'
 
+/** The view to show a node or an edge in, the map in place of Units, which draws neither. */
+export function viewShowingItems(view: GraphView): GraphView {
+  return view === 'units' ? 'map' : view
+}
+
+const VIEWS: ReadonlyArray<{ view: GraphView, icon: typeof MapIcon }> = [
+  { view: 'map', icon: MapIcon },
+  { view: 'table', icon: Table2 },
+  { view: 'units', icon: Files },
+]
+
+/**
+ * The graph's three readings, each named in words beside its icon,
+ * since three icons alone left the reader guessing which one was which.
+ */
 export function ViewToggle({ view, onChange }: { view: GraphView, onChange: (view: GraphView) => void }) {
   const { t } = useTranslation()
   return (
     <div
       role="tablist"
       aria-label={t('graph.toolbar.graphView')}
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-card p-0.5 shadow-sm"
+      className="flex items-center gap-0.5 rounded-md border border-border p-0.5"
     >
-      <ToggleButton
-        active={view === 'map'}
-        onClick={() => onChange('map')}
-        ariaLabel={t('graph.toolbar.mapViewButton')}
-      >
-        <MapIcon className="size-3.5" />
-      </ToggleButton>
-      <ToggleButton
-        active={view === 'table'}
-        onClick={() => onChange('table')}
-        ariaLabel={t('graph.toolbar.tableViewButton')}
-      >
-        <LayoutGrid className="size-3.5" />
-      </ToggleButton>
+      {VIEWS.map(({ view: each, icon: Icon }) => (
+        <button
+          key={each}
+          type="button"
+          role="tab"
+          aria-selected={view === each}
+          onClick={() => onChange(each)}
+          className={cn(
+            'flex h-8 items-center gap-1.5 rounded-sm px-2 text-xs font-medium transition-colors duration-150',
+            view === each
+              ? 'bg-accent text-foreground'
+              : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+          )}
+        >
+          <Icon className="size-3.5 shrink-0" />
+          {t(`graph.toolbar.view.${each}`)}
+        </button>
+      ))}
     </div>
-  )
-}
-
-function ToggleButton({ active, onClick, ariaLabel, children }: {
-  active: boolean
-  onClick: () => void
-  ariaLabel: string
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      aria-label={ariaLabel}
-      onClick={onClick}
-      className={cn(
-        'flex size-8 items-center justify-center rounded-sm transition-colors duration-150',
-        active
-          ? 'bg-accent text-foreground'
-          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-      )}
-    >
-      {children}
-    </button>
   )
 }
 

@@ -11,6 +11,7 @@ import { CommandPalette } from './components/CommandPalette'
 import { CreateWorkspaceWizard } from './components/CreateWorkspaceWizard'
 import { EmbeddingRebuildBanner } from './components/EmbeddingRebuildBanner'
 import { useSubgraphDataSource } from './components/graph/GraphDataSource'
+import { viewShowingItems } from './components/graph/GraphToolbar'
 import { InFlightRunBanner } from './components/InFlightRunBanner'
 import { PageActions, PageActionsHost, PageActionsProvider } from './components/PageActions'
 import { ReactorBanner } from './components/ReactorBanner'
@@ -32,7 +33,7 @@ import { queryKeys, useBatchStatus, useMe, useReactorCycles, useWorkspaces } fro
 import { getServerUrl } from './lib/serverUrl'
 import { useAuthGate } from './lib/useAuthGate'
 import { useAuthToken } from './lib/useAuthToken'
-import { GraphNavigationContext } from './lib/useGraphNavigation'
+import { GraphNavigationContext, useGraphNavigation } from './lib/useGraphNavigation'
 import { COMPACT_QUERY, NARROW_QUERY, useMediaQuery } from './lib/useMediaQuery'
 import { useResetOnRemoteChange } from './lib/useRemoteWorkspaces'
 import { TabNavigationContext } from './lib/useTabNavigation'
@@ -176,6 +177,12 @@ function AppInner() {
     if (activeSurface !== 'graph')
       clearArrival()
   }, [activeSurface, clearArrival])
+  // Nodes and units belong to one workspace, so switching ends the trip and closes the unit that was open.
+  const { setSelectedUnit } = graphSurfaceState
+  useEffect(() => {
+    clearArrival()
+    setSelectedUnit(null)
+  }, [activeId, clearArrival, setSelectedUnit])
   // One-shot deep-link target for the Proposals surface.
   // ProposalsPage consumes and clears it once it selects the matching item.
   const [focusedProposalId, setFocusedProposalId] = useState<ProposalId | null>(null)
@@ -218,6 +225,8 @@ function AppInner() {
     setDetailsOpen(true)
   }
 
+  const showGraphItems = useCallback(() => setGraphView(viewShowingItems), [setGraphView])
+
   // Selecting alone dims every non-neighbour and leaves the target off screen,
   // so an arrival needs centring and focus to land on something readable.
   const focusNode = useCallback((id: NodeId) => {
@@ -225,13 +234,15 @@ function AppInner() {
     setSelectedEdgeId(null)
     setFocusMode(true)
     requestCenter()
+    showGraphItems()
     setActiveSurface('graph')
-  }, [setSelectedNodeId, setSelectedEdgeId, setFocusMode, requestCenter])
+  }, [setSelectedNodeId, setSelectedEdgeId, setFocusMode, requestCenter, showGraphItems])
 
   const focusEdge = useCallback((id: EdgeId) => {
     setSelectedEdgeId(id)
+    showGraphItems()
     setActiveSurface('graph')
-  }, [setSelectedEdgeId])
+  }, [setSelectedEdgeId, showGraphItems])
 
   const focusNodes = useCallback((ids: readonly NodeId[], origin: string) => {
     setArrival({ ids, origin, ...(activeSurface ? { from: activeSurface } : {}) })
@@ -472,17 +483,28 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
   onOpenSearch: () => void
 }) {
   const { t } = useTranslation()
-  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, focusTarget, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed, driftRequested, clearDriftRequest, mapRegion, setMapRegion, hiddenTypes, setHiddenTypes } = state
+  const { view, setView, selectedNodeId, setSelectedNodeId, selectedEdgeId, setSelectedEdgeId, focusMode, focusTarget, setFocusMode, centerRequest, requestCenter, arrival, clearArrival, narrowed, setNarrowed, driftRequested, clearDriftRequest, mapRegion, setMapRegion, hiddenTypes, setHiddenTypes, selectedUnit, setSelectedUnit } = state
   // Only fetched once somebody asks to see the arrival on its own.
   // Until then the whole graph is drawn and the arrival is marked inside it.
   const narrowedSource = useSubgraphDataSource(workspaceId, narrowed && arrival ? arrival.ids : NO_ARRIVAL)
+
+  const navigation = useGraphNavigation()
+  // From a node to the unit behind it, and from a unit to its nodes, so the two views lead into each other.
+  const openUnit = useCallback((key: string) => {
+    setSelectedUnit(key)
+    setView('units')
+  }, [setSelectedUnit, setView])
+  const openNodes = useCallback((ids: readonly NodeId[], origin: string) => {
+    navigation?.focusNodes(ids, origin)
+  }, [navigation])
 
   // This surface already shows node detail, so a reference swaps that panel rather than opening an identical one.
   const revealNode = useCallback((id: string) => {
     setSelectedEdgeId(null)
     setSelectedNodeId(asNodeId(id))
     requestCenter()
-  }, [setSelectedNodeId, setSelectedEdgeId, requestCenter])
+    setView(viewShowingItems)
+  }, [setSelectedNodeId, setSelectedEdgeId, requestCenter, setView])
 
   return (
     <ReferencePeekOverride kind={NODE_REFERENCE_KIND} onOpen={revealNode}>
@@ -507,8 +529,8 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
                 {t('graph.arrival.back')}
               </Button>
             )}
-            {/* The map marks arrivals in place and folds the rest, so narrowing belongs to the table only. */}
-            {view !== 'map' && (
+            {/* The map marks arrivals in place and the Units view draws documents rather than nodes, so narrowing belongs to the table only. */}
+            {view === 'table' && (
               <Button size="xs" variant="outline" onClick={() => setNarrowed(!narrowed)}>
                 {t(narrowed ? 'graph.arrival.showAll' : 'graph.arrival.onlyThese', { count: arrival.ids.length })}
               </Button>
@@ -526,7 +548,7 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
         )}
         <GraphSurface
           workspaceId={workspaceId}
-          {...(narrowed && arrival && view !== 'map' ? { source: narrowedSource } : {})}
+          {...(narrowed && arrival && view === 'table' ? { source: narrowedSource } : {})}
           {...(arrival ? { spotlightIds: arrival.ids } : {})}
           view={view}
           selectedNodeId={selectedNodeId}
@@ -541,6 +563,10 @@ function GraphHomeView({ workspaceId, state, onStartBootstrap, onReturn, onOpenS
           onRegionChange={setMapRegion}
           hiddenTypes={hiddenTypes}
           onHiddenTypesChange={setHiddenTypes}
+          selectedUnit={selectedUnit}
+          onSelectUnit={setSelectedUnit}
+          onOpenUnit={openUnit}
+          onOpenNodes={openNodes}
           {...(onStartBootstrap ? { onStartBootstrap } : {})}
         />
       </div>
