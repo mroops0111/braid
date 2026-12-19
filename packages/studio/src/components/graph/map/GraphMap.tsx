@@ -30,7 +30,7 @@ import { useNodeNeighbors } from '../useNodeNeighbors'
 import { PaletteProvider, usePalette } from '../usePalette'
 import { exportMapImage, imageStamp } from './exportImage'
 import { backboneLinks, boundsOf, cardTitle, clamp, fitTransform, layoutOverview, layoutRegion, neighbourMap, placeEdgeLabels, weightTiers } from './layout'
-import { CONTROLS_CLEARANCE, LegendItem, LegendPopover, LegendToggle, MAP_TOOLBAR_CLASS, MapArrowMarker, MapBreadcrumb, ZOOM_EXTENT, ZoomControls } from './MapChrome'
+import { CONTROLS_CLEARANCE, LegendItem, LegendPopover, LegendToggle, MAP_TOOLBAR_CLASS, MapArrowMarker, MapBreadcrumb, MIN_FIT_ZOOM, MIN_OVERVIEW_ZOOM, ZOOM_EXTENT, ZoomControls } from './MapChrome'
 import { curve, MapNode, NODE_H, NODE_W } from './MapNode'
 import { EDGE_LABEL_FONT, measureText, useFontsReady } from './measure'
 import { measureCard, OverviewCard, OverviewLinks } from './OverviewCard'
@@ -40,13 +40,6 @@ import { useMapZoom } from './useMapZoom'
 /** Most nodes and stacks a region draws before its fold climbs a level. */
 const BUDGET = 32
 const NO_HIDDEN_TYPES: ReadonlySet<NodeTypeId> = new Set()
-/** Fitting never shrinks text below this, a region wider than the pane scrolls instead. */
-const MIN_FIT_ZOOM = 0.85
-/**
- * The overview is a picture of the whole workspace, so it fits the pane further down than a region does.
- * Its cards stay legible as shapes and counts, and a region opens at a readable zoom.
- */
-const MIN_OVERVIEW_ZOOM = 0.4
 /** Regions drawn beside a selection, beyond which the rest are counted. */
 const MAX_ELSEWHERE = 5
 

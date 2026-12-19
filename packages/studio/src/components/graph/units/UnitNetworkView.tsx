@@ -16,7 +16,7 @@ import { isTypingTarget } from '@/lib/keyboard'
 import { useModelSnapshot, useUnitNetwork, useWorkspaces } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { backboneLinks, cardTitle, fitTransform, layoutRegion, neighbourMap, placeEdgeLabels, wrapText } from '../map/layout'
-import { CONTROLS_CLEARANCE, LegendItem, LegendPopover, LegendToggle, MAP_TOOLBAR_CLASS, MapArrowMarker, MapBreadcrumb, ZOOM_EXTENT, ZoomControls } from '../map/MapChrome'
+import { CONTROLS_CLEARANCE, LegendItem, LegendPopover, LegendToggle, MAP_TOOLBAR_CLASS, MapArrowMarker, MapBreadcrumb, MIN_FIT_ZOOM, MIN_OVERVIEW_ZOOM, ZOOM_EXTENT, ZoomControls } from '../map/MapChrome'
 import { curve, MapNode, NODE_H, NODE_W } from '../map/MapNode'
 import { EDGE_LABEL_FONT, measureText, useFontsReady } from '../map/measure'
 import { measureCard, OverviewCard, OverviewLinks } from '../map/OverviewCard'
@@ -26,10 +26,6 @@ import { detailAsideWidth, OVERLAY_ASIDE_CLASS } from '../styleTokens'
 import { PaletteProvider, usePalette, usePaletteContext } from '../usePalette'
 import { compositionOf, displayNames, pairLinks, relationsByOther, unitFocus, unitOverview } from './unitMap'
 
-/**
- * The smallest a fit draws, a scale where a card's name still reads. Past it the picture spills and the reader pans.
- */
-const MIN_FIT_ZOOM = 0.6
 /** How wide the leading reason on a line's label may run before it is cut, the rest of its reasons counted after it. */
 const EDGE_LABEL_WIDTH = 190
 /**
@@ -160,7 +156,7 @@ function UnitMap({ workspaceId, selectedUnit, onSelectUnit, onOpenNodes, palette
     const drawer = focusView ? detailAsideWidth(width) : 0
     const box = focusView ? { x: 0, y: 0, w: focusView.laid.width, h: focusView.laid.height } : overview.bounds
     const pad = 40
-    const fitted = fitTransform(box, { width, height }, { left: CONTROLS_CLEARANCE, right: width - drawer > 160 ? drawer : 0, pad }, { min: MIN_FIT_ZOOM, max: focusView ? 1 : 1.2 })
+    const fitted = fitTransform(box, { width, height }, { left: CONTROLS_CLEARANCE, right: width - drawer > 160 ? drawer : 0, pad }, { min: focusView ? MIN_FIT_ZOOM : MIN_OVERVIEW_ZOOM, max: focusView ? 1 : 1.2 })
     // A slice taller than the pane is centred on the focused card, so the reader starts where they clicked.
     const centre = focusView?.laid.positions.get(focus ?? '')
     const y = centre && box.h * fitted.k > height - pad * 2 ? height / 2 - centre.y * fitted.k : fitted.y

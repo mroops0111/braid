@@ -69,6 +69,15 @@ export function MapArrowMarker({ id, size = 4 }: { id: string, size?: number }) 
 /** How far the reader may zoom out and in. The overview of a large model needs further out than a slice does. */
 export const ZOOM_EXTENT: readonly [number, number] = [0.15, 2.5]
 
+/** Fitting a slice never shrinks text below this, a slice wider than the pane scrolls instead. */
+export const MIN_FIT_ZOOM = 0.85
+
+/**
+ * The overview is a picture of the whole workspace, so it fits the pane further down than a slice does.
+ * Its cards stay legible as shapes and counts, and a slice opens at a readable zoom.
+ */
+export const MIN_OVERVIEW_ZOOM = 0.4
+
 /** The zoom controls' column at the pane's left edge, which a fit keeps clear of. */
 export const CONTROLS_CLEARANCE = 64
 
