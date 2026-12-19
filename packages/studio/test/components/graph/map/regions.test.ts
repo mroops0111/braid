@@ -1,7 +1,8 @@
 import type { EdgeTypeId, GraphEdge, GraphNode, NodeId, NodeTypeDescriptor, NodeTypeId } from '@braidhq/schema'
+import { ancestorsOf, indexRegions, readHierarchy } from '@braidhq/schema'
 import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { ancestorsOf, foldRegion, indexRegions, readHierarchy, regionLinks } from '../../../../src/components/graph/map/regions'
+import { foldRegion, regionLinks } from '../../../../src/components/graph/map/regions'
 
 function type(id: string, renderHint?: NodeTypeDescriptor['renderHint']): NodeTypeDescriptor {
   return { id: id as NodeTypeId, label: { en: id }, ...(renderHint ? { renderHint } : {}) }

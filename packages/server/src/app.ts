@@ -47,6 +47,7 @@ import { createSourceLoadersRouter } from './routes/sourceLoaders.js'
 import { createSourceRefUrlRouter } from './routes/sourceRefUrl.js'
 import { createSourceUnitObservationsRouter } from './routes/sourceUnitObservations.js'
 import { createGithubWebhookReceiver, createSourceWebhooksAdminRouter } from './routes/sourceWebhooks.js'
+import { createUnitNetworkRouter } from './routes/unitNetwork.js'
 import { createUsersRouter } from './routes/users.js'
 import { createViewKindsRouter } from './routes/viewKinds.js'
 import { createViewsRouter } from './routes/views.js'
@@ -354,6 +355,12 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
   if (deps.coverageProjection) {
     workspaceScoped.route('/coverage', createCoverageRouter({
       coverageProjection: deps.coverageProjection,
+      workspaceRepository: deps.workspaceRepository,
+    }))
+  }
+  if (deps.unitNetworkProjection) {
+    workspaceScoped.route('/unit-network', createUnitNetworkRouter({
+      unitNetworkProjection: deps.unitNetworkProjection,
       workspaceRepository: deps.workspaceRepository,
     }))
   }

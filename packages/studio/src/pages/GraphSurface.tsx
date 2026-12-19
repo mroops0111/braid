@@ -8,6 +8,7 @@ import { FocusToggle, ViewToggle } from '@/components/graph/GraphToolbar'
 import { FocusedMap } from '@/components/graph/map/FocusedMap'
 import { GraphMap } from '@/components/graph/map/GraphMap'
 import { useRegions } from '@/components/graph/map/useRegions'
+import { UnitNetworkView } from '@/components/graph/units/UnitNetworkView'
 import { useFocusedSelection } from '@/components/graph/useFocusedSelection'
 import { optional } from '@/lib/optional'
 import { GraphTablePage, type TableScope } from './GraphTable'
@@ -57,10 +58,17 @@ export interface GraphSurfaceProps {
   onRegionChange?: (region: NodeId | null) => void
   hiddenTypes?: ReadonlySet<NodeTypeId>
   onHiddenTypesChange?: (types: ReadonlySet<NodeTypeId>) => void
+  /** The unit open in the Units view, keyed as the unit network keys it. */
+  selectedUnit?: string | null
+  onSelectUnit?: (key: string | null) => void
+  /** Opens one unit in the Units view, from a node the unit's evidence lies behind. */
+  onOpenUnit?: (key: string) => void
+  /** Shows a set of nodes on the map, as a unit's own slice of the graph. */
+  onOpenNodes?: (ids: readonly NodeId[], origin: string) => void
 }
 
 /**
- * Renders the Map or the Table, for the same shared node, edge, and focus state.
+ * Renders the Map, the Table, or the Units view, for the same shared node, edge, and focus state.
  * Toolbar placement is left to the consumer.
  * See {@link GraphSurfaceActions} for the canonical view switch.
  */
@@ -83,6 +91,10 @@ export function GraphSurface({
   onRegionChange,
   hiddenTypes,
   onHiddenTypesChange,
+  selectedUnit,
+  onSelectUnit,
+  onOpenUnit,
+  onOpenNodes,
 }: GraphSurfaceProps) {
   const regions = useRegions(workspaceId)
   // The table reads the live graph through the map's scope. A narrowed source is already its own scope.
@@ -111,6 +123,17 @@ export function GraphSurface({
       focusTarget={focusTarget}
     />
   )
+  // Units are read off the live workspace, so a preview source has no network of its own and keeps the table.
+  if (view === 'units' && !source && onSelectUnit && onOpenNodes) {
+    return (
+      <UnitNetworkView
+        workspaceId={workspaceId}
+        selectedUnit={selectedUnit ?? null}
+        onSelectUnit={onSelectUnit}
+        onOpenNodes={onOpenNodes}
+      />
+    )
+  }
   // The map reads the live model only, and a narrowed source is the Table's way of showing an arrival.
   if (view === 'map' && !source && focusTarget) {
     return (
@@ -128,7 +151,7 @@ export function GraphSurface({
     return (
       <GraphMap
         workspaceId={workspaceId}
-        {...optional({ centerRequest, spotlightIds, driftRequested, onDriftOpened, onStartBootstrap, region, onRegionChange, hiddenTypes, onHiddenTypesChange })}
+        {...optional({ centerRequest, spotlightIds, driftRequested, onDriftOpened, onStartBootstrap, region, onRegionChange, hiddenTypes, onHiddenTypesChange, onOpenUnit })}
         selectedNodeId={selectedNodeId}
         onSelectNode={onSelectNode}
         selectedEdgeId={selectedEdgeId}
@@ -176,6 +199,7 @@ export function useGraphSurfaceState(initialView: GraphView = 'map') {
   // The map's open region and the types its legend hides, held here so the table shows the same nodes.
   const [mapRegion, setMapRegion] = useState<NodeId | null>(null)
   const [hiddenTypes, setHiddenTypes] = useState<ReadonlySet<NodeTypeId>>(NO_HIDDEN_TYPES)
+  const [selectedUnit, setSelectedUnit] = useState<string | null>(null)
   const clearDriftRequest = useCallback(() => setDriftRequested(false), [])
   const setArrival = useCallback((next: GraphArrival) => {
     setArrivalState(next)
@@ -203,6 +227,8 @@ export function useGraphSurfaceState(initialView: GraphView = 'map') {
     setMapRegion,
     hiddenTypes,
     setHiddenTypes,
+    selectedUnit,
+    setSelectedUnit,
   }
 }
 
@@ -224,7 +250,8 @@ export function GraphSurfaceActions({ view, onViewChange, focusMode, onFocusChan
     <div className="flex items-center gap-1.5 md:gap-2">
       {onOpenSearch && <SearchNodesButton onOpen={onOpenSearch} />}
       {/* An action on the selection, so it appears with one, as an editor's contextual tools do, rather than sitting greyed out. */}
-      {(hasSelection || focusMode) && <FocusToggle active={focusMode} disabled={!hasSelection && !focusMode} onChange={onFocusChange} />}
+      {/* Focus narrows nodes, which the Units view does not draw. */}
+      {(hasSelection || focusMode) && view !== 'units' && <FocusToggle active={focusMode} disabled={!hasSelection && !focusMode} onChange={onFocusChange} />}
       <ViewToggle view={view} onChange={onViewChange} />
     </div>
   )

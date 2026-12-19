@@ -1,4 +1,4 @@
-import type { ProvisionReport, SourceLoaderContext, SourceLoaderPlugin, SourceUpstream, SourceWebUrlInput, SyncReport, WebhookCapability, WebhookDelivery } from '@braidhq/core'
+import type { ProvisionReport, SourceLoaderContext, SourceLoaderPlugin, SourceUnitLinksInput, SourceUpstream, SourceWebUrlInput, SyncReport, WebhookCapability, WebhookDelivery } from '@braidhq/core'
 import type { AbsolutePath, LoaderKind, PluginId } from '@braidhq/schema'
 import type { z } from 'zod'
 import type { PluginSkillRef } from './types.js'
@@ -30,6 +30,12 @@ export interface DefineSourceLoaderInput<TSchema extends z.ZodTypeAny> {
    * Omit it when the host has no web presence, as a local directory has none.
    */
   readonly webUrlFor?: (input: SourceWebUrlInput & { readonly config: z.infer<TSchema> }) => Promise<string | null> | string | null
+  /**
+   * Optional.
+   * Name the other units of this source that one unit's text refers to, as unit paths relative to the provisioned root.
+   * Omit it when the host has no way of naming one unit from another.
+   */
+  readonly unitLinks?: (input: SourceUnitLinksInput & { readonly config: z.infer<TSchema> }) => readonly string[]
   /** Skills this plugin ships (e.g. a migration walkthrough). */
   readonly skills?: readonly PluginSkillRef[]
   /** Optional explicit plugin id, defaults to `source-loader.<kind>`. */
@@ -79,6 +85,9 @@ export function defineSourceLoaderPlugin<TSchema extends z.ZodTypeAny>(
     ...(webhook ? { webhook } : {}),
     ...(input.webUrlFor
       ? { webUrlFor: (urlInput: SourceWebUrlInput) => input.webUrlFor!({ ...urlInput, config: parse(urlInput.config) }) }
+      : {}),
+    ...(input.unitLinks
+      ? { unitLinks: (linksInput: SourceUnitLinksInput) => input.unitLinks!({ ...linksInput, config: parse(linksInput.config) }) }
       : {}),
   }
 

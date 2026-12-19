@@ -34,11 +34,20 @@ export const NodeTypeDescriptor = z.object({
   color: z.string().optional(),
   defaultVisible: z.boolean().optional(),
   renderHint: NodeTypeRenderHint.optional(),
+  // Nearly every unit touches a node of this type, so sharing one says nothing about how two units relate.
+  ubiquitous: z.boolean().optional(),
 })
 export type NodeTypeDescriptor = z.infer<typeof NodeTypeDescriptor>
 
 export const EdgeCardinality = z.enum(['1:1', '1:N', 'N:1', 'N:N'])
 export type EdgeCardinality = z.infer<typeof EdgeCardinality>
+
+/**
+ * Which end of an edge relies on the other, so a change to the other end means re-checking it.
+ * Absent, the edge carries no change between the units behind its ends.
+ */
+export const EdgeDependent = z.enum(['from', 'to'])
+export type EdgeDependent = z.infer<typeof EdgeDependent>
 
 export const EdgeTypeDescriptor = z.object({
   id: EdgeTypeId,
@@ -48,6 +57,7 @@ export const EdgeTypeDescriptor = z.object({
   toTypes: z.array(NodeTypeId),
   cardinality: EdgeCardinality.optional(),
   color: z.string().optional(),
+  dependent: EdgeDependent.optional(),
 })
 export type EdgeTypeDescriptor = z.infer<typeof EdgeTypeDescriptor>
 

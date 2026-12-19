@@ -218,6 +218,20 @@ export function createGithubLoader(deps: GithubLoaderDeps): SourceLoaderPlugin {
       return `https://github.com/${config.owner}/${config.repo}/issues/${number}`
     },
 
+    /**
+     * An issue names another as `#12`, or by its full URL on this repository.
+     * A number may belong to a pull request rather than an issue, which names no unit and is dropped by the caller.
+     */
+    unitLinks: ({ config, content }) => {
+      const numbers = new Set<string>()
+      for (const match of content.matchAll(/(?<![\w&/])#(\d+)\b/g))
+        numbers.add(match[1]!)
+      const own = new RegExp(`github\\.com/${escapeRegExp(config.owner)}/${escapeRegExp(config.repo)}/issues/(\\d+)`, 'gi')
+      for (const match of content.matchAll(own))
+        numbers.add(match[1]!)
+      return [...numbers].map(number => `issues/${number}.md`)
+    },
+
     webhook: {
       // Deliveries come from the web host, not the API host, so drop the `api.` prefix.
       // Knowing that mapping is fine here, this package is GitHub-specific by definition,
@@ -562,4 +576,8 @@ function parseNextLink(header: string | null): string | undefined {
       return match[1]
   }
   return undefined
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

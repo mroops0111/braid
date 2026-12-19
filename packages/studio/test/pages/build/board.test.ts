@@ -1,7 +1,7 @@
 import type { CoverageCard, DriftIssueId, GraphEdge, GraphNode, NodeId, NodeTypeDescriptor, NodeTypeId, SourceUnitSha } from '@braidhq/schema'
+import { indexRegions, readHierarchy } from '@braidhq/schema'
 import { makeCoverageCard, makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { indexRegions, readHierarchy } from '@/components/graph/map/regions'
 import { homeRegion, isDrifted, pipelineState, regionsOf, runAllScope } from '@/pages/build/board'
 
 function card(overrides: Partial<CoverageCard>): CoverageCard {
