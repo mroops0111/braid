@@ -74,6 +74,8 @@ interface GraphTablePageProps {
   scope?: TableScope
   onClearRegion?: () => void
   onShowAllTypes?: () => void
+  /** Opens the Units view on a unit behind the picked node. Absent for a preview source, which has no units of its own. */
+  onOpenUnit?: (key: string) => void
 }
 
 export function GraphTablePage(props: GraphTablePageProps) {
@@ -99,6 +101,7 @@ function GraphTableInner({
   scope,
   onClearRegion,
   onShowAllTypes,
+  onOpenUnit,
 }: GraphTablePageProps) {
   const { t } = useTranslation()
   const liveSource = useLiveGraphDataSource(workspaceId)
@@ -232,6 +235,7 @@ function GraphTableInner({
             outgoing={outgoing}
             onClose={() => selectNode(null)}
             onSelectNode={id => selectNode(id)}
+            {...(onOpenUnit ? { units: { workspaceId, onOpenUnit } } : {})}
           />
         </aside>
       )}

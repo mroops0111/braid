@@ -510,4 +510,13 @@ describe('GithubLoader unit links', () => {
   it('ignores a number that is part of a word, an entity, or a path, and an issue on another repository', () => {
     expect(linksIn('step#3 &#39; a/#5 https://github.com/other/repo/issues/9')).toEqual([])
   })
+
+  it('reads an issue URL on an enterprise host, and links an issue there', () => {
+    const enterprise = { ...config, apiBaseUrl: 'https://github.acme.internal/api/v3' }
+    const loader = makeLoader()
+    expect(loader.unitLinks!({ config: enterprise, unitPath: 'issues/1.md', content: 'See https://github.acme.internal/octo/widgets/issues/7' }))
+      .toEqual(['issues/7.md'])
+    expect(loader.webUrlFor!({ config: enterprise, unitPath: 'issues/7.md', location: { uri: 'issues/7.md' }, destination: '/mirror' as AbsolutePath }))
+      .toBe('https://github.acme.internal/octo/widgets/issues/7')
+  })
 })

@@ -121,6 +121,7 @@ export function GraphSurface({
       selectedEdgeId={selectedEdgeId}
       onSelectEdge={onSelectEdge}
       focusTarget={focusTarget}
+      {...(source ? {} : optional({ onOpenUnit }))}
     />
   )
   // Units are read off the live workspace, so a preview source has no network of its own and keeps the table.
@@ -144,6 +145,7 @@ export function GraphSurface({
         onSelectNode={onSelectNode}
         selectedEdgeId={selectedEdgeId}
         onSelectEdge={onSelectEdge}
+        {...optional({ onOpenUnit })}
       />
     )
   }
