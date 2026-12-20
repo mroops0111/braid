@@ -70,6 +70,35 @@ Seven strategic edges describe BoundedContext-to-BoundedContext relationships (E
 
 They reflect team structure, organisational politics, and integration architecture, and are **not** derivable from a single feature slice. **Do not auto-emit them from per-slice extraction.** If the source signals one (a third-party dependency, two contexts described as coupled in release planning, etc.), raise a `Clarification` asking the architect to confirm the mapping type. Let the human pick.
 
+## Concept Identity
+
+A node is one concept, however many documents describe it. A document that writes about an existing concept from its own angle adds evidence to that node rather than a node of its own, so the units that describe the same thing share it.
+
+### Same Concept
+
+Two nodes of the same type are one concept when they name the same thing in the domain, whatever their ids, wording, or language. Compare what each node manages or does, not its id:
+
+- **Aggregate**: the same thing being managed, with one lifecycle and one set of rules that always hold about it
+- **Bounded Context**: the same slice of the business, where the team uses the same terms with the same meaning
+- **Command, Query, Event, Rule, Policy**: the same change, question, fact, invariant, or reaction on the same aggregate
+- **Actor**: the same role, with the same job and scope
+
+### Variant, Not Concept
+
+A node named for one angle on a concept is a variant of it. The angle is a state the concept can be in, or a capability it has, such as Voidable X, Archivable X, Expiring X, or Reviewable X. A variant is the concept, so it merges into it, and what set it apart moves onto the merged node as commands, events, and rules.
+
+A `dependsOn` between two aggregates that share a noun stem is the clearest sign of a variant, since a concept does not depend on itself. Bounded contexts split the same way, one per document, and two contexts whose aggregates are variants of each other are one context.
+
+### Keep Apart
+
+A merge with no limit collapses the graph into one boundary, and loses the edges that say which way a change travels. A concept with its own consistency boundary stays its own node even when it acts on X, refers to X, or shares X's noun:
+
+- The roles that may act on X, which are `actor` nodes joined to X's commands
+- What reacts to X's events, such as an integration or a notification, which joins X through `triggers`
+- A thing with its own lifecycle that holds X's id, such as a template X is made from, or the organization that owns X, which joins X through `dependsOn`
+
+Ask whether the two could change state independently. If they can, they are two concepts and an edge joins them. If one is only a way of looking at the other, they are one.
+
 ## ID Conventions
 
 Node and edge ids are minted by the skill following the ontology-style dotted convention. The `id` is a hint for humans; the contract is `type`.

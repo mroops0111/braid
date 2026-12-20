@@ -69,11 +69,14 @@ Derive which sources to read from the scope hint:
 
 Map the signals in intent / code to ontology types. The shape of an id is a hint for humans; the `type` field is the contract. **All vocabulary, wiring rules, policy pattern, Context Mapping rules, ID prefixes, and per-type description aspects are in `$BRAID_ONTOLOGY_REFERENCE/concept.md`.** Consult it before authoring any operation.
 
+A document often describes a concept the graph already holds, from an angle of its own and under a name of its own. Match each candidate by concept before matching by id, as `concept.md` § Concept Identity defines it, so that document adds its evidence to the node rather than minting a variant beside it. Search the graph for nodes of the same type by name and meaning, not by id alone.
+
 For each candidate node compared to the current graph:
 
+- Graph has a node of the same type naming the same concept, under any id: emit `updateNode` on that node, appending this document's reference to its `sourceReferences`. Add to its description only what this document says that it lacks, and carry a state or capability the document is written around as commands, events, and rules on it.
 - Graph has same id with different content: emit `updateNode`.
 - Graph has identical content: skip.
-- Graph lacks the id: emit `addNode`.
+- Graph has no such node: emit `addNode`.
 - Graph has id but source deleted: emit `updateNode` setting `status: deprecated`. Do not `removeNode`. Preserve history.
 
 ### Step 3: Assess Confidence + Evidence per Candidate
@@ -97,7 +100,9 @@ What you do next depends on whether anyone is waiting to answer.
 
 **Attended, the default.** Emit a Clarification per Step 5, then stop. See § Step 4 for what the server will and will not let you do here.
 
-**Unattended, when `$BRAID_UNATTENDED` is `true`.** A batch or a reactor cycle is driving you and nobody is waiting to answer, so stopping would leave the graph empty rather than approximate, which is the wrong trade during a bootstrap. Model it the splittable way instead: keep the readings as separate nodes rather than merging them into one, since merging two nodes later is mechanical while splitting one is not, its references have already been pooled and nothing records which belonged where. Set `status: 'unclear'` on every node the doubt touches, attach a `DriftIssue` naming the two readings, and still emit the Clarification per Step 5. Then carry on and submit the proposal.
+**Unattended, when `$BRAID_UNATTENDED` is `true`.** A batch or a reactor cycle is driving you and nobody is waiting to answer, so stopping would leave the graph empty rather than approximate, which is the wrong trade during a bootstrap. Model it the splittable way instead: keep the readings as separate nodes rather than merging them into one, since merging two nodes later is mechanical while splitting one is not, its references have already been pooled and nothing records which belonged where. `ddd:reconcile` merges them once the doubt is settled. Set `status: 'unclear'` on every node the doubt touches, attach a `DriftIssue` naming the two readings, and still emit the Clarification per Step 5. Then carry on and submit the proposal.
+
+This is for real doubt only. A variant named for one angle on a concept is that concept rather than a second reading of it, so it matches per Step 2 in either mode.
 
 Never guess silently in either mode. The difference is whether the doubt stops the run or is recorded in the graph, not whether it is recorded at all.
 
@@ -183,6 +188,7 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 - [ ] Ontology fetched from `braid-core` before any operation was drafted; every `node.type` / `edge.type` matches an id in the response.
 - [ ] Wiring rules in `ontology-ddd/concept.md` followed (parent edges, no Context Mapping auto-emit, policy has both edges, `dependsOn` is aggregate-to-aggregate).
 - [ ] Every node has `metadata.sourceReferences` and / or a non-empty `metadata.missingRoles`.
+- [ ] Each candidate was matched by concept before id; a document describing an existing concept appended its reference to that node rather than adding a variant.
 - [ ] Field-level disagreement between sources surfaces as a `DriftIssue` on the node (see `drift-detection.md`), not a Clarification.
 - [ ] The proposal was written as a draft and submitted, and the submit returned 201 (not 4xx).
 - [ ] No `removeNode` of a node still referenced elsewhere; deprecate instead.

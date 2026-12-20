@@ -23,7 +23,7 @@ skills/
 ├── scan/       decompose a codebase into extraction units when no intent docs exist
 ├── extract/    per-unit extraction prompt
 ├── clarify/    clarification prompt
-├── reconcile/  cross-link the slices and validate the whole graph
+├── reconcile/  merge concepts split across slices, cross-link them, and validate the whole graph
 └── shared/     reference docs every prompt consults
 ```
 
