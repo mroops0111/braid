@@ -17,13 +17,14 @@ const MD_QUERY = '(min-width: 768px)'
  * with the picked node's detail over the right edge as the region map shows it.
  * A proposal's map narrows through the same `focusSlice`, so Focus draws the same slice everywhere.
  */
-export function FocusedMap({ workspaceId, target, selectedNodeId, onSelectNode, selectedEdgeId, onSelectEdge }: {
+export function FocusedMap({ workspaceId, target, selectedNodeId, onSelectNode, selectedEdgeId, onSelectEdge, onOpenUnit }: {
   workspaceId: string
   target: NodeId
   selectedNodeId: NodeId | null
   onSelectNode: (id: NodeId | null) => void
   selectedEdgeId: EdgeId | null
   onSelectEdge: (id: EdgeId | null) => void
+  onOpenUnit?: (key: string) => void
 }) {
   const live = useLiveGraphDataSource(workspaceId)
   const slice = useMemo(() => focusSlice(live, target), [live, target])
@@ -60,6 +61,7 @@ export function FocusedMap({ workspaceId, target, selectedNodeId, onSelectNode, 
                     outgoing={neighbours.outgoing}
                     onClose={() => onSelectNode(null)}
                     onSelectNode={id => onSelectNode(id)}
+                    {...(onOpenUnit ? { units: { workspaceId, onOpenUnit } } : {})}
                   />
                 )
               : selectedEdge && (

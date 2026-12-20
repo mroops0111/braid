@@ -82,6 +82,11 @@ describe('deriveUnitNetwork', () => {
     expect(relations[0]).toMatchObject({ from: ONE, to: TWO, nodeIds: ['cluster.x'] })
   })
 
+  it('says once that two units cite the same group, rather than as a shared node and a shared group', () => {
+    const { shares } = derive(graph([node('cluster.x', 'cluster', '1', '2')]))
+    expect(shares).toEqual([{ kind: 'sharedGroup', nodeId: 'cluster.x', unitKeys: [ONE, TWO] }])
+  })
+
   it('relates nobody through a container or a ubiquitous node, and keeps the container for grouping', () => {
     const { units, relations } = derive(graph(
       [node('area.a', 'area', '1', '2'), node('role.r', 'role', '1', '2')],

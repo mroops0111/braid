@@ -215,7 +215,7 @@ export function createGithubLoader(deps: GithubLoaderDeps): SourceLoaderPlugin {
       const number = /(\d+)\.md$/.exec(unitPath)?.[1]
       if (!number)
         return null
-      return `https://github.com/${config.owner}/${config.repo}/issues/${number}`
+      return `https://${webHostOf(config.apiBaseUrl)}/${config.owner}/${config.repo}/issues/${number}`
     },
 
     /**
@@ -226,7 +226,7 @@ export function createGithubLoader(deps: GithubLoaderDeps): SourceLoaderPlugin {
       const numbers = new Set<string>()
       for (const match of content.matchAll(/(?<![\w&/])#(\d+)\b/g))
         numbers.add(match[1]!)
-      const own = new RegExp(`github\\.com/${escapeRegExp(config.owner)}/${escapeRegExp(config.repo)}/issues/(\\d+)`, 'gi')
+      const own = new RegExp(`${escapeRegExp(webHostOf(config.apiBaseUrl))}/${escapeRegExp(config.owner)}/${escapeRegExp(config.repo)}/issues/(\\d+)`, 'gi')
       for (const match of content.matchAll(own))
         numbers.add(match[1]!)
       return [...numbers].map(number => `issues/${number}.md`)

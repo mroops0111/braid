@@ -164,9 +164,11 @@ function UnitMap({ workspaceId, selectedUnit, onSelectUnit, onOpenNodes, palette
   }, [focus, focusView, overview, svgRef, zoomRef])
 
   // Fits when what is drawn changes in kind, such as another unit, the overview, or a kind shown or hidden.
+  // Opening a stack or a refetch of the same network does not refit, so the reader's place holds, as on the map.
+  const fitKey = `${focus ?? ''}|${[...hidden].join(',')}|${fontsReady}|${network.units.length > 0}`
   useLayoutEffect(() => {
     fit()
-  }, [fit])
+  }, [fitKey])
 
   const toggle = (kind: UnitRelationKind): void => {
     const next = new Set(hidden)

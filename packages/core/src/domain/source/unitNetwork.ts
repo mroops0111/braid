@@ -59,8 +59,9 @@ export function deriveUnitNetwork(input: UnitNetworkInput): DerivedUnitNetwork {
 
   // A container is shared by whatever sits in it, and a ubiquitous node by nearly everything,
   // so neither says that two units describe the same thing.
+  // A group's own citers join its `sharedGroup` below, so it is not shared twice.
   for (const node of input.nodes) {
-    if (node.type === hierarchy.containerType || ubiquitous.has(node.type))
+    if (node.type === hierarchy.containerType || ubiquitous.has(node.type) || groupOf(node.id) === node.id)
       continue
     const keys = citers.get(node.id) ?? []
     if (keys.length > 1)
