@@ -3,7 +3,7 @@ import { OidcLoginProvider } from '../../../src/infrastructure/oidc/OidcLoginPro
 
 const ISSUER = 'https://as.example.com'
 
-function providerWith(metadata: Record<string, unknown>): OidcLoginProvider {
+function providerWith(metadata: Record<string, unknown>, extraScopes?: readonly string[]): OidcLoginProvider {
   const fetchImpl = vi.fn(async (url: string | URL) => {
     if (String(url).endsWith('/.well-known/openid-configuration'))
       return new Response(JSON.stringify({ issuer: ISSUER, jwks_uri: `${ISSUER}/keys`, ...metadata }), { status: 200 })
@@ -15,6 +15,7 @@ function providerWith(metadata: Record<string, unknown>): OidcLoginProvider {
     clientSecret: 'shh',
     redirectUri: 'https://braid.example.com/auth/oidc/callback',
     fetch: fetchImpl,
+    ...(extraScopes ? { extraScopes } : {}),
   })
 }
 
@@ -40,5 +41,11 @@ describe('oidcLoginProvider end session', () => {
     expect(url.searchParams.get('code_challenge')).not.toBeNull()
     expect(url.searchParams.get('scope')).toContain('email')
     expect(url.searchParams.get('state')).toBe('s')
+  })
+
+  it('asks for the extra scopes after the ones an email match needs', async () => {
+    const provider = providerWith({ authorization_endpoint: `${ISSUER}/auth` }, ['urn:zitadel:iam:org:id:42'])
+    const url = new URL(await provider.buildLoginUrl({ state: 's', codeVerifier: 'v'.repeat(43) }))
+    expect(url.searchParams.get('scope')).toBe('openid email profile urn:zitadel:iam:org:id:42')
   })
 })

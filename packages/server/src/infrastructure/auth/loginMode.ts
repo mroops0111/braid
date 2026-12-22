@@ -6,7 +6,14 @@
  * so a person has one identity whichever door they use, and Google is configured once at the issuer instead of twice.
  */
 export type LoginMode =
-  | { readonly kind: 'oidc', readonly issuer: string, readonly clientId: string, readonly clientSecret: string }
+  | {
+    readonly kind: 'oidc'
+    readonly issuer: string
+    readonly clientId: string
+    readonly clientSecret: string
+    /** Asked for beside `openid email profile`, for an issuer that picks an organization or audience by scope. */
+    readonly extraScopes: readonly string[]
+  }
   | { readonly kind: 'google' }
   /** Nobody can sign in. `reason` names what is missing, for the boot log. */
   | { readonly kind: 'none', readonly reason: string }
@@ -14,6 +21,7 @@ export type LoginMode =
 const ISSUER_VAR = 'BRAID_OIDC_ISSUER'
 const CLIENT_ID_VAR = 'BRAID_OIDC_CLIENT_ID'
 const CLIENT_SECRET_VAR = 'BRAID_OIDC_CLIENT_SECRET'
+const SCOPES_VAR = 'BRAID_OIDC_SCOPES'
 
 /**
  * Pure, so the rule is testable without building a provider.
@@ -31,7 +39,7 @@ export function chooseLoginMode(
     const clientId = env[CLIENT_ID_VAR]
     const clientSecret = env[CLIENT_SECRET_VAR]
     if (clientId && clientSecret)
-      return { kind: 'oidc', issuer, clientId, clientSecret }
+      return { kind: 'oidc', issuer, clientId, clientSecret, extraScopes: env[SCOPES_VAR]?.split(/\s+/).filter(Boolean) ?? [] }
     const missing = [
       ...(clientId ? [] : [CLIENT_ID_VAR]),
       ...(clientSecret ? [] : [CLIENT_SECRET_VAR]),
