@@ -124,11 +124,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
         return redirectWithError(context, flow.returnTo, err instanceof Error ? err.message : String(err))
       }
 
-      const decision = await deps.accessPolicy.decide(profile.email)
-      if (!decision.allow)
-        return redirectWithError(context, flow.returnTo, decision.reason ?? 'Not authorized.')
-
-      const user = await upsertUser(deps, profile, decision)
+      const user = await upsertUser(deps, profile)
       const session = await deps.sessionStore.issue(user.id)
       return context.redirect(`${flow.returnTo}#token=${encodeURIComponent(session.token)}`, 302)
     })
@@ -215,9 +211,9 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
 async function upsertUser(
   deps: AuthRouterDeps,
   profile: LoginProfile,
-  decision: { viaInvite?: { serverRole?: 'admin' | 'user' } },
 ): Promise<{ id: UserId, serverRole: string }> {
   const isAdmin = deps.accessPolicy.isAdmin(profile.email)
+  const invite = await deps.accessPolicy.inviteFor(profile.email)
   let user = await deps.userRegistry.getByGoogleSub(profile.sub)
   if (!user) {
     user = await deps.userRegistry.getByEmail(profile.email)
@@ -228,10 +224,10 @@ async function upsertUser(
       googleSub: profile.sub,
       email: profile.email,
       displayName: profile.displayName,
-      serverRole: isAdmin ? 'admin' : decision.viaInvite?.serverRole ?? 'user',
+      serverRole: isAdmin ? 'admin' : invite?.serverRole ?? 'user',
       createdAt: deps.clock.now() as Timestamp,
     })
-    if (decision.viaInvite)
+    if (invite)
       await deps.accessPolicy.consumeInvite(profile.email)
     // Only for a new user, or this would undo an owner's removal of one.
     await deps.autoJoin?.({ id: user.id })
@@ -254,5 +250,5 @@ function error_description_or_default(error: string | undefined, description: st
     return description
   if (error && error.length > 0)
     return error
-  return 'Google sign-in failed.'
+  return 'Sign-in failed.'
 }
