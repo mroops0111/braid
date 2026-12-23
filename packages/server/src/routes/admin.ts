@@ -260,14 +260,11 @@ export function createAdminRouter(deps: AdminRouterDeps): OpenAPIHono {
         { 'Content-Type': 'application/problem+json' },
       )
     }
-    // Revoke persistent sign-in approval alongside the user record,
-    // so the same email can't sneak back in at the next /auth/google, without a fresh invite from an admin.
-    // Read the user first to grab their email, tolerated when missing for idempotency.
+    // Deleting the record does not keep the person out. The authorization server decides that.
+    // Tolerated when missing, for idempotency.
     const existing = await deps.userRegistry.get(userId)
     if (existing?.kind === 'service')
       throw new ValidationError(serviceAccountRefusal(userId))
-    if (existing?.email)
-      await deps.accessPolicy.revokeApproval(existing.email)
     await deps.userRegistry.delete(userId)
     return context.body(null, 204)
   })
