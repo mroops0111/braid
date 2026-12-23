@@ -17,6 +17,7 @@ export interface OidcLoginProviderOptions {
 interface IdTokenClaims {
   readonly sub?: unknown
   readonly email?: unknown
+  readonly email_verified?: unknown
   readonly name?: unknown
   readonly preferred_username?: unknown
 }
@@ -89,7 +90,7 @@ export class OidcLoginProvider implements LoginProvider {
       issuer: metadata.issuer,
       audience: this.options.clientId,
     })
-    return toProfile(claims)
+    return profileFromClaims(claims)
   }
 
   /**
@@ -129,13 +130,24 @@ export class OidcLoginProvider implements LoginProvider {
   }
 }
 
-function toProfile(claims: IdTokenClaims): LoginProfile {
+/**
+ * Who an id token names, refusing an email the issuer has not verified.
+ *
+ * Braid matches a person by email, so an unverified one would let anyone who can type an address at the issuer
+ * take over the account of whoever owns it here.
+ */
+export function profileFromClaims(claims: IdTokenClaims): LoginProfile {
   if (typeof claims.sub !== 'string' || claims.sub.length === 0)
     throw new UnauthorizedError('The id token carries no subject.')
   if (typeof claims.email !== 'string' || claims.email.length === 0) {
     throw new UnauthorizedError(
       'The id token carries no email claim, which is what Braid matches a person by. '
       + 'Configure the authorization server to release it.',
+    )
+  }
+  if (claims.email_verified !== true) {
+    throw new UnauthorizedError(
+      'The authorization server has not verified this email, so Braid cannot tell it belongs to whoever signed in.',
     )
   }
   const name = typeof claims.name === 'string' && claims.name.length > 0
