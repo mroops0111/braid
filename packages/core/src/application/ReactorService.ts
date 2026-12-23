@@ -24,12 +24,12 @@ import type { Workspace } from '../domain/workspace/Workspace.js'
 import type { UnitLister } from './BatchService.js'
 import type { SourceUnitObservationService } from './SourceUnitObservationService.js'
 import type { WorkspaceEventBus } from './WorkspaceEventBus.js'
-import type { WorkspaceLock } from './WorkspaceLock.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import { UserId } from '@braidhq/schema'
 import { newReactorCycleId } from '../domain/ids.js'
 import { unitBearingRoleIds } from '../domain/plugin/OntologyPlugin.js'
 import { computeSourceDiff } from './computeSourceDiff.js'
+import { WorkspaceLock } from './WorkspaceLock.js'
 
 /**
  * The autonomous source-sync reactor's service-account identity.
@@ -62,14 +62,6 @@ export interface ReactorServiceDeps {
   readonly digest: SourceUnitDigest
   readonly reactorCycleRepository: ReactorCycleRepository
   readonly clock: Clock
-  /**
-   * Required.
-   * Two `source.synced` events for one workspace arriving at once, must not both bypass the throttle.
-   * The lock serialises cycle execution per workspace.
-   * Sharing the HITLService or HistoryService lock instance is fine,
-   * the reactor holds its own critical section and never blocks writes.
-   */
-  readonly workspaceLock: WorkspaceLock
   readonly logger: Logger
   readonly scheduler: Scheduler
 }
@@ -156,6 +148,14 @@ export class ReactorService {
   private readonly throttles = new Map<WorkspaceId, ThrottleWindow>()
   // Keyed by `${workspaceId}:${sourceId}`. One pending catch-up per throttled source.
   private readonly retries = new Map<string, ScheduledTask>()
+  /**
+   * Serialises cycles per workspace, so two syncs arriving at once cannot both bypass the throttle.
+   *
+   * Owned here and never shared.
+   * A cycle holds it until its runs finish, and those runs file proposals through HITLService,
+   * so sharing HITLService's lock would leave each run waiting on the cycle that waits on it.
+   */
+  private readonly cycleLock = new WorkspaceLock()
 
   constructor(private readonly deps: ReactorServiceDeps) {}
 
@@ -189,14 +189,14 @@ export class ReactorService {
 
   /**
    * Entry point for every qualifying delivery.
-   * Serialised per workspace via `workspaceLock`,
+   * Serialised per workspace via `cycleLock`,
    * so two events arriving in the same tick cannot both bypass the throttle,
    * and so a sync arriving while a previous cycle is mid-flight waits its turn,
    * rather than interleaving per-unit dispatches.
    */
   private async handleSourceSynced(event: SourceSyncedEvent): Promise<void> {
     try {
-      await this.deps.workspaceLock.run(event.workspaceId, () => this.runCycle(event))
+      await this.cycleLock.run(event.workspaceId, () => this.runCycle(event))
     }
     catch (err) {
       this.deps.logger.error(
