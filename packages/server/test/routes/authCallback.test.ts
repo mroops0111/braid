@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from '@hono/zod-openapi'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -39,13 +39,14 @@ function mockGoogleFetch(inputs: MockedFetchInputs = {}): void {
   })
 }
 
-async function buildAuthApp(): Promise<OpenAPIHono> {
+async function buildAuthApp(invites: { email: string, serverRole: 'admin' | 'user' }[] = []): Promise<OpenAPIHono> {
   const braidHome = await mkdtemp(join(tmpdir(), 'braid-auth-callback-'))
+  const invitedAt = new Date().toISOString()
+  await writeFile(join(braidHome, 'access.json'), JSON.stringify({ invites: invites.map(i => ({ ...i, invitedAt })) }))
   process.env.BRAID_GOOGLE_CLIENT_ID = 'test-client'
   process.env.BRAID_GOOGLE_CLIENT_SECRET = 'test-secret'
   process.env.BRAID_GOOGLE_LOGIN_REDIRECT_URI = `${STUDIO_URL}/auth/google/callback`
   process.env.BRAID_STUDIO_URL = STUDIO_URL
-  process.env.BRAID_ALLOWED_DOMAINS = 'example.com'
   const deps = await composeFsApp({ braidHome })
   return createApp(deps)
 }
@@ -99,7 +100,6 @@ describe('OAuth callback', () => {
     delete process.env.BRAID_GOOGLE_CLIENT_SECRET
     delete process.env.BRAID_GOOGLE_LOGIN_REDIRECT_URI
     delete process.env.BRAID_STUDIO_URL
-    delete process.env.BRAID_ALLOWED_DOMAINS
   })
 
   it('redirects to studio with a session token after a successful sign-in', async () => {
@@ -146,15 +146,24 @@ describe('OAuth callback', () => {
     expect(location).toContain('auth-error=')
   })
 
-  it('rejects allowlist-failing emails with an error redirect', async () => {
-    mockGoogleFetch({ profile: { sub: 'goog-outsider', email: 'outsider@nope.com', name: 'Outsider' } })
+  it('admits anyone the provider signs in, since the provider decides who may', async () => {
+    mockGoogleFetch({ profile: { sub: 'goog-stranger', email: 'stranger@elsewhere.com', name: 'Stranger' } })
     const app = await buildAuthApp()
     const state = await startFlow(app)
 
     const response = await app.request(`/auth/google/callback?code=fake-code&state=${state}`)
 
-    expect(response.status).toBe(302)
-    const location = response.headers.get('Location') ?? ''
-    expect(location).toContain('auth-error=')
+    expect(response.headers.get('Location')).toMatch(/^http:\/\/localhost:5173#token=/)
+  })
+
+  it('gives a new user the role their invite carries, and redeems it', async () => {
+    const app = await buildAuthApp([{ email: 'user@example.com', serverRole: 'admin' }])
+    const response = await app.request(`/auth/google/callback?code=fake-code&state=${await startFlow(app)}`)
+    const token = new URL(response.headers.get('location')!).hash.replace('#token=', '')
+
+    const whoami = await (await app.request('/auth/whoami', {
+      headers: { Authorization: `Bearer ${token}` },
+    })).json() as { user: { serverRole: string } | null }
+    expect(whoami.user?.serverRole).toBe('admin')
   })
 })

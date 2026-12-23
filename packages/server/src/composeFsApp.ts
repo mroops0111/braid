@@ -310,21 +310,8 @@ export async function composeFsAppWithRegistry(
   // AccessPolicy reads env at construct time.
   // Production deployments restart on config changes, so reading once is fine.
   const sessionStore = new FsSessionStore(join(braidHome, 'sessions.json'))
-  const accessPolicyConfig: {
-    allowedDomains?: readonly string[]
-    allowedEmails?: readonly string[]
-    adminEmails?: readonly string[]
-  } = {}
-  const allowedDomains = parseCsv(process.env.BRAID_ALLOWED_DOMAINS)
-  if (allowedDomains)
-    accessPolicyConfig.allowedDomains = allowedDomains
-  const allowedEmails = parseCsv(process.env.BRAID_ALLOWED_EMAILS)
-  if (allowedEmails)
-    accessPolicyConfig.allowedEmails = allowedEmails
   const adminEmails = parseCsv(process.env.BRAID_ADMIN_EMAILS)
-  if (adminEmails)
-    accessPolicyConfig.adminEmails = adminEmails
-  const accessPolicy = new AccessPolicy(join(braidHome, 'access.json'), accessPolicyConfig)
+  const accessPolicy = new AccessPolicy(join(braidHome, 'access.json'), adminEmails ? { adminEmails } : {})
   // Boot, part one, provision host identity, who may use this server.
   const studioUrl = process.env.BRAID_STUDIO_URL ?? 'http://localhost:5173'
   // Local trust is the default.
@@ -334,8 +321,8 @@ export async function composeFsAppWithRegistry(
   const locallyTrusted = parseBoolEnv(process.env.BRAID_LOCAL_TRUST, true)
   assertLocalTrustIsLocal(locallyTrusted, studioUrl)
   const authMode = locallyTrusted ? localTrust : authenticated
-  // Local trust seeds `local-user`, authenticated mode syncs the login allowlist.
-  await authMode.provision({ userRegistry, accessPolicy })
+  // Local trust seeds `local-user`.
+  await authMode.provision({ userRegistry })
   // The reactor is an autonomous component, so it seeds its own service account.
   // Its kind=service rides onto every proposal it submits, so the HITL views classify it without a read-time lookup.
   await ensureServiceAccount(userRegistry, REACTOR_USER_ID, 'Reactor')
@@ -377,7 +364,7 @@ export async function composeFsAppWithRegistry(
   const accessTokenVerifiers = [
     runTokens,
     ...(oidcIssuer
-      ? [new OidcTokenVerifier({ issuer: oidcIssuer, audience: oidcAudience, userRegistry, accessPolicy })]
+      ? [new OidcTokenVerifier({ issuer: oidcIssuer, audience: oidcAudience, userRegistry })]
       : []),
   ]
 

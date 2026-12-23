@@ -1,5 +1,4 @@
 import type { Timestamp, UserId } from '@braidhq/schema'
-import type { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
 import type { UserRegistryFile } from './infrastructure/users/UserRegistryFile.js'
 import { userInfo } from 'node:os'
 import process from 'node:process'
@@ -9,7 +8,6 @@ export const LOCAL_USER_ID = UserIdSchema.parse('local-user')
 
 export interface AuthContext {
   readonly userRegistry: UserRegistryFile
-  readonly accessPolicy: AccessPolicy
 }
 
 /**
@@ -53,17 +51,12 @@ export const localTrust: AuthMode = {
 
 /**
  * A remote server.
- * Real users authenticate against an allowlist, so provision back-fills `approvedEmails` from the roster, idempotently.
+ * Real users sign in through the authorization server, so there is nothing to seed.
  */
 export const authenticated: AuthMode = {
   defaultPrincipal: null,
   requiresAuth: true,
-  async provision({ userRegistry, accessPolicy }) {
-    for (const user of await userRegistry.list()) {
-      if (user.email)
-        await accessPolicy.approveEmail(user.email)
-    }
-  },
+  async provision() {},
 }
 
 // Default display name from the OS account.
