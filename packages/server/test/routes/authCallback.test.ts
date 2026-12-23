@@ -45,7 +45,7 @@ function mockIssuerFetch(inputs: MockedFetchInputs = {}): void {
     if (url === `${ISSUER}/token`) {
       if (inputs.tokenFails)
         return new Response('invalid_grant', { status: 400, statusText: 'Bad Request' })
-      const idToken = await new SignJWT({ email: profile.email, name: profile.name })
+      const idToken = await new SignJWT({ email: profile.email, email_verified: true, name: profile.name })
         .setProtectedHeader({ alg: 'RS256', kid: 'test' })
         .setSubject(profile.sub)
         .setIssuer(ISSUER)
