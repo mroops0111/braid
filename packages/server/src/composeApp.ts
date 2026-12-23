@@ -243,6 +243,8 @@ export interface AppDependencies {
    * Empty leaves the dev defaults, which is what a local install wants.
    */
   corsOrigins?: readonly string[]
+  /** How long a person's session lasts after sign-in. Absent, it never expires. */
+  sessionTtlSeconds?: number
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { OidcLoginProvider } from '../../../src/infrastructure/oidc/OidcLoginProvider.js'
+import { OidcLoginProvider, profileFromClaims } from '../../../src/infrastructure/oidc/OidcLoginProvider.js'
 
 const ISSUER = 'https://as.example.com'
 
@@ -40,5 +40,17 @@ describe('oidcLoginProvider end session', () => {
     expect(url.searchParams.get('code_challenge')).not.toBeNull()
     expect(url.searchParams.get('scope')).toContain('email')
     expect(url.searchParams.get('state')).toBe('s')
+  })
+})
+
+describe('profileFromClaims', () => {
+  it('names the person by a verified email', () => {
+    expect(profileFromClaims({ sub: 's', email: 'a@example.com', email_verified: true }).email).toBe('a@example.com')
+  })
+
+  it('refuses an email the issuer has not verified, or not said either way', () => {
+    // Braid matches by email, so an unverified one is a way to take over whoever owns that address here.
+    expect(() => profileFromClaims({ sub: 's', email: 'a@example.com', email_verified: false })).toThrow(/verified/)
+    expect(() => profileFromClaims({ sub: 's', email: 'a@example.com' })).toThrow(/verified/)
   })
 })

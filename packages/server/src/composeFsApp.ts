@@ -90,6 +90,7 @@ const EMBEDDING_BATCH_SIZE = 16
 // A cold server loads the model on the first call.
 // On a multi-gigabyte model that outlasts any default HTTP timeout.
 const EMBEDDING_TIMEOUT_MS = 300_000
+const DEFAULT_SESSION_TTL_HOURS = 24 * 7
 
 export interface ComposeFsRuntimeOptions {
   // Paths and URLs.
@@ -664,6 +665,7 @@ export async function composeFsAppWithRegistry(
     ...(oidcIssuer ? { oidcIssuer, apiUrl } : {}),
     ...(studioRoot ? { studioRoot } : {}),
     ...(corsOrigins ? { corsOrigins } : {}),
+    sessionTtlSeconds: readSessionTtlSeconds(process.env.BRAID_SESSION_TTL_HOURS),
     ...(googleOAuth ? { googleOAuth } : {}),
     ...(githubOAuth ? { githubOAuth } : {}),
   }
@@ -757,6 +759,17 @@ function resolveCorsOrigins(studioUrl: string, extra: string | undefined): reado
   if (isDevDefault && named.length === 0)
     return undefined
   return [...new Set([...(studioOrigin ? [studioOrigin] : []), ...named])]
+}
+
+/**
+ * A session's lifetime from `BRAID_SESSION_TTL_HOURS`, a week when unset.
+ * Finite by default, so a stolen token or a removed person does not keep access forever.
+ */
+function readSessionTtlSeconds(raw: string | undefined): number {
+  const hours = raw === undefined || raw.trim() === '' ? DEFAULT_SESSION_TTL_HOURS : Number(raw)
+  if (!Number.isFinite(hours) || hours <= 0)
+    throw new Error(`BRAID_SESSION_TTL_HOURS must be a positive number of hours, not "${raw}".`)
+  return Math.round(hours * 3600)
 }
 
 /** The scheme and authority of a URL, the shape a browser sends as `Origin`. */

@@ -117,7 +117,8 @@ The static handler sits ahead of the auth gate, because the app shell is what a 
 | `BRAID_SECRET_KEY` | 32 bytes, base64. Encrypts the credentials people save for themselves. Unset, none can be saved |
 | `BRAID_SECRET_KEY_PREVIOUS` | The key being rotated out. Records written under it are read and rewritten under the current one |
 | `BRAID_AGENT_UPSTREAM_URL` | The API agent runs reach through this server. Unset, the vendor's own |
-| `BRAID_CORS_ORIGINS` | Extra browser origins, only for a Studio served elsewhere |
+| `BRAID_CORS_ORIGINS` | Extra browser origins, only for a Studio served elsewhere. Sign-in returns a session only to Studio's own origin and these |
+| `BRAID_SESSION_TTL_HOURS` | How long a session lasts after sign-in. Unset, a week |
 | `BRAID_OIDC_ISSUER` | An authorization server. Set it and both doors answer to it, and the MCP endpoint turns on |
 | `BRAID_OIDC_CLIENT_ID` / `_SECRET` | Braid's own client there, for the browser sign-in |
 | `BRAID_OIDC_AUDIENCE` | What a token must name as its audience. Unset, it is `BRAID_API_URL` |
