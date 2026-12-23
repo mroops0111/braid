@@ -2,7 +2,7 @@
  * Send the browser to a server's sign-in.
  *
  * Which provider that is belongs to the server, not here.
- * A deployment with an authorization server signs people in there, one without uses Braid's own Google client,
+ * A deployment signs people in through its authorization server,
  * and Studio only needs the id to build the path.
  *
  * The start endpoint answers with the authorization URL, it does not redirect,

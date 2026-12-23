@@ -150,8 +150,7 @@ export interface AppDependencies {
   /**
    * The one browser sign-in this deployment offers.
    *
-   * An authorization server displaces the Google client rather than joining it,
-   * so one person has one identity however they arrive.
+   * Always the authorization server, so who may sign in is decided there.
    */
   loginProviders?: readonly LoginProvider[]
   /**
@@ -226,7 +225,7 @@ export interface AppDependencies {
   accessPolicy?: AccessPolicy
   /** OAuth secret storage, file-based, pluggable for hosted deployments. */
   secretStore?: SecretStore
-  /** Google client, undefined when its env is unset, then `/auth/google/*` respond 503. */
+  /** Google client for the Drive source, undefined when its env is unset, then `/oauth/google/*` respond 503. */
   googleOAuth?: GoogleOAuth
   /** GitHub App client, undefined when its env is unset, then `/oauth/github/*` respond 503. */
   githubOAuth?: GitHubOAuth

@@ -17,12 +17,6 @@ export interface OidcTokenVerifierOptions {
    */
   readonly audience: string
   readonly userRegistry: UserRegistryFile
-  /**
-   * Whether an email may still reach this deployment.
-   *
-   * Narrowed to the one question asked,
-   * so this stays independent of how the answer is reached, whether an allowed domain, an allowlist, or an invite.
-   */
   readonly fetch?: typeof globalThis.fetch
 }
 

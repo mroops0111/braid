@@ -5,12 +5,11 @@
 # Braid depends on no particular one. It reads BRAID_OIDC_ISSUER and speaks
 # OIDC, so Auth0, Okta, Entra, or Zitadel substitute for the service below.
 #
-# An issuer does two things. Both doors move onto it, displacing the Google
-# client, and the read-only MCP endpoint turns on.
+# An issuer does two things. Both doors go through it, and the read-only MCP
+# endpoint turns on.
 #
-# Google still signs everybody in, from behind Keycloak rather than beside
-# it. Braid offers one identity provider, so putting Keycloak in front would
-# otherwise take Google away from the people already using it.
+# Google still signs everybody in, from behind Keycloak. Keycloak is where
+# who may sign in is decided, so Braid keeps no list of its own.
 
 services:
   keycloak:
