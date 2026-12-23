@@ -1,6 +1,7 @@
 import type { AgentPlugin, OntologyPlugin, ProposalDraftService, SourceLoaderPlugin, StoragePlugin, ViewGeneratorPlugin } from '@braidhq/core'
 import type { AbsolutePath, AgentBindingDescriptor, AgentEffort, OntologyId, OutputForm, RenderCallName, SkillCategory, StorageKind, WorkspaceId } from '@braidhq/schema'
 import type { AppDependencies } from './composeApp.js'
+import type { Admission } from './infrastructure/auth/Admission.js'
 import type { LoginProvider } from './infrastructure/auth/LoginProvider.js'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -32,6 +33,7 @@ import { withoutTrailingSlash } from './infrastructure/_shared/urls.js'
 import { AgentCredentialBroker } from './infrastructure/agent/AgentCredentialBroker.js'
 import { SecretAgentCredentialStore } from './infrastructure/agent/SecretAgentCredentialStore.js'
 import { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
+import { chooseAdmission } from './infrastructure/auth/Admission.js'
 import { chooseLoginMode } from './infrastructure/auth/loginMode.js'
 import { FsSessionStore } from './infrastructure/auth/SessionStore.js'
 import { FsBatchPlanRepository } from './infrastructure/batch/FsBatchPlanRepository.js'
@@ -310,17 +312,10 @@ export async function composeFsAppWithRegistry(
   // AccessPolicy reads env at construct time.
   // Production deployments restart on config changes, so reading once is fine.
   const sessionStore = new FsSessionStore(join(braidHome, 'sessions.json'))
-  const accessPolicyConfig: {
-    allowedDomains?: readonly string[]
-    allowedEmails?: readonly string[]
-    adminEmails?: readonly string[]
-  } = {}
-  const allowedDomains = parseCsv(process.env.BRAID_ALLOWED_DOMAINS)
-  if (allowedDomains)
-    accessPolicyConfig.allowedDomains = allowedDomains
-  const allowedEmails = parseCsv(process.env.BRAID_ALLOWED_EMAILS)
-  if (allowedEmails)
-    accessPolicyConfig.allowedEmails = allowedEmails
+  // Who passes without an invite, an allowlist by default, or everyone the issuer signed in.
+  const accessPolicyConfig: { admission: Admission, adminEmails?: readonly string[] } = {
+    admission: chooseAdmission(process.env),
+  }
   const adminEmails = parseCsv(process.env.BRAID_ADMIN_EMAILS)
   if (adminEmails)
     accessPolicyConfig.adminEmails = adminEmails

@@ -1,7 +1,9 @@
+import type { Admission } from './Admission.js'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { ValidationError } from '@braidhq/core'
 import { z } from 'zod'
+import { AllowlistAdmission } from './Admission.js'
 
 const Invite = z.object({
   email: z.string().email().transform(s => s.toLowerCase()),
@@ -37,10 +39,8 @@ export interface AccessDecision {
 }
 
 export interface AccessPolicyConfig {
-  /** Allowed email domains (e.g. "kdanmobile.com,example.com"). */
-  readonly allowedDomains?: readonly string[]
-  /** Allowlist of specific emails (per-user, not domain-based). */
-  readonly allowedEmails?: readonly string[]
+  /** Who may sign in without an invite. Absent admits nobody that way, so only invites and approvals pass. */
+  readonly admission?: Admission
   /** Admin email addresses. Matched users get serverRole='admin'. */
   readonly adminEmails?: readonly string[]
 }
@@ -49,27 +49,24 @@ export interface AccessPolicyConfig {
  * Gate 1 decides whether a Google account may log in to this Braid server.
  * It composes two layers.
  *
- * The static allowlist reads the `BRAID_ALLOWED_DOMAINS` and `BRAID_ALLOWED_EMAILS` env vars.
- * Domain matches (`@kdanmobile.com`) and email matches (`alice@example.com`) auto-pass.
- * Both may be left unset on a public instance, combined with an empty invite list this rejects everyone (fail closed).
+ * The admission says who passes on their own standing, such as a listed domain, or everyone the issuer signed in.
+ * With no admission and an empty invite list this rejects everyone (fail closed).
  *
  * The invite list lives at `${BRAID_HOME}/access.json`, maintained by an admin via `/admin/invites`.
  * One invite per email, consumed on first successful login.
  *
- * The policy is open for either path, a domain pass OR an invite present.
+ * The policy is open for either path, an admission pass OR an invite present.
  * That matches the "hybrid" Gate 1 the design picked.
  */
 export class AccessPolicy {
-  private readonly allowedDomains: ReadonlySet<string>
-  private readonly allowedEmails: ReadonlySet<string>
+  private readonly admission: Admission
   private readonly adminEmails: ReadonlySet<string>
 
   constructor(
     private readonly invitesPath: string,
     config: AccessPolicyConfig = {},
   ) {
-    this.allowedDomains = new Set((config.allowedDomains ?? []).map(s => s.toLowerCase()))
-    this.allowedEmails = new Set((config.allowedEmails ?? []).map(s => s.toLowerCase()))
+    this.admission = config.admission ?? new AllowlistAdmission({})
     this.adminEmails = new Set((config.adminEmails ?? []).map(s => s.toLowerCase()))
   }
 
@@ -81,19 +78,16 @@ export class AccessPolicy {
    */
   async decide(email: string): Promise<AccessDecision> {
     const lower = email.toLowerCase()
-    if (this.allowedEmails.has(lower))
-      return { allow: true }
-    const domain = lower.split('@')[1] ?? ''
-    if (domain && this.allowedDomains.has(domain))
-      return { allow: true }
-
     const content = await this.readContent()
-    // Approved (post-redemption) allowlist persists across logins.
-    if (content.approvedEmails.includes(lower))
-      return { allow: true }
+    // An invite is redeemed whichever path admits the person, so the role it carries is never skipped.
     const invite = content.invites.find(i => i.email === lower)
     if (invite)
       return { allow: true, viaInvite: invite }
+    if (this.admission.admits(lower))
+      return { allow: true }
+    // Approved (post-redemption) allowlist persists across logins.
+    if (content.approvedEmails.includes(lower))
+      return { allow: true }
 
     return {
       allow: false,

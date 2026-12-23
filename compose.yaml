@@ -36,6 +36,7 @@ services:
       # An empty value leaves each of these off.
       # server: restricts sign-in to these domains, comma separated.
       BRAID_ALLOWED_DOMAINS: ${BRAID_ALLOWED_DOMAINS:-}
+      BRAID_ADMISSION: ${BRAID_ADMISSION:-}
       # source-loader-git: read access for a private remote.
       GIT_TOKEN: ${GIT_TOKEN:-}
       # source-loader-github: an Issues source, connected per source.

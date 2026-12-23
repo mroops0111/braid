@@ -112,6 +112,7 @@ The static handler sits ahead of the auth gate, because the app shell is what a 
 | `BRAID_STUDIO_ROOT` | Serve the UI from this process |
 | `BRAID_GOOGLE_CLIENT_ID` / `_SECRET` | Google sign-in |
 | `BRAID_ALLOWED_DOMAINS` | Restricts sign-in to your domains |
+| `BRAID_ADMISSION` | Who signs in without an invite. `allowlist`, the default, reads the two lists above. `open` admits everyone the identity provider signed in, for an issuer that already decides who may reach Braid |
 | `BRAID_ADMIN_EMAILS` | Who may create workspaces and manage the roster |
 | `CLAUDE_CODE_OAUTH_TOKEN` | The agent's credential, from `claude setup-token`. The shared seat everyone falls back to |
 | `BRAID_SECRET_KEY` | 32 bytes, base64. Encrypts the credentials people save for themselves. Unset, none can be saved |
