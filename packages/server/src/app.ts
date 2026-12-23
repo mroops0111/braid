@@ -152,6 +152,8 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
       loginProviders: deps.loginProviders ?? [],
       studioUrl: deps.studioUrl ?? 'http://localhost:5173',
       requiresAuth: deps.authMode.requiresAuth,
+      ...(deps.corsOrigins ? { trustedOrigins: deps.corsOrigins } : {}),
+      ...(deps.sessionTtlSeconds ? { sessionTtlSeconds: deps.sessionTtlSeconds } : {}),
       ...(autoJoinDeps
         ? {
             autoJoin: async (user: { id: UserId }) =>

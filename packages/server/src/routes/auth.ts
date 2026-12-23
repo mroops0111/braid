@@ -50,6 +50,13 @@ export interface AuthRouterDeps {
    * When true, the Login page is mandatory.
    */
   requiresAuth: boolean
+  /**
+   * Origins besides Studio's own that may receive a session after sign-in, such as a desktop build or a Studio
+   * served elsewhere. The same list a deployment already gives CORS, since those are the browsers it trusts.
+   */
+  trustedOrigins?: readonly string[]
+  /** How long a session lasts. Absent, it never expires. */
+  sessionTtlSeconds?: number
 }
 
 const LogoutBody = z.object({
@@ -73,6 +80,16 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
   // A single-process server is the only supported topology in v0.2.
   // HA or multi-process would need a shared store, but that's well past current scope.
   const pending = new Map<string, PendingFlow>()
+  // The session travels in the URL fragment, so only a browser this deployment trusts may be the destination.
+  // Anything else is an open redirector that hands a victim's token to whoever started the sign-in.
+  const trustedOrigins = new Set([originOf(deps.studioUrl), ...(deps.trustedOrigins ?? []).map(originOf)])
+  function trustedReturn(returnTo: string | undefined): string {
+    if (returnTo === undefined)
+      return deps.studioUrl
+    if (!trustedOrigins.has(originOf(returnTo)))
+      throw new ValidationError(`returnTo must be on ${[...trustedOrigins].join(' or ')}.`)
+    return returnTo
+  }
 
   function reapExpired(): void {
     const cutoff = Date.now() - PENDING_TTL_MS
@@ -92,7 +109,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
       const codeVerifier = createPkceVerifier()
       pending.set(state, {
         codeVerifier,
-        returnTo: parsed.data.returnTo ?? deps.studioUrl,
+        returnTo: trustedReturn(parsed.data.returnTo),
         createdAt: Date.now(),
       })
       return context.json({ authorizationUrl: await provider.buildLoginUrl({ state, codeVerifier }) })
@@ -129,7 +146,10 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
         return redirectWithError(context, flow.returnTo, decision.reason ?? 'Not authorized.')
 
       const user = await upsertUser(deps, profile, decision)
-      const session = await deps.sessionStore.issue(user.id)
+      const session = await deps.sessionStore.issue(
+        user.id,
+        deps.sessionTtlSeconds ? { ttlSeconds: deps.sessionTtlSeconds } : {},
+      )
       return context.redirect(`${flow.returnTo}#token=${encodeURIComponent(session.token)}`, 302)
     })
   }
@@ -144,7 +164,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
     if (token)
       await deps.sessionStore.revoke(token)
     const parsed = LogoutBody.safeParse(await context.req.json().catch(() => ({})))
-    const returnTo = parsed.success && parsed.data.returnTo ? parsed.data.returnTo : deps.studioUrl
+    const returnTo = trustedReturn(parsed.success ? parsed.data.returnTo : undefined)
     const provider = deps.loginProviders[0]
     const endSessionUrl = await provider?.endSessionUrl?.({ returnTo })
     return context.json({ endSessionUrl: endSessionUrl ?? null })
@@ -255,4 +275,14 @@ function error_description_or_default(error: string | undefined, description: st
   if (error && error.length > 0)
     return error
   return 'Google sign-in failed.'
+}
+
+/** The scheme and authority, or empty for a value that is not a URL, which no trusted origin equals. */
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin
+  }
+  catch {
+    return ''
+  }
 }
