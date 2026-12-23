@@ -3,37 +3,56 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../src/app.js'
 import { composeFsApp } from '../../src/composeFsApp.js'
 
 const STUDIO_URL = 'http://localhost:5173'
+const ISSUER = 'https://as.example.com'
+const CLIENT_ID = 'braid'
+
+let signingKey: CryptoKey
+let jwks: { keys: unknown[] }
+
+beforeAll(async () => {
+  const pair = await generateKeyPair('RS256', { extractable: true })
+  signingKey = pair.privateKey
+  jwks = { keys: [{ ...await exportJWK(pair.publicKey), alg: 'RS256', use: 'sig', kid: 'test' }] }
+})
 
 interface MockedFetchInputs {
-  /** Profile the userinfo endpoint will return. */
+  /** Who the id token names. */
   profile?: { sub: string, email: string, name: string }
   /** Make the token exchange call fail with a 4xx. */
   tokenFails?: boolean
 }
 
-function mockGoogleFetch(inputs: MockedFetchInputs = {}): void {
-  const profile = inputs.profile ?? { sub: 'goog-sub-test', email: 'user@example.com', name: 'Test User' }
+function mockIssuerFetch(inputs: MockedFetchInputs = {}): void {
+  const profile = inputs.profile ?? { sub: 'sub-test', email: 'user@example.com', name: 'Test User' }
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-    if (url.includes('oauth2.googleapis.com/token')) {
-      if (inputs.tokenFails) {
-        return new Response('invalid_grant', { status: 400, statusText: 'Bad Request' })
-      }
-      return new Response(JSON.stringify({ access_token: 'fake-access-token' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
+    if (url === `${ISSUER}/.well-known/openid-configuration`) {
+      return Response.json({
+        issuer: ISSUER,
+        jwks_uri: `${ISSUER}/keys`,
+        authorization_endpoint: `${ISSUER}/authorize`,
+        token_endpoint: `${ISSUER}/token`,
       })
     }
-    if (url.includes('userinfo')) {
-      return new Response(JSON.stringify(profile), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
+    if (url === `${ISSUER}/keys`)
+      return Response.json(jwks)
+    if (url === `${ISSUER}/token`) {
+      if (inputs.tokenFails)
+        return new Response('invalid_grant', { status: 400, statusText: 'Bad Request' })
+      const idToken = await new SignJWT({ email: profile.email, name: profile.name })
+        .setProtectedHeader({ alg: 'RS256', kid: 'test' })
+        .setSubject(profile.sub)
+        .setIssuer(ISSUER)
+        .setAudience(CLIENT_ID)
+        .setExpirationTime('5m')
+        .sign(signingKey)
+      return Response.json({ id_token: idToken })
     }
     throw new Error(`Unmocked fetch: ${url}`)
   })
@@ -43,16 +62,16 @@ async function buildAuthApp(invites: { email: string, serverRole: 'admin' | 'use
   const braidHome = await mkdtemp(join(tmpdir(), 'braid-auth-callback-'))
   const invitedAt = new Date().toISOString()
   await writeFile(join(braidHome, 'access.json'), JSON.stringify({ invites: invites.map(i => ({ ...i, invitedAt })) }))
-  process.env.BRAID_GOOGLE_CLIENT_ID = 'test-client'
-  process.env.BRAID_GOOGLE_CLIENT_SECRET = 'test-secret'
-  process.env.BRAID_GOOGLE_LOGIN_REDIRECT_URI = `${STUDIO_URL}/auth/google/callback`
+  process.env.BRAID_OIDC_ISSUER = ISSUER
+  process.env.BRAID_OIDC_CLIENT_ID = CLIENT_ID
+  process.env.BRAID_OIDC_CLIENT_SECRET = 'test-secret'
   process.env.BRAID_STUDIO_URL = STUDIO_URL
   const deps = await composeFsApp({ braidHome })
   return createApp(deps)
 }
 
 async function startFlow(app: OpenAPIHono): Promise<string> {
-  const response = await app.request('/auth/google/start')
+  const response = await app.request('/auth/oidc/start')
   expect(response.status).toBe(200)
   const body = await response.json() as { authorizationUrl: string }
   const url = new URL(body.authorizationUrl)
@@ -67,13 +86,13 @@ describe('OAuth callback', () => {
     // Joining on `sub` alone would create a second record,
     // and their workspaces, runs, and proposals would stay on the first.
     const app = await buildAuthApp()
-    mockGoogleFetch({ profile: { sub: 'first-provider', email: 'user@example.com', name: 'Test User' } })
-    const first = await app.request(`/auth/google/callback?code=c1&state=${await startFlow(app)}`)
+    mockIssuerFetch({ profile: { sub: 'first-provider', email: 'user@example.com', name: 'Test User' } })
+    const first = await app.request(`/auth/oidc/callback?code=c1&state=${await startFlow(app)}`)
     expect(first.status).toBe(302)
 
     vi.restoreAllMocks()
-    mockGoogleFetch({ profile: { sub: 'second-provider', email: 'user@example.com', name: 'Renamed' } })
-    const second = await app.request(`/auth/google/callback?code=c2&state=${await startFlow(app)}`)
+    mockIssuerFetch({ profile: { sub: 'second-provider', email: 'user@example.com', name: 'Renamed' } })
+    const second = await app.request(`/auth/oidc/callback?code=c2&state=${await startFlow(app)}`)
     expect(second.status).toBe(302)
 
     const tokenOf = (response: Response): string =>
@@ -92,13 +111,13 @@ describe('OAuth callback', () => {
   })
 
   beforeEach(() => {
-    mockGoogleFetch()
+    mockIssuerFetch()
   })
   afterEach(() => {
     vi.restoreAllMocks()
-    delete process.env.BRAID_GOOGLE_CLIENT_ID
-    delete process.env.BRAID_GOOGLE_CLIENT_SECRET
-    delete process.env.BRAID_GOOGLE_LOGIN_REDIRECT_URI
+    delete process.env.BRAID_OIDC_ISSUER
+    delete process.env.BRAID_OIDC_CLIENT_ID
+    delete process.env.BRAID_OIDC_CLIENT_SECRET
     delete process.env.BRAID_STUDIO_URL
   })
 
@@ -106,7 +125,7 @@ describe('OAuth callback', () => {
     const app = await buildAuthApp()
     const state = await startFlow(app)
 
-    const response = await app.request(`/auth/google/callback?code=fake-code&state=${state}`)
+    const response = await app.request(`/auth/oidc/callback?code=fake-code&state=${state}`)
 
     expect(response.status).toBe(302)
     const location = response.headers.get('Location')
@@ -116,7 +135,7 @@ describe('OAuth callback', () => {
   it('redirects to studio with an error when the state token is unknown', async () => {
     const app = await buildAuthApp()
 
-    const response = await app.request('/auth/google/callback?code=anything&state=never-issued')
+    const response = await app.request('/auth/oidc/callback?code=anything&state=never-issued')
 
     expect(response.status).toBe(302)
     const location = response.headers.get('Location') ?? ''
@@ -124,10 +143,10 @@ describe('OAuth callback', () => {
     expect(decodeURIComponent(location)).toMatch(/Session expired/)
   })
 
-  it('redirects to studio with an error when Google upstream returns error', async () => {
+  it('redirects to studio with an error when the provider returns one', async () => {
     const app = await buildAuthApp()
 
-    const response = await app.request('/auth/google/callback?error=access_denied&state=anything')
+    const response = await app.request('/auth/oidc/callback?error=access_denied&state=anything')
 
     expect(response.status).toBe(302)
     const location = response.headers.get('Location') ?? ''
@@ -135,11 +154,11 @@ describe('OAuth callback', () => {
   })
 
   it('redirects to studio with an error when the token exchange fails', async () => {
-    mockGoogleFetch({ tokenFails: true })
+    mockIssuerFetch({ tokenFails: true })
     const app = await buildAuthApp()
     const state = await startFlow(app)
 
-    const response = await app.request(`/auth/google/callback?code=fake-code&state=${state}`)
+    const response = await app.request(`/auth/oidc/callback?code=fake-code&state=${state}`)
 
     expect(response.status).toBe(302)
     const location = response.headers.get('Location') ?? ''
@@ -147,18 +166,18 @@ describe('OAuth callback', () => {
   })
 
   it('admits anyone the provider signs in, since the provider decides who may', async () => {
-    mockGoogleFetch({ profile: { sub: 'goog-stranger', email: 'stranger@elsewhere.com', name: 'Stranger' } })
+    mockIssuerFetch({ profile: { sub: 'stranger', email: 'stranger@elsewhere.com', name: 'Stranger' } })
     const app = await buildAuthApp()
     const state = await startFlow(app)
 
-    const response = await app.request(`/auth/google/callback?code=fake-code&state=${state}`)
+    const response = await app.request(`/auth/oidc/callback?code=fake-code&state=${state}`)
 
     expect(response.headers.get('Location')).toMatch(/^http:\/\/localhost:5173#token=/)
   })
 
   it('gives a new user the role their invite carries, and redeems it', async () => {
     const app = await buildAuthApp([{ email: 'user@example.com', serverRole: 'admin' }])
-    const response = await app.request(`/auth/google/callback?code=fake-code&state=${await startFlow(app)}`)
+    const response = await app.request(`/auth/oidc/callback?code=fake-code&state=${await startFlow(app)}`)
     const token = new URL(response.headers.get('location')!).hash.replace('#token=', '')
 
     const whoami = await (await app.request('/auth/whoami', {

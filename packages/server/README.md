@@ -67,7 +67,7 @@ The blocking phase runs inside `composeFsApp` before the server accepts a reques
 
 Provision host identity, who may use this server:
 
-1. `authMode.provision` seeds what the deployment's mode needs. Local trust seeds the `local-user` fallback account, authenticated mode syncs the login allowlist to the user roster. See Auth Mode below.
+1. `authMode.provision` seeds what the deployment's mode needs. Local trust seeds the `local-user` fallback account, authenticated mode seeds nothing, since the authorization server decides who signs in. See Auth Mode below.
 
 Reconcile workspaces, register then boot each:
 
@@ -110,16 +110,15 @@ The static handler sits ahead of the auth gate, because the app shell is what a 
 | `BRAID_STUDIO_URL` | Where users reach Studio, and the browser origin trusted by default |
 | `BRAID_API_URL` | Where callers reach this API. Unset, it is loopback, and every OAuth redirect points at the deployment's own machine |
 | `BRAID_STUDIO_ROOT` | Serve the UI from this process |
-| `BRAID_GOOGLE_CLIENT_ID` / `_SECRET` | Google sign-in |
-| `BRAID_ALLOWED_DOMAINS` | Restricts sign-in to your domains |
+| `BRAID_OIDC_ISSUER` | The authorization server people sign in through. It also turns the MCP endpoint on |
+| `BRAID_OIDC_CLIENT_ID` / `_SECRET` | Braid's own client there, for the browser sign-in |
+| `BRAID_GOOGLE_CLIENT_ID` / `_SECRET` | Connects a Google Drive source |
 | `BRAID_ADMIN_EMAILS` | Who may create workspaces and manage the roster |
 | `CLAUDE_CODE_OAUTH_TOKEN` | The agent's credential, from `claude setup-token`. The shared seat everyone falls back to |
 | `BRAID_SECRET_KEY` | 32 bytes, base64. Encrypts the credentials people save for themselves. Unset, none can be saved |
 | `BRAID_SECRET_KEY_PREVIOUS` | The key being rotated out. Records written under it are read and rewritten under the current one |
 | `BRAID_AGENT_UPSTREAM_URL` | The API agent runs reach through this server. Unset, the vendor's own |
 | `BRAID_CORS_ORIGINS` | Extra browser origins, only for a Studio served elsewhere |
-| `BRAID_OIDC_ISSUER` | An authorization server. Set it and both doors answer to it, and the MCP endpoint turns on |
-| `BRAID_OIDC_CLIENT_ID` / `_SECRET` | Braid's own client there, for the browser sign-in |
 | `BRAID_OIDC_AUDIENCE` | What a token must name as its audience. Unset, it is `BRAID_API_URL` |
 | `BRAID_MCP_ENABLED=false` | Turns the MCP endpoint off on a server that could otherwise serve it |
 | `BRAID_MCP_GATEWAY_PORT` | Loopback port the gateway binds behind this server. Unset, `4322` |
@@ -128,7 +127,7 @@ The static handler sits ahead of the auth gate, because the app shell is what a 
 
 Naming a real `BRAID_STUDIO_URL` stops localhost being trusted, so a dev origin has to be listed in `BRAID_CORS_ORIGINS` to keep working against that server.
 
-`BRAID_API_URL` is the address the outside world uses. Both Google redirects derive from it, `/auth/google/callback` for signing in and `/oauth/google/callback` for connecting a Drive source, and each has to be registered in the Google console exactly as derived. Agents and the MCP gateway ignore it and call back on loopback, so a proxy, a split-horizon DNS, or a private certificate never breaks a skill run.
+`BRAID_API_URL` is the address the outside world uses. Both redirects derive from it, `/auth/oidc/callback` for signing in and `/oauth/google/callback` for connecting a Drive source, and each has to be registered with its provider exactly as derived. Agents and the MCP gateway ignore it and call back on loopback, so a proxy, a split-horizon DNS, or a private certificate never breaks a skill run.
 
 `CLAUDE_CODE_OAUTH_TOKEN` is one person's subscription, so every user's runs draw on that seat's limits. A Console API key bills more honestly for a shared server. Do not set `ANTHROPIC_API_KEY` alongside it, the key wins and the subscription goes unused.
 
@@ -158,14 +157,11 @@ subedit runs through `uvx`, which downloads it and Vale on first use, and the se
 
 One way in, never two. Braid runs the authorization code flow itself and issues its own session, the pattern OAuth 2.0 for Browser-Based Applications recommends, so no token ever reaches browser storage.
 
-| `BRAID_OIDC_ISSUER` | Studio signs in through | MCP endpoint |
-|---|---|---|
-| unset | Braid's own Google client | not served |
-| set | that authorization server | served |
+Studio signs in through the authorization server `BRAID_OIDC_ISSUER` names, and the MCP endpoint answers to the same one. Without an issuer, or without `BRAID_OIDC_CLIENT_ID` and `_SECRET`, nobody can sign in, and the server says so at boot.
 
-An authorization server displaces the Google client rather than joining it. Google is then configured once at the issuer, as a federated provider, instead of twice. A person keeps one identity whichever door they use, and closing their account at the issuer closes both.
+The issuer decides who may sign in, and Braid keeps no list of its own. Anyone it signs in gets a user record, so admitting and revoking a person happen there. An invite only sets the server role a new record starts with.
 
-Naming an issuer without `BRAID_OIDC_CLIENT_ID` and `_SECRET` leaves nobody able to sign in, and says so at boot. It does not fall back to Google, which would sign people in against the very provider the deployment just replaced.
+Google itself can be the issuer, as `https://accounts.google.com` with the client the Drive source uses and `/auth/oidc/callback` added to its redirects. Then any Google account can sign in, so a deployment that must restrict who gets in puts an identity provider such as Keycloak or ZITADEL in front, with Google federated behind it.
 
 Signing out ends the session here and then at the issuer, through RP-Initiated Logout. Without that second step the issuer still knows who this is, and the next sign-in returns without asking, which on a shared machine hands the next person the previous one's account.
 
@@ -191,7 +187,7 @@ classDiagram
         <<const>>
         defaultPrincipal = null
         requiresAuth = true
-        provision() syncs allowlist
+        provision() seeds nothing
     }
     AuthMode <|.. localTrust
     AuthMode <|.. authenticated
@@ -278,7 +274,7 @@ The endpoint only starts when `BRAID_OIDC_ISSUER` names one. The gateway holds n
 
 Two things the authorization server has to supply. Tokens it mints for the endpoint must carry an `email` claim, since that is what matches a caller to a Braid user record, and the exchanged token's audience must name this API. Neither is automatic: on Keycloak both come from audience and attribute mappers on a client scope, and Keycloak reads the `audience` parameter rather than RFC 8707's `resource`, so the generated config sends both spellings.
 
-Access is re-checked per request, not just at sign-in. The same allowlist that gates `/auth/google` gates this endpoint, so removing a domain from `BRAID_ALLOWED_DOMAINS` closes both doors. An email already in `approvedEmails`, written when an invite was redeemed, survives that on both doors alike. To remove someone outright, delete the user, which revokes the approval and the record together.
+Who may call it is decided at the authorization server, as for the browser sign-in. Revoke a person there, and their tokens stop being minted. Deleting their Braid user does not keep them out, since the next sign-in creates the record again.
 
 There is no static-token fallback on purpose. One token shared by every caller would land every MCP call here under a single identity, which is exactly what per-user attribution rules out. A deployment without an authorization server gets no endpoint rather than an anonymous one, and says so in the log at boot.
 

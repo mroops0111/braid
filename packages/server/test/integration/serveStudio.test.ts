@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { resolveSkillsDir } from '@braidhq/core'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../src/app.js'
 import { composeFsApp } from '../../src/composeFsApp.js'
 
@@ -153,8 +153,10 @@ describe('public and loopback api urls', () => {
 
   afterEach(async () => {
     deps?.sourcePollingService.stopAll()
-    delete process.env.BRAID_GOOGLE_CLIENT_ID
-    delete process.env.BRAID_GOOGLE_CLIENT_SECRET
+    vi.restoreAllMocks()
+    delete process.env.BRAID_OIDC_ISSUER
+    delete process.env.BRAID_OIDC_CLIENT_ID
+    delete process.env.BRAID_OIDC_CLIENT_SECRET
     await rm(braidHome, { recursive: true, force: true }).catch(() => {})
   })
 
@@ -181,34 +183,53 @@ describe('public and loopback api urls', () => {
   // A trailing slash is the easiest thing to type into an env file,
   // and it would double the separator into a redirect no console entry matches.
   it('survives a trailing slash on the public url', async () => {
-    process.env.BRAID_GOOGLE_CLIENT_ID = 'id'
-    process.env.BRAID_GOOGLE_CLIENT_SECRET = 'secret'
+    useIssuer()
     deps = await composeFsApp({ braidHome, apiUrl: 'https://braid.internal/' })
 
-    const response = await createApp(deps).request('/auth/google/start')
+    const response = await createApp(deps).request('/auth/oidc/start')
 
     const { authorizationUrl } = await response.json() as { authorizationUrl: string }
     expect(new URL(authorizationUrl).searchParams.get('redirect_uri'))
-      .toBe('https://braid.internal/auth/google/callback')
+      .toBe('https://braid.internal/auth/oidc/callback')
   })
 
-  // Google sends the user's browser here, so a loopback value lands them on their own machine.
+  // The issuer sends the user's browser here, so a loopback value lands them on their own machine.
   it('sends the browser back to the public url after signing in', async () => {
-    process.env.BRAID_GOOGLE_CLIENT_ID = 'id'
-    process.env.BRAID_GOOGLE_CLIENT_SECRET = 'secret'
+    useIssuer()
     deps = await composeFsApp({
       braidHome,
       apiUrl: 'https://braid.internal',
       loopbackApiUrl: 'http://localhost:4321',
     })
 
-    const response = await createApp(deps).request('/auth/google/start')
+    const response = await createApp(deps).request('/auth/oidc/start')
 
     const { authorizationUrl } = await response.json() as { authorizationUrl: string }
     expect(new URL(authorizationUrl).searchParams.get('redirect_uri'))
-      .toBe('https://braid.internal/auth/google/callback')
+      .toBe('https://braid.internal/auth/oidc/callback')
   })
 })
+
+const ISSUER = 'https://as.example.com'
+
+/** Names an issuer whose metadata the test serves, so sign-in starts without a network. */
+function useIssuer(): void {
+  process.env.BRAID_OIDC_ISSUER = ISSUER
+  process.env.BRAID_OIDC_CLIENT_ID = 'braid'
+  process.env.BRAID_OIDC_CLIENT_SECRET = 'secret'
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if (url === `${ISSUER}/.well-known/openid-configuration`) {
+      return Response.json({
+        issuer: ISSUER,
+        jwks_uri: `${ISSUER}/keys`,
+        authorization_endpoint: `${ISSUER}/authorize`,
+        token_endpoint: `${ISSUER}/token`,
+      })
+    }
+    throw new Error(`Unmocked fetch: ${url}`)
+  })
+}
 
 /**
  * A bundler collapses each module into one file,

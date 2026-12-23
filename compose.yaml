@@ -19,14 +19,14 @@ services:
       # A wrong value here is what a CORS failure looks like.
       BRAID_STUDIO_URL: ${BRAID_STUDIO_URL:?set this to the URL users open}
       # server: the same origin, since this process serves Studio.
-      # Both Google redirects derive from it, so each must match the console.
+      # Both redirects derive from it, so each must match its provider.
       BRAID_API_URL: ${BRAID_STUDIO_URL}
       # server: who may create workspaces and manage the roster.
       BRAID_ADMIN_EMAILS: ${BRAID_ADMIN_EMAILS:?at least one admin is required}
-      # server signs people in with these.
-      # source-loader-gdrive connects a Drive source with them too.
-      BRAID_GOOGLE_CLIENT_ID: ${BRAID_GOOGLE_CLIENT_ID:?}
-      BRAID_GOOGLE_CLIENT_SECRET: ${BRAID_GOOGLE_CLIENT_SECRET:?}
+      # server: sign-in through an authorization server, which decides who gets in.
+      BRAID_OIDC_ISSUER: ${BRAID_OIDC_ISSUER:?set this to the issuer url}
+      BRAID_OIDC_CLIENT_ID: ${BRAID_OIDC_CLIENT_ID:?}
+      BRAID_OIDC_CLIENT_SECRET: ${BRAID_OIDC_CLIENT_SECRET:?}
       # agent-claude-code: the seat every run draws on.
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?}
 
@@ -34,21 +34,17 @@ services:
       # optional
       # -------------------------------------------------------------------
       # An empty value leaves each of these off.
-      # server: restricts sign-in to these domains, comma separated.
-      BRAID_ALLOWED_DOMAINS: ${BRAID_ALLOWED_DOMAINS:-}
+      # source-loader-gdrive: connects a Drive source.
+      BRAID_GOOGLE_CLIENT_ID: ${BRAID_GOOGLE_CLIENT_ID:-}
+      BRAID_GOOGLE_CLIENT_SECRET: ${BRAID_GOOGLE_CLIENT_SECRET:-}
       # source-loader-git: read access for a private remote.
       GIT_TOKEN: ${GIT_TOKEN:-}
       # source-loader-github: an Issues source, connected per source.
       BRAID_GITHUB_CLIENT_ID: ${BRAID_GITHUB_CLIENT_ID:-}
       BRAID_GITHUB_CLIENT_SECRET: ${BRAID_GITHUB_CLIENT_SECRET:-}
-      # server: sign-in through your own authorization server.
-      # An issuer displaces the Google client and turns on the MCP endpoint.
-      BRAID_OIDC_ISSUER: ${BRAID_OIDC_ISSUER:-}
-      BRAID_OIDC_CLIENT_ID: ${BRAID_OIDC_CLIENT_ID:-}
-      BRAID_OIDC_CLIENT_SECRET: ${BRAID_OIDC_CLIENT_SECRET:-}
       # BRAID_OIDC_AUDIENCE is absent on purpose.
       # It defaults to the API url, and an empty value would not read as unset.
-      # server: the MCP endpoint's own client at that issuer.
+      # server: the MCP endpoint's own client at the issuer.
       BRAID_MCP_GATEWAY_CLIENT_ID: ${BRAID_MCP_GATEWAY_CLIENT_ID:-}
       BRAID_MCP_GATEWAY_CLIENT_SECRET: ${BRAID_MCP_GATEWAY_CLIENT_SECRET:-}
       # server: lets each person save their own agent credential.

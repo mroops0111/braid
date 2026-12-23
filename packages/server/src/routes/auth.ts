@@ -250,5 +250,5 @@ function error_description_or_default(error: string | undefined, description: st
     return description
   if (error && error.length > 0)
     return error
-  return 'Google sign-in failed.'
+  return 'Sign-in failed.'
 }

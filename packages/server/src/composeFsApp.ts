@@ -276,13 +276,11 @@ export async function composeFsAppWithRegistry(
   const googleClientId = process.env.BRAID_GOOGLE_CLIENT_ID
   const googleClientSecret = process.env.BRAID_GOOGLE_CLIENT_SECRET
   const googleRedirect = process.env.BRAID_GOOGLE_REDIRECT_URI ?? `${apiUrl}/oauth/google/callback`
-  const googleLoginRedirect = process.env.BRAID_GOOGLE_LOGIN_REDIRECT_URI ?? `${apiUrl}/auth/google/callback`
   const googleOAuth = googleClientId && googleClientSecret
     ? new GoogleOAuth({
       clientId: googleClientId,
       clientSecret: googleClientSecret,
       redirectUri: googleRedirect,
-      loginRedirectUri: googleLoginRedirect,
     })
     : undefined
 
@@ -331,12 +329,8 @@ export async function composeFsAppWithRegistry(
   // Unset leaves Braid exactly as it was.
   const oidcIssuer = process.env.BRAID_OIDC_ISSUER
   const oidcAudience = process.env.BRAID_OIDC_AUDIENCE ?? apiUrl
-  // One way in, never two.
-  // An authorization server displaces the Google client rather than joining it,
-  // so a person has one identity whichever door they use, and Google is configured once at the issuer instead of twice.
-  // Without an issuer this falls back to the Google client,
-  // which is what a laptop install and a small deployment run on.
-  const loginMode = chooseLoginMode(process.env, { googleConfigured: googleOAuth !== undefined })
+  // Browser sign-in goes through the authorization server only, so it alone decides who may sign in.
+  const loginMode = chooseLoginMode(process.env)
   const loginProviders: LoginProvider[]
     = loginMode.kind === 'oidc'
       ? [new OidcLoginProvider({
@@ -345,9 +339,7 @@ export async function composeFsAppWithRegistry(
           clientSecret: loginMode.clientSecret,
           redirectUri: `${apiUrl}/auth/oidc/callback`,
         })]
-      : loginMode.kind === 'google' && googleOAuth
-        ? [googleOAuth]
-        : []
+      : []
   if (loginMode.kind === 'none' && authMode.requiresAuth)
     console.warn(`[braid] Nobody can sign in. ${loginMode.reason}`)
 
