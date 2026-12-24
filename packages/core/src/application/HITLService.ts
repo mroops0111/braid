@@ -34,6 +34,7 @@ import { ConflictError, ValidationError } from '../domain/errors.js'
 import { Clarification } from '../domain/hitl/Clarification.js'
 import { Proposal, UNNAMED_SKILL_MESSAGE } from '../domain/hitl/Proposal.js'
 import { clarificationSubmission, proposalSubmission } from '../domain/hitl/runSubmission.js'
+import { proposalsSupersededBy } from '../domain/hitl/supersession.js'
 import { newClarificationCandidateId, newClarificationId, newProposalId } from '../domain/ids.js'
 import { runScope } from '../domain/skill/runScope.js'
 import { sourceUnitsForRun } from '../domain/source/sourceUnitsForRun.js'
@@ -200,11 +201,14 @@ export class HITLService {
     })
     return this.withLockedWorkspace(submission.workspaceId, async (workspace) => {
       await this.deps.proposalRepository.save(proposal)
+      const superseded = await this.supersedeOlderProposals(proposal)
       // Submit commits so collaborators see the artefact via `git pull`.
       // Attribution stays generic until account management lands.
       await this.commitWorkspaceChange(workspace, {
         kind: 'proposal-submit',
-        subject: `submitted ${proposal.id}`,
+        subject: superseded.length > 0
+          ? `submitted ${proposal.id}, superseding ${superseded.map(older => older.id).join(', ')}`
+          : `submitted ${proposal.id}`,
         userId: SUBMIT_USER_ID,
         proposalId: proposal.id,
       })
@@ -217,6 +221,18 @@ export class HITLService {
       })
       return proposal
     })
+  }
+
+  /**
+   * Retire the pending proposals this one repeats, so a document re-read after each change leaves one proposal waiting.
+   * Run under the workspace lock its caller holds, so two submits cannot each supersede the other.
+   */
+  private async supersedeOlderProposals(newer: Proposal): Promise<Proposal[]> {
+    const pending = await this.deps.proposalRepository.list({ workspaceId: newer.workspaceId, statuses: ['pending'] })
+    const superseded = proposalsSupersededBy(newer, pending).map(older => older.markSuperseded(newer.id))
+    for (const older of superseded)
+      await this.deps.proposalRepository.save(older)
+    return superseded
   }
 
   /** Candidates are only validated at answer time, since each picks a different op set. */

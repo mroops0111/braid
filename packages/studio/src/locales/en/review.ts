@@ -43,6 +43,7 @@ export const review = {
       pending: 'Pending',
       applied: 'Applied',
       rejected: 'Rejected',
+      superseded: 'Superseded',
     },
     // What applying does, said beside Apply. `impact` is the change in counts, such as "2 nodes and 2 edges added".
     effectUnder: '{impact}, under {anchor}',

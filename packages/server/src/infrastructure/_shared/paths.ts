@@ -2,7 +2,7 @@ import type { AbsolutePath, ClarificationStatus, ProposalStatus, WorkspaceId } f
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export const PROPOSAL_STATUSES: readonly ProposalStatus[] = ['pending', 'applied', 'rejected']
+export const PROPOSAL_STATUSES: readonly ProposalStatus[] = ['pending', 'applied', 'rejected', 'superseded']
 export const CLARIFY_STATUSES: readonly ClarificationStatus[] = ['pending', 'answered', 'applied', 'skipped']
 
 /**
