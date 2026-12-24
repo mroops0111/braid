@@ -43,6 +43,7 @@ export class Proposal {
   get skillRunId(): SkillRunId | undefined { return this.data.skillRunId }
   get reviewedAt(): Timestamp | undefined { return this.data.reviewedAt }
   get sourceUnits(): readonly SourceUnit[] | undefined { return this.data.sourceUnits }
+  get supersededBy(): ProposalId | undefined { return this.data.supersededBy }
 
   /**
    * Returns a new Proposal in 'applied' state.
@@ -66,6 +67,15 @@ export class Proposal {
       reviewedBy: userId,
       reviewedAt,
     })
+  }
+
+  /**
+   * Returns a new Proposal replaced by a newer one before anyone decided on it.
+   * Nobody reviewed it, so it carries no reviewer, and it can no longer be applied or rejected.
+   */
+  markSuperseded(by: ProposalId): Proposal {
+    this.requireStatus('pending')
+    return new Proposal({ ...this.data, status: 'superseded', supersededBy: by })
   }
 
   toData(): ProposalData {
