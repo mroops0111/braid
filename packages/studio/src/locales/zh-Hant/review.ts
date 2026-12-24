@@ -43,6 +43,7 @@ const review: typeof en = {
       pending: '待審',
       applied: '已套用',
       rejected: '已拒絕',
+      superseded: '已被取代',
     },
     effectUnder: '{impact}，在 {anchor} 之下',
     effectIn: '{impact}，位於 {regions}',

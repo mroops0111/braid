@@ -21,6 +21,8 @@ const STATUS_FAMILY: Record<string, Family> = {
   deprecated: 'neutral',
   unverifiable: 'neutral',
   uncovered: 'neutral',
+  // A newer proposal from the same document took its place, which is neither a decision nor a failure.
+  superseded: 'neutral',
   completed: 'success',
   applied: 'success',
   consistent: 'success',
