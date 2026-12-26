@@ -288,13 +288,13 @@ function LanguageSection({ workspace, canWrite, onChange }: { workspace: Workspa
 
   return (
     <section className="space-y-1.5">
-      <label htmlFor={`language-${workspace.id}`} className="block text-xs font-medium text-foreground">{t('workspace.details.languageTitle')}</label>
+      <label htmlFor="language" className="block text-xs font-medium text-foreground">{t('workspace.details.languageTitle')}</label>
       <Select
         value={workspace.productManifest.language ?? LANGUAGE_UNSET}
         disabled={!canWrite || save.isPending}
         onValueChange={value => save.mutate(value)}
       >
-        <SelectTrigger id={`language-${workspace.id}`} size="sm" className="w-56 max-w-full text-xs text-foreground">
+        <SelectTrigger id="language" className="w-56 max-w-full text-foreground">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
