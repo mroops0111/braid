@@ -7,6 +7,7 @@ import { rm } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { NotFoundError, ValidationError, Workspace } from '@braidhq/core'
 import {
+  Locale,
   McpServerConfig,
   McpServerId,
   OntologyId,
@@ -49,6 +50,8 @@ const PatchWorkspaceBodySchema = z.object({
   mcpServers: z.array(McpServerConfig).optional(),
   polling: WorkspacePollingConfig.optional(),
   autoJoinAs: z.literal('guest').nullable().optional(),
+  // `null` clears it, so runs go back to being told nothing.
+  language: Locale.nullable().optional(),
 }).refine(body => Object.keys(body).length > 0, { message: 'PATCH body must contain at least one field' })
 
 // Per-item PATCH bodies.
@@ -409,6 +412,9 @@ export function createWorkspacesRouter(deps: WorkspacesRouterDeps): OpenAPIHono 
       ...(patch.polling !== undefined ? { polling: patch.polling } : {}),
       ...(patch.autoJoinAs !== undefined
         ? patch.autoJoinAs === null ? { autoJoinAs: undefined } : { autoJoinAs: patch.autoJoinAs }
+        : {}),
+      ...(patch.language !== undefined
+        ? patch.language === null ? { language: undefined } : { language: patch.language }
         : {}),
     }
     await updateProductManifest(workspace.rootPath, nextManifest)

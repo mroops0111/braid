@@ -54,6 +54,12 @@ describe('ProductManifest', () => {
     expect(manifest.mcpServers).toHaveLength(1)
   })
 
+  it('takes the language its content is written in, from the locales the product ships', () => {
+    expect(ProductManifest.parse({ name: 'demo', storage: baseStorage }).language).toBeUndefined()
+    expect(ProductManifest.parse({ name: 'demo', storage: baseStorage, language: 'zh-Hant' }).language).toBe('zh-Hant')
+    expect(ProductManifest.safeParse({ name: 'demo', storage: baseStorage, language: 'fr' }).success).toBe(false)
+  })
+
   it('rejects empty name', () => {
     expect(
       ProductManifest.safeParse({ name: '', storage: baseStorage }).success,

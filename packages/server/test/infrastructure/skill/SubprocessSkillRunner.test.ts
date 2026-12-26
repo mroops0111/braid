@@ -423,6 +423,30 @@ describe('SubprocessSkillRunner', () => {
     expect(gatewayArgs?.slice(0, 3)).toEqual(pinned)
   })
 
+  it('hands the agent the language the workspace writes for people in', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    let instructions: readonly string[] | undefined
+    const { runner } = await buildRunner({
+      rootPath,
+      buildAgentBinding: (descriptor) => {
+        const inner = new ClaudeCodeAgentBinding(descriptor)
+        return {
+          descriptor: inner.descriptor,
+          parseLine: (line, now) => inner.parseLine(line, now),
+          resolveSpawn: async (input) => {
+            instructions = input.instructions
+            return inner.resolveSpawn(input)
+          },
+        }
+      },
+    })
+
+    await runner.start(makeWorkspace({ rootPath, language: 'zh-Hant' }), SKILL_ID, '', { startedBy: STARTED_BY })
+
+    expect(instructions).toHaveLength(1)
+    expect(instructions?.[0]).toContain('zh-Hant')
+  })
+
   it('points the gateway at the loopback API, since the spec names the public one', async () => {
     const rootPath = await makeWorkspaceRoot()
     let gatewayArgs: readonly string[] | undefined

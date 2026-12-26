@@ -37,6 +37,11 @@ export interface AgentSpawnInput {
    */
   readonly skillBundleDirs: readonly string[]
   /**
+   * What the workspace tells every run before it begins, such as the language it writes for people in.
+   * The binding places them where its agent reads them first, alongside the opening turn.
+   */
+  readonly instructions: readonly string[]
+  /**
    * A handle the agent itself gave us for this conversation, from a prior `session-started`.
    * A binding that recognises one may continue that conversation, rather than replaying `messages`.
    * That is an optimisation an agent may offer, never something the caller relies on,
