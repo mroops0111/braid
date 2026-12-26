@@ -1,6 +1,7 @@
 import type {
   AbsolutePath,
   FilesystemSourceDescriptor,
+  Locale,
   McpServerConfig,
   McpServerId,
   McpSourceDescriptor,
@@ -13,6 +14,7 @@ import type {
   Workspace as WorkspaceData,
   WorkspaceId,
 } from '@braidhq/schema'
+import { FALLBACK_LOCALE } from '@braidhq/schema'
 import { NotFoundError } from '../errors.js'
 
 /** A source the framework refreshes on its own, so its budget is never absent. */
@@ -31,6 +33,11 @@ export class Workspace {
 
   get productManifest(): ProductManifest {
     return this.data.productManifest
+  }
+
+  /** The language the workspace writes for people in, English unless the manifest names another. */
+  get language(): Locale {
+    return this.data.productManifest.language ?? FALLBACK_LOCALE
   }
 
   get sources(): readonly SourceDescriptor[] {

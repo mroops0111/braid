@@ -154,3 +154,10 @@ describe('Workspace sync policy', () => {
     expect(build().isPollingEnabled()).toBe(true)
   })
 })
+
+describe('Workspace language', () => {
+  it('writes in English unless the manifest names another language', () => {
+    expect(makeWorkspace().language).toBe('en')
+    expect(makeWorkspace({ language: 'zh-Hant' }).language).toBe('zh-Hant')
+  })
+})

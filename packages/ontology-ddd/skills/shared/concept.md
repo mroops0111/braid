@@ -117,13 +117,13 @@ Node and edge ids are minted by the skill following the ontology-style dotted co
 
 ## Naming Style (Per Type)
 
-How a `node.name` reads depends on the type it names:
+How a `node.name` reads depends on the type it names. A descriptive name is written in the language the workspace writes for people in, when the run is told one, and a name that matches a code identifier stays that identifier in any language:
 
 | Types | Style | Examples |
 |---|---|---|
-| `command`, `query`, `event` | Match the code identifier when there's a clear mapping. | `CreateOrder`, `OrderPlaced` |
-| `boundedContext`, `aggregate`, `actor` | Descriptive title. | `Order Checkout`, `Order`, `Buyer` |
-| `rule`, `policy` | Noun phrase that reads as the invariant or reaction. | `Max Line Items`, `Notify Shipping` |
+| `command`, `query`, `event` | Match the code identifier when there's a clear mapping. Without one, a descriptive name in the workspace's language. | `CreateOrder`, `OrderPlaced` |
+| `boundedContext`, `aggregate`, `actor` | Descriptive title, in the workspace's language. | `Order Checkout`, `Order`, `Buyer`, or `訂單結帳`, `訂單`, `買家` |
+| `rule`, `policy` | Noun phrase that reads as the invariant or reaction, in the workspace's language. | `Max Line Items`, `Notify Shipping`, or `品項數量上限`, `通知出貨` |
 
 ## Description Authoring (Per Type)
 

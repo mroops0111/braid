@@ -78,6 +78,7 @@ function makeInput(overrides: Partial<AgentSpawnInput> = {}): AgentSpawnInput {
     mcpServers: [],
     sessionDir: '/tmp/sess' as AbsolutePath,
     skillBundleDirs: [],
+    instructions: [],
     ...overrides,
   }
 }
@@ -171,6 +172,19 @@ describe('ClaudeCodeAgentBinding', () => {
     const prompt = result.args[result.args.indexOf('-p') + 1]
     expect(prompt).toContain('/braid:ask what is voidTask')
     expect(prompt).toContain(extendPath)
+  })
+
+  it('puts the workspace\'s standing instructions after the opening command, and not on resume', async () => {
+    const binding = new ClaudeCodeAgentBinding(descriptor)
+    const instruction = 'Write for people in zh-Hant.'
+
+    const opened = await binding.resolveSpawn(makeInput({ instructions: [instruction] }))
+    const resumed = await binding.resolveSpawn(makeInput({ instructions: [instruction], conversationId: 'sess-1' }))
+
+    const prompt = opened.args[opened.args.indexOf('-p') + 1]!
+    expect(prompt.startsWith('/braid:ask what is voidTask')).toBe(true)
+    expect(prompt).toContain(instruction)
+    expect(resumed.args[resumed.args.indexOf('-p') + 1]).toBe('what is voidTask')
   })
 
   it('drops the slash command and extension pointer on resume', async () => {
