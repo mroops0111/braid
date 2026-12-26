@@ -18,7 +18,7 @@ import type { RunOutputGate } from './RunOutputGate.js'
 import type { RunTokenRegistry } from './RunTokenRegistry.js'
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { carriedEvents, ConflictError, createLogger, describeViolations, newBlockId, newSkillRunId, NotFoundError, restateRunId, runScope, ServiceUnavailableError, validateOutput } from '@braidhq/core'
+import { carriedEvents, ConflictError, createLogger, describeViolations, newBlockId, newSkillRunId, NotFoundError, restateRunId, runScope, ServiceUnavailableError, standingInstructions, validateOutput } from '@braidhq/core'
 import { AbsolutePath as AbsolutePathSchema, localize, McpServerId, rendersBlocks, settleOutputForm, settleRenderCalls, SkillEvent as SkillEventSchema, SkillRunId as SkillRunIdSchema, splitSkillId } from '@braidhq/schema'
 import { sessionDirPath } from '../_shared/paths.js'
 import { GATEWAY_REQUIREMENT } from '../mcp/mcpGatewaySettings.js'
@@ -255,6 +255,7 @@ export class SubprocessSkillRunner implements SkillRunner {
       mcpServers: [...gatewayServers, ...workspace.mcpServers],
       sessionDir: AbsolutePathSchema.parse(sessionDir),
       skillBundleDirs,
+      instructions: standingInstructions(workspace),
       ...(options.resumeSessionId ? { conversationId: options.resumeSessionId } : {}),
     })
 

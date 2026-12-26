@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { api } from '@/lib/api'
 import { humaniseApiError } from '@/lib/errors'
-import { useLocale, useLocaleFormat } from '@/lib/i18n'
+import { isLocale, SUPPORTED_LOCALES, useLocale, useLocaleFormat } from '@/lib/i18n'
 import { queryKeys, useMe, useOntology, useSourceLoaders, useUsers, useWorkspaceMembers, useWorkspaces } from '@/lib/queries'
 import { useGithubOAuth } from '@/lib/useGithubOAuth'
 import { useGoogleOAuth } from '@/lib/useGoogleOAuth'
@@ -96,6 +96,8 @@ function Body({ workspaceId, onUnregistered, onRenamed }: {
             onRenamed(newId)
           }}
         />
+
+        <LanguageSection workspace={workspace} canWrite={canWrite} onChange={invalidate} />
 
         <section>
           <SectionHeader title={t('workspace.details.sourcesTitle')} onAdd={() => setAddSourceOpen(true)} addLabel={t('workspace.details.addSource')} disabled={!canWrite} />
@@ -266,6 +268,44 @@ function RenameSection({ workspace, canWrite, onRenamed }: { workspace: Workspac
           {patch.isPending ? t('common.saving') : t('common.save')}
         </Button>
       </div>
+    </section>
+  )
+}
+
+const LANGUAGE_UNSET = 'unset'
+
+/**
+ * The language the workspace's runs write for people in.
+ *
+ * Unset is a choice of its own, since runs are then told nothing and write as they always have.
+ */
+function LanguageSection({ workspace, canWrite, onChange }: { workspace: Workspace, canWrite: boolean, onChange: () => void }) {
+  const { t } = useTranslation()
+  const save = useMutation({
+    mutationFn: (value: string) => api.patchWorkspace(workspace.id, { language: isLocale(value) ? value : null }),
+    onSuccess: onChange,
+  })
+
+  return (
+    <section className="space-y-1.5">
+      <label htmlFor="language" className="block text-xs font-medium text-foreground">{t('workspace.details.languageTitle')}</label>
+      <Select
+        value={workspace.productManifest.language ?? LANGUAGE_UNSET}
+        disabled={!canWrite || save.isPending}
+        onValueChange={value => save.mutate(value)}
+      >
+        <SelectTrigger id="language" className="w-56 max-w-full text-foreground">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={LANGUAGE_UNSET}>{t('workspace.details.languageUnset')}</SelectItem>
+          {SUPPORTED_LOCALES.map(option => (
+            <SelectItem key={option.code} value={option.code}>{option.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('workspace.details.languageHint')}</p>
+      {save.error && <p className="text-xs text-danger-ink">{humaniseApiError(save.error)}</p>}
     </section>
   )
 }
