@@ -8,6 +8,7 @@ import type { UserRegistryFile } from '../infrastructure/users/UserRegistryFile.
 import { newUserId, NotFoundError, ValidationError } from '@braidhq/core'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { originOf } from '../infrastructure/_shared/urls.js'
 import { createOAuthState, createPkceVerifier } from '../infrastructure/oauth/GoogleOAuth.js'
 
 interface PendingFlow {
@@ -50,6 +51,11 @@ export interface AuthRouterDeps {
    * When true, the Login page is mandatory.
    */
   requiresAuth: boolean
+  /**
+   * Origins besides Studio's own that may receive a session after sign-in, such as a desktop build or a Studio
+   * served elsewhere. The same list CORS answers, since those are the browsers the deployment trusts.
+   */
+  trustedOrigins?: readonly string[]
 }
 
 const LogoutBody = z.object({
@@ -73,6 +79,17 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
   // A single-process server is the only supported topology in v0.2.
   // HA or multi-process would need a shared store, but that's well past current scope.
   const pending = new Map<string, PendingFlow>()
+  // The session travels in the URL fragment, so only a browser this deployment trusts may be the destination.
+  // Anything else is an open redirector that hands a victim's token to whoever started the sign-in.
+  const trustedOrigins = new Set([deps.studioUrl, ...(deps.trustedOrigins ?? [])].map(originOf).filter(o => o !== undefined))
+  function trustedReturn(returnTo: string | undefined): string {
+    if (returnTo === undefined)
+      return deps.studioUrl
+    const origin = originOf(returnTo)
+    if (origin === undefined || !trustedOrigins.has(origin))
+      throw new ValidationError('returnTo is not an origin this server trusts. A Studio served elsewhere belongs in BRAID_CORS_ORIGINS.')
+    return returnTo
+  }
 
   function reapExpired(): void {
     const cutoff = Date.now() - PENDING_TTL_MS
@@ -92,7 +109,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
       const codeVerifier = createPkceVerifier()
       pending.set(state, {
         codeVerifier,
-        returnTo: parsed.data.returnTo ?? deps.studioUrl,
+        returnTo: trustedReturn(parsed.data.returnTo),
         createdAt: Date.now(),
       })
       return context.json({ authorizationUrl: await provider.buildLoginUrl({ state, codeVerifier }) })
@@ -144,7 +161,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
     if (token)
       await deps.sessionStore.revoke(token)
     const parsed = LogoutBody.safeParse(await context.req.json().catch(() => ({})))
-    const returnTo = parsed.success && parsed.data.returnTo ? parsed.data.returnTo : deps.studioUrl
+    const returnTo = trustedReturn(parsed.success ? parsed.data.returnTo : undefined)
     const provider = deps.loginProviders[0]
     const endSessionUrl = await provider?.endSessionUrl?.({ returnTo })
     return context.json({ endSessionUrl: endSessionUrl ?? null })

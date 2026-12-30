@@ -102,6 +102,13 @@ describe('OAuth callback', () => {
     delete process.env.BRAID_ALLOWED_DOMAINS
   })
 
+  it('returns a session only to the browsers CORS answers, the dev defaults when none are named', async () => {
+    const app = await buildAuthApp()
+    const start = (returnTo: string) => app.request(`/auth/google/start?returnTo=${encodeURIComponent(returnTo)}`)
+    expect((await start('http://127.0.0.1:4173/')).status).toBe(200)
+    expect((await start('https://evil.example/')).status).toBe(400)
+  })
+
   it('redirects to studio with a session token after a successful sign-in', async () => {
     const app = await buildAuthApp()
     const state = await startFlow(app)

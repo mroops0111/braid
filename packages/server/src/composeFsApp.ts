@@ -28,12 +28,12 @@ import { authenticated, localTrust } from './authMode.js'
 import { composeApp } from './composeApp.js'
 import { defaultOntologyPlugins } from './defaultOntologyPlugins.js'
 import { parseBoolEnv } from './infrastructure/_shared/env.js'
-import { withoutTrailingSlash } from './infrastructure/_shared/urls.js'
+import { originOf, withoutTrailingSlash } from './infrastructure/_shared/urls.js'
 import { AgentCredentialBroker } from './infrastructure/agent/AgentCredentialBroker.js'
 import { SecretAgentCredentialStore } from './infrastructure/agent/SecretAgentCredentialStore.js'
 import { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
 import { chooseLoginMode } from './infrastructure/auth/loginMode.js'
-import { FsSessionStore } from './infrastructure/auth/SessionStore.js'
+import { FsSessionStore, readSessionTtlSeconds } from './infrastructure/auth/SessionStore.js'
 import { FsBatchPlanRepository } from './infrastructure/batch/FsBatchPlanRepository.js'
 import { FsEmbeddingRepository } from './infrastructure/embedding/FsEmbeddingRepository.js'
 import { OpenAiCompatibleEmbedder } from './infrastructure/embedding/OpenAiCompatibleEmbedder.js'
@@ -309,7 +309,10 @@ export async function composeFsAppWithRegistry(
   // because access control is host state, not a workspace artifact.
   // AccessPolicy reads env at construct time.
   // Production deployments restart on config changes, so reading once is fine.
-  const sessionStore = new FsSessionStore(join(braidHome, 'sessions.json'))
+  const sessionStore = new FsSessionStore(
+    join(braidHome, 'sessions.json'),
+    { ttlSeconds: readSessionTtlSeconds(process.env.BRAID_SESSION_TTL_HOURS) },
+  )
   const accessPolicyConfig: {
     allowedDomains?: readonly string[]
     allowedEmails?: readonly string[]
@@ -752,22 +755,13 @@ function hostOf(url: string): string | undefined {
  * Leaving both unset keeps a local install on the dev defaults.
  */
 function resolveCorsOrigins(studioUrl: string, extra: string | undefined): readonly string[] | undefined {
-  const named = parseCsv(extra) ?? []
+  // Normalised, since CORS compares the Origin header verbatim, and `https://studio.example.com/` never equals it.
+  const named = (parseCsv(extra) ?? []).map(originOf).filter(o => o !== undefined)
   const studioOrigin = originOf(studioUrl)
   const isDevDefault = studioOrigin === 'http://localhost:5173'
   if (isDevDefault && named.length === 0)
     return undefined
   return [...new Set([...(studioOrigin ? [studioOrigin] : []), ...named])]
-}
-
-/** The scheme and authority of a URL, the shape a browser sends as `Origin`. */
-function originOf(url: string): string | undefined {
-  try {
-    return new URL(url).origin
-  }
-  catch {
-    return undefined
-  }
 }
 
 function parseCsv(input: string | undefined): readonly string[] | undefined {

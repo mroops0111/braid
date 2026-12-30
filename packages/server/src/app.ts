@@ -7,7 +7,7 @@ import { withoutTrailingSlash } from './infrastructure/_shared/urls.js'
 import { SessionTokenVerifier } from './infrastructure/auth/SessionTokenVerifier.js'
 import { autoJoinExistingUsers, autoJoinOpenWorkspaces } from './infrastructure/users/autoJoinGuests.js'
 import { authMiddleware } from './middleware/auth.js'
-import { corsMiddleware } from './middleware/cors.js'
+import { browserOrigins, corsMiddleware } from './middleware/cors.js'
 import { errorHandler } from './middleware/error.js'
 import { workspaceAccessMiddleware } from './middleware/workspaceAccess.js'
 import { workspaceIdMiddleware } from './middleware/workspaceId.js'
@@ -72,7 +72,8 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
 
   // Global middleware, every request passes these in order.
   const corsOrigins = deps.corsOrigins ?? options.corsOrigins
-  app.use('*', corsOrigins ? corsMiddleware({ allowedOrigins: corsOrigins }) : corsMiddleware())
+  const trustedOrigins = browserOrigins(corsOrigins)
+  app.use('*', corsMiddleware({ allowedOrigins: trustedOrigins }))
 
   // The MCP endpoint, served on this port rather than one of its own.
   // The gateway binds loopback and this forwards to it, so a deployment exposes one address and one certificate.
@@ -152,6 +153,7 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
       loginProviders: deps.loginProviders ?? [],
       studioUrl: deps.studioUrl ?? 'http://localhost:5173',
       requiresAuth: deps.authMode.requiresAuth,
+      trustedOrigins,
       ...(autoJoinDeps
         ? {
             autoJoin: async (user: { id: UserId }) =>

@@ -34,6 +34,7 @@ export interface SignInPolicy {
 interface Claims {
   readonly sub?: unknown
   readonly email?: unknown
+  readonly email_verified?: unknown
 }
 
 function emailOf(claims: Claims): string | null {
@@ -84,6 +85,10 @@ export class OidcTokenVerifier implements AccessTokenVerifier {
         + 'The authorization server must include one.',
       )
     }
+    // An access token often leaves `email_verified` out, so only an explicit false is refused here,
+    // in either spelling an issuer may send. The browser door, which reads the id token, requires it to be true.
+    if (claims.email_verified === false || claims.email_verified === 'false')
+      throw new UnauthorizedError(`Token is valid but the authorization server has not verified "${email}".`)
     const user = await this.resolveUser(email)
     if (!user) {
       throw new UnauthorizedError(

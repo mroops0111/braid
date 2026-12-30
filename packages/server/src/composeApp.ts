@@ -239,8 +239,8 @@ export interface AppDependencies {
    */
   studioRoot?: string
   /**
-   * Origins allowed to call this API from a browser.
-   * Empty leaves the dev defaults, which is what a local install wants.
+   * Origins allowed to call this API from a browser, and the only ones besides Studio's own that sign-in returns a
+   * session to. Absent leaves the dev defaults, which is what a local install wants.
    */
   corsOrigins?: readonly string[]
 }

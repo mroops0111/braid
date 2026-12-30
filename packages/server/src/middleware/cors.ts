@@ -18,7 +18,7 @@ export interface CorsOptions {
  * In production deployments, pass the actual studio origin list explicitly.
  */
 export function corsMiddleware(options: CorsOptions = {}): MiddlewareHandler {
-  const allowed = new Set(options.allowedOrigins ?? DEFAULT_DEV_ORIGINS)
+  const allowed = new Set(browserOrigins(options.allowedOrigins))
   return async (context, next) => {
     const origin = context.req.header('Origin')
     if (origin && allowed.has(origin)) {
@@ -35,4 +35,9 @@ export function corsMiddleware(options: CorsOptions = {}): MiddlewareHandler {
     await next()
     return undefined
   }
+}
+
+/** The browser origins a deployment trusts, the dev defaults when it names none. */
+export function browserOrigins(named: readonly string[] | undefined): readonly string[] {
+  return named ?? DEFAULT_DEV_ORIGINS
 }
