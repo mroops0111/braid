@@ -20,8 +20,9 @@ const provider: LoginProvider = {
 }
 
 async function appWith(options: { trustedOrigins?: readonly string[], sessionTtlSeconds?: number } = {}) {
+  const { sessionTtlSeconds, ...routerOptions } = options
   const dir = await mkdtemp(join(tmpdir(), 'auth-router-'))
-  const sessionStore = new FsSessionStore(join(dir, 'sessions.json'))
+  const sessionStore = new FsSessionStore(join(dir, 'sessions.json'), sessionTtlSeconds === undefined ? {} : { ttlSeconds: sessionTtlSeconds })
   const accessPolicy = new AccessPolicy(join(dir, 'access.json'))
   await accessPolicy.addInvite({ email: 'alice@example.com' })
   const app = new Hono()
@@ -34,7 +35,7 @@ async function appWith(options: { trustedOrigins?: readonly string[], sessionTtl
     loginProviders: [provider],
     studioUrl: STUDIO,
     requiresAuth: true,
-    ...options,
+    ...routerOptions,
   }))
   return { app, sessionStore }
 }
@@ -58,6 +59,22 @@ describe('auth router returnTo', () => {
     const { app } = await appWith({ trustedOrigins: ['https://desktop.example.com'] })
     expect((await signIn(app, `${STUDIO}/#/ws`)).headers.get('location')).toMatch(/^https:\/\/studio\.example\.com\/#\/ws#token=/)
     expect((await signIn(app, 'https://desktop.example.com/')).status).toBe(302)
+  })
+
+  it('does not name the trusted origins to whoever is refused', async () => {
+    const { app } = await appWith({ trustedOrigins: ['https://internal.example.com'] })
+    const res = await app.request(`/auth/oidc/start?returnTo=${encodeURIComponent('https://evil.example/')}`)
+    expect(await res.text()).not.toContain('internal.example.com')
+  })
+
+  it('tells a trusted custom scheme apart from any other, and refuses a URL with no host', async () => {
+    // WHATWG gives every custom scheme the origin "null", so comparing origins alone would trust evil:// too.
+    const { app } = await appWith({ trustedOrigins: ['tauri://localhost'] })
+    expect((await signIn(app, 'tauri://localhost/')).status).toBe(302)
+    for (const returnTo of ['evil://attacker.example/steal', 'tauri://attacker.example/', 'data:text/html,x', 'javascript:alert(1)']) {
+      const res = await app.request(`/auth/oidc/start?returnTo=${encodeURIComponent(returnTo)}`)
+      expect(res.status, returnTo).toBe(400)
+    }
   })
 
   it('refuses an untrusted return address on sign-out too', async () => {

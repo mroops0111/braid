@@ -10,7 +10,7 @@ function fakeSessionStore(byToken: Record<string, UserId>): SessionStore {
   return {
     issue: async () => { throw new Error('not used') },
     resolve: async (token: string): Promise<ResolvedSession | null> =>
-      byToken[token] ? { userId: byToken[token]! } : null,
+      byToken[token] ? { userId: byToken[token]!, expiresAt: '2999-01-01T00:00:00.000Z' } : null,
     revoke: async () => {},
     revokeAllForUser: async () => {},
   }

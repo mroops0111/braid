@@ -35,7 +35,7 @@ const bearer = { headers: { authorization: 'Bearer t' } }
 describe('auth verifier chain', () => {
   it('takes the session store first, so the browser path is unchanged', async () => {
     const app = appWith({
-      sessionStore: store(async () => ({ userId: 'session-user' as UserId })),
+      sessionStore: store(async () => ({ userId: 'session-user' as UserId, expiresAt: '2999-01-01T00:00:00.000Z' })),
       verifiers: [{ verify: vi.fn() }],
     })
     expect(await (await app.request('/who', bearer)).json()).toEqual({ userId: 'session-user' })
@@ -44,7 +44,7 @@ describe('auth verifier chain', () => {
   it('does not consult a verifier once the session store answered', async () => {
     const verify = vi.fn()
     const app = appWith({
-      sessionStore: store(async () => ({ userId: 'session-user' as UserId })),
+      sessionStore: store(async () => ({ userId: 'session-user' as UserId, expiresAt: '2999-01-01T00:00:00.000Z' })),
       verifiers: [{ verify }],
     })
     await app.request('/who', bearer)
@@ -93,7 +93,7 @@ describe('auth verifier chain', () => {
   })
 
   it('works with no verifiers at all, which is every deployment that names no issuer', async () => {
-    const app = appWith({ sessionStore: store(async () => ({ userId: 'session-user' as UserId })) })
+    const app = appWith({ sessionStore: store(async () => ({ userId: 'session-user' as UserId, expiresAt: '2999-01-01T00:00:00.000Z' })) })
     expect((await app.request('/who', bearer)).status).toBe(200)
   })
 })

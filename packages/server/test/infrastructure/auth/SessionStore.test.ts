@@ -1,9 +1,9 @@
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { UserId } from '@braidhq/schema'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { FsSessionStore } from '../../../src/infrastructure/auth/SessionStore.js'
+import { DEFAULT_SESSION_TTL_SECONDS, FsSessionStore, sessionTtlFromHours } from '../../../src/infrastructure/auth/SessionStore.js'
 
 const alice = UserId.parse('user-alice')
 const bob = UserId.parse('user-bob')
@@ -23,7 +23,7 @@ describe('FsSessionStore', () => {
     expect(issued.userId).toBe(alice)
     expect(issued.token.length).toBeGreaterThan(0)
     const resolved = await store.resolve(issued.token)
-    expect(resolved).toEqual({ userId: alice })
+    expect(resolved?.userId).toBe(alice)
   })
 
   it('issues a distinct token each time', async () => {
@@ -87,7 +87,7 @@ describe('FsSessionStore', () => {
   it('revoke on an unknown token is a no-op', async () => {
     const { token } = await store.issue(alice)
     await store.revoke('never-issued')
-    expect(await store.resolve(token)).toEqual({ userId: alice })
+    expect((await store.resolve(token))?.userId).toBe(alice)
   })
 
   it('revokeAllForUser drops that user sessions and leaves others', async () => {
@@ -97,12 +97,48 @@ describe('FsSessionStore', () => {
     await store.revokeAllForUser(alice)
     expect(await store.resolve(a1.token)).toBeNull()
     expect(await store.resolve(a2.token)).toBeNull()
-    expect(await store.resolve(b1.token)).toEqual({ userId: bob })
+    expect((await store.resolve(b1.token))?.userId).toBe(bob)
   })
 
   it('revokeAllForUser with no matching sessions is a no-op', async () => {
     const b1 = await store.issue(bob)
     await store.revokeAllForUser(alice)
-    expect(await store.resolve(b1.token)).toEqual({ userId: bob })
+    expect((await store.resolve(b1.token))?.userId).toBe(bob)
+  })
+
+  it('expires every session, after a week unless the store is given another lifetime', async () => {
+    const lifetime = async (s: FsSessionStore) => Date.parse((await s.issue(alice)).expiresAt) - Date.now()
+    expect(await lifetime(store)).toBeGreaterThan((DEFAULT_SESSION_TTL_SECONDS - 60) * 1000)
+    expect(await lifetime(store)).toBeLessThanOrEqual(DEFAULT_SESSION_TTL_SECONDS * 1000)
+    expect(await lifetime(new FsSessionStore(filePath, { ttlSeconds: 3600 }))).toBeLessThanOrEqual(3600 * 1000)
+  })
+
+  it('expires a session written before sessions expired, a lifetime after it was created', async () => {
+    // A token issued by an older server has no expiresAt, and must not outlive the upgrade.
+    const { token } = await store.issue(alice)
+    const content = JSON.parse(await readFile(filePath, 'utf-8')) as { sessions: Array<Record<string, unknown>> }
+    content.sessions = content.sessions.map(({ expiresAt: _, ...row }) => row)
+    await writeFile(filePath, JSON.stringify(content))
+    expect((await new FsSessionStore(filePath, { ttlSeconds: 3600 }).resolve(token))?.userId).toBe(alice)
+
+    content.sessions = content.sessions.map(row => ({ ...row, createdAt: '2025-01-01T00:00:00.000Z' }))
+    await writeFile(filePath, JSON.stringify(content))
+    expect(await new FsSessionStore(filePath, { ttlSeconds: 3600 }).resolve(token)).toBeNull()
+  })
+})
+
+describe('sessionTtlFromHours', () => {
+  it('leaves the store default when unset', () => {
+    expect(sessionTtlFromHours(undefined)).toBeUndefined()
+    expect(sessionTtlFromHours(' ')).toBeUndefined()
+  })
+
+  it('reads hours as seconds', () => {
+    expect(sessionTtlFromHours('24')).toBe(86_400)
+    expect(sessionTtlFromHours('0.5')).toBe(1800)
+  })
+
+  it.each(['0', '-1', 'abc', '0.0001', '1e10'])('refuses %s, which would never expire, expire at once, or overflow a date', (raw) => {
+    expect(() => sessionTtlFromHours(raw)).toThrow(/BRAID_SESSION_TTL_HOURS/)
   })
 })

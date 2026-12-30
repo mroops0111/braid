@@ -8,6 +8,7 @@ import type { UserRegistryFile } from '../infrastructure/users/UserRegistryFile.
 import { newUserId, NotFoundError, ValidationError } from '@braidhq/core'
 import { Hono } from 'hono'
 import { z } from 'zod'
+import { originOf } from '../infrastructure/_shared/urls.js'
 import { createOAuthState, createPkceVerifier } from '../infrastructure/oauth/GoogleOAuth.js'
 
 interface PendingFlow {
@@ -52,11 +53,9 @@ export interface AuthRouterDeps {
   requiresAuth: boolean
   /**
    * Origins besides Studio's own that may receive a session after sign-in, such as a desktop build or a Studio
-   * served elsewhere. The same list a deployment already gives CORS, since those are the browsers it trusts.
+   * served elsewhere. The same list CORS answers, since those are the browsers the deployment trusts.
    */
   trustedOrigins?: readonly string[]
-  /** How long a session lasts. Absent, it never expires. */
-  sessionTtlSeconds?: number
 }
 
 const LogoutBody = z.object({
@@ -82,12 +81,13 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
   const pending = new Map<string, PendingFlow>()
   // The session travels in the URL fragment, so only a browser this deployment trusts may be the destination.
   // Anything else is an open redirector that hands a victim's token to whoever started the sign-in.
-  const trustedOrigins = new Set([originOf(deps.studioUrl), ...(deps.trustedOrigins ?? []).map(originOf)])
+  const trustedOrigins = new Set([deps.studioUrl, ...(deps.trustedOrigins ?? [])].map(originOf).filter(o => o !== undefined))
   function trustedReturn(returnTo: string | undefined): string {
     if (returnTo === undefined)
       return deps.studioUrl
-    if (!trustedOrigins.has(originOf(returnTo)))
-      throw new ValidationError(`returnTo must be on ${[...trustedOrigins].join(' or ')}.`)
+    const origin = originOf(returnTo)
+    if (origin === undefined || !trustedOrigins.has(origin))
+      throw new ValidationError('returnTo is not an origin this server trusts. A Studio served elsewhere belongs in BRAID_CORS_ORIGINS.')
     return returnTo
   }
 
@@ -146,10 +146,7 @@ export function createAuthRouter(deps: AuthRouterDeps): Hono {
         return redirectWithError(context, flow.returnTo, decision.reason ?? 'Not authorized.')
 
       const user = await upsertUser(deps, profile, decision)
-      const session = await deps.sessionStore.issue(
-        user.id,
-        deps.sessionTtlSeconds ? { ttlSeconds: deps.sessionTtlSeconds } : {},
-      )
+      const session = await deps.sessionStore.issue(user.id)
       return context.redirect(`${flow.returnTo}#token=${encodeURIComponent(session.token)}`, 302)
     })
   }
@@ -275,14 +272,4 @@ function error_description_or_default(error: string | undefined, description: st
   if (error && error.length > 0)
     return error
   return 'Google sign-in failed.'
-}
-
-/** The scheme and authority, or empty for a value that is not a URL, which no trusted origin equals. */
-function originOf(url: string): string {
-  try {
-    return new URL(url).origin
-  }
-  catch {
-    return ''
-  }
 }

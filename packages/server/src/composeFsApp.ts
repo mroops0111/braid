@@ -28,12 +28,12 @@ import { authenticated, localTrust } from './authMode.js'
 import { composeApp } from './composeApp.js'
 import { defaultOntologyPlugins } from './defaultOntologyPlugins.js'
 import { parseBoolEnv } from './infrastructure/_shared/env.js'
-import { withoutTrailingSlash } from './infrastructure/_shared/urls.js'
+import { originOf, withoutTrailingSlash } from './infrastructure/_shared/urls.js'
 import { AgentCredentialBroker } from './infrastructure/agent/AgentCredentialBroker.js'
 import { SecretAgentCredentialStore } from './infrastructure/agent/SecretAgentCredentialStore.js'
 import { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
 import { chooseLoginMode } from './infrastructure/auth/loginMode.js'
-import { FsSessionStore } from './infrastructure/auth/SessionStore.js'
+import { FsSessionStore, sessionTtlFromHours } from './infrastructure/auth/SessionStore.js'
 import { FsBatchPlanRepository } from './infrastructure/batch/FsBatchPlanRepository.js'
 import { FsEmbeddingRepository } from './infrastructure/embedding/FsEmbeddingRepository.js'
 import { OpenAiCompatibleEmbedder } from './infrastructure/embedding/OpenAiCompatibleEmbedder.js'
@@ -90,7 +90,6 @@ const EMBEDDING_BATCH_SIZE = 16
 // A cold server loads the model on the first call.
 // On a multi-gigabyte model that outlasts any default HTTP timeout.
 const EMBEDDING_TIMEOUT_MS = 300_000
-const DEFAULT_SESSION_TTL_HOURS = 24 * 7
 
 export interface ComposeFsRuntimeOptions {
   // Paths and URLs.
@@ -310,7 +309,11 @@ export async function composeFsAppWithRegistry(
   // because access control is host state, not a workspace artifact.
   // AccessPolicy reads env at construct time.
   // Production deployments restart on config changes, so reading once is fine.
-  const sessionStore = new FsSessionStore(join(braidHome, 'sessions.json'))
+  const sessionTtlSeconds = sessionTtlFromHours(process.env.BRAID_SESSION_TTL_HOURS)
+  const sessionStore = new FsSessionStore(
+    join(braidHome, 'sessions.json'),
+    sessionTtlSeconds === undefined ? {} : { ttlSeconds: sessionTtlSeconds },
+  )
   const accessPolicyConfig: {
     allowedDomains?: readonly string[]
     allowedEmails?: readonly string[]
@@ -666,7 +669,6 @@ export async function composeFsAppWithRegistry(
     ...(oidcIssuer ? { oidcIssuer, apiUrl } : {}),
     ...(studioRoot ? { studioRoot } : {}),
     ...(corsOrigins ? { corsOrigins } : {}),
-    sessionTtlSeconds: readSessionTtlSeconds(process.env.BRAID_SESSION_TTL_HOURS),
     ...(googleOAuth ? { googleOAuth } : {}),
     ...(githubOAuth ? { githubOAuth } : {}),
   }
@@ -760,27 +762,6 @@ function resolveCorsOrigins(studioUrl: string, extra: string | undefined): reado
   if (isDevDefault && named.length === 0)
     return undefined
   return [...new Set([...(studioOrigin ? [studioOrigin] : []), ...named])]
-}
-
-/**
- * A session's lifetime from `BRAID_SESSION_TTL_HOURS`, a week when unset.
- * Finite by default, so a stolen token or a removed person does not keep access forever.
- */
-function readSessionTtlSeconds(raw: string | undefined): number {
-  const hours = raw === undefined || raw.trim() === '' ? DEFAULT_SESSION_TTL_HOURS : Number(raw)
-  if (!Number.isFinite(hours) || hours <= 0)
-    throw new Error(`BRAID_SESSION_TTL_HOURS must be a positive number of hours, not "${raw}".`)
-  return Math.round(hours * 3600)
-}
-
-/** The scheme and authority of a URL, the shape a browser sends as `Origin`. */
-function originOf(url: string): string | undefined {
-  try {
-    return new URL(url).origin
-  }
-  catch {
-    return undefined
-  }
 }
 
 function parseCsv(input: string | undefined): readonly string[] | undefined {

@@ -107,6 +107,12 @@ describe('oidcTokenVerifier', () => {
     await expect(verifier(users).verify(token)).rejects.toThrow(/email claim/i)
   })
 
+  it('refuses a token whose issuer says the email is unverified, since anyone could have typed it there', async () => {
+    const users = registry([{ id: 'user-abc' as UserId, email: 'alice@example.com' }])
+    const token = await mint({ sub: 'x', email: 'alice@example.com', email_verified: false })
+    await expect(verifier(users).verify(token)).rejects.toThrow(/not verified/i)
+  })
+
   it('refuses a token minted for another service, which is what a confused deputy accepts', async () => {
     const users = registry([{ id: 'user-abc' as UserId, email: 'alice@example.com' }])
     const token = await mint({ email: 'alice@example.com' }, { audience: 'https://someone-else.example.com' })
