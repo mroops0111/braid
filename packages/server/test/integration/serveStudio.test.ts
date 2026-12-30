@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi'
 import type { AppDependencies } from '../../src/composeApp.js'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -270,6 +270,17 @@ describe('local trust on a reachable deployment', () => {
     process.env.BRAID_STUDIO_URL = 'https://braid.internal'
 
     await expect(composeFsApp({ braidHome })).rejects.toThrow(/BRAID_LOCAL_TRUST/)
+  })
+
+  it('refuses to boot while a retired allow list is set, before it writes anything', async () => {
+    process.env.BRAID_ALLOWED_DOMAINS = 'example.com'
+    try {
+      await expect(composeFsApp({ braidHome })).rejects.toThrow(/BRAID_ALLOWED_DOMAINS/)
+      await expect(stat(join(braidHome, 'users.json'))).rejects.toThrow()
+    }
+    finally {
+      delete process.env.BRAID_ALLOWED_DOMAINS
+    }
   })
 
   it('allows it on loopback, which is what a local install is', async () => {

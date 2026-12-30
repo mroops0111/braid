@@ -141,7 +141,7 @@ fn stop_embedded_server(app: &AppHandle) {
 }
 
 /// Load `.env` from the monorepo root in dev builds so the sidecar
-/// inherits BRAID_* config (Google OAuth creds, allowed emails,
+/// inherits BRAID_* config (the OIDC issuer, Google creds for Drive,
 /// BRAID_LOCAL_TRUST overrides). In a production .app bundle CARGO
 /// paths don't resolve and no .env is loaded. Users configure via OS
 /// env vars or future settings UI.

@@ -28,6 +28,10 @@ services:
       BRAID_OIDC_CLIENT_ID: ${BRAID_OIDC_CLIENT_ID:?}
       BRAID_OIDC_CLIENT_SECRET: ${BRAID_OIDC_CLIENT_SECRET:?}
       BRAID_OIDC_SCOPES: ${BRAID_OIDC_SCOPES:-}
+      # Retired allow lists, passed through only so a server upgraded with them still set refuses to boot,
+      # rather than quietly admitting the people they kept out.
+      BRAID_ALLOWED_DOMAINS: ${BRAID_ALLOWED_DOMAINS:-}
+      BRAID_ALLOWED_EMAILS: ${BRAID_ALLOWED_EMAILS:-}
       # agent-claude-code: the seat every run draws on.
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?}
 

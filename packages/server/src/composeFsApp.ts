@@ -321,6 +321,7 @@ export async function composeFsAppWithRegistry(
   // and a dev pulling from Drive should not hit Login on every reload.
   const locallyTrusted = parseBoolEnv(process.env.BRAID_LOCAL_TRUST, true)
   assertLocalTrustIsLocal(locallyTrusted, studioUrl)
+  assertNoRetiredAccessSettings(process.env)
   const authMode = locallyTrusted ? localTrust : authenticated
   // Local trust seeds `local-user`.
   await authMode.provision({ userRegistry })
@@ -333,7 +334,6 @@ export async function composeFsAppWithRegistry(
   const oidcIssuer = process.env.BRAID_OIDC_ISSUER
   const oidcAudience = process.env.BRAID_OIDC_AUDIENCE ?? apiUrl
   // Browser sign-in goes through the authorization server only, so it alone decides who may sign in.
-  assertNoRetiredAccessSettings(process.env)
   const loginMode = chooseLoginMode(process.env)
   const loginProviders: LoginProvider[]
     = loginMode.kind === 'oidc'

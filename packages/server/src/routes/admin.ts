@@ -56,8 +56,7 @@ export interface AdminRouterDeps {
   initialRolePolicy: InitialRolePolicy
   workspaceRegistry: WorkspaceRegistryFile
   workspaceService: WorkspaceService
-  /** Absent on a server with no sign-in, where there are no sessions to end. */
-  sessionStore?: SessionStore
+  sessionStore: SessionStore
 }
 
 const listInvitesRoute = createRoute({
@@ -269,7 +268,7 @@ export function createAdminRouter(deps: AdminRouterDeps): OpenAPIHono {
     const existing = await deps.userRegistry.get(userId)
     if (existing?.kind === 'service')
       throw new ValidationError(serviceAccountRefusal(userId))
-    await deps.sessionStore?.revokeAllForUser(userId)
+    await deps.sessionStore.revokeAllForUser(userId)
     await deps.userRegistry.delete(userId)
     return context.body(null, 204)
   })

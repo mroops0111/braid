@@ -167,13 +167,13 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
       userRegistry: deps.userRegistry,
     }))
   }
-  if (deps.userRegistry && deps.initialRolePolicy && deps.workspaceRegistry) {
+  if (deps.userRegistry && deps.initialRolePolicy && deps.workspaceRegistry && deps.sessionStore) {
     app.route('/admin', createAdminRouter({
       userRegistry: deps.userRegistry,
       initialRolePolicy: deps.initialRolePolicy,
       workspaceRegistry: deps.workspaceRegistry,
       workspaceService: deps.workspaceService,
-      ...(deps.sessionStore ? { sessionStore: deps.sessionStore } : {}),
+      sessionStore: deps.sessionStore,
     }))
   }
   if (deps.agentCredentialStore && deps.agentCredentialBroker) {
