@@ -68,6 +68,7 @@ services:
       KEYCLOAK_API_SECRET: ${KEYCLOAK_API_SECRET:?}
       KEYCLOAK_GATEWAY_SECRET: ${KEYCLOAK_GATEWAY_SECRET:?}
       # Narrows Google to one workspace domain. Empty lets any account in.
+      # It replaces BRAID_ALLOWED_DOMAINS, which the server now refuses to boot with.
       GOOGLE_HOSTED_DOMAIN: ${GOOGLE_HOSTED_DOMAIN:-}
     volumes:
       - ./keycloak/init.sh:/init.sh:ro

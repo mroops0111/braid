@@ -18,7 +18,7 @@ const Content = z.object({
 })
 type Content = z.infer<typeof Content>
 
-export interface AccessPolicyConfig {
+export interface InitialRolePolicyConfig {
   /** Admin email addresses. Matched users get serverRole='admin'. */
   readonly adminEmails?: readonly string[]
 }
@@ -32,29 +32,32 @@ export interface AccessPolicyConfig {
  * An invite at `${BRAID_HOME}/access.json`, maintained by an admin via `/admin/invites`,
  * only sets the server role a person's record is created with, and is consumed on their first sign-in.
  */
-export class AccessPolicy {
+export class InitialRolePolicy {
   private readonly adminEmails: ReadonlySet<string>
 
   constructor(
     private readonly invitesPath: string,
-    config: AccessPolicyConfig = {},
+    config: InitialRolePolicyConfig = {},
   ) {
     this.adminEmails = new Set((config.adminEmails ?? []).map(s => s.toLowerCase()))
   }
 
   /**
-   * The open invite for this email, if any.
-   * Reads the file every call, since invite management is low-frequency,
+   * The server role a new record for this email starts with.
+   * An admin email outranks an invite, and anyone else is a `user`.
+   * Reads the invites every call, since they change rarely,
    * and a stale cache would let a person in with the role from before an admin's change.
    */
-  async inviteFor(email: string): Promise<Invite | undefined> {
+  async initialRoleFor(email: string): Promise<'admin' | 'user'> {
+    if (this.isAdmin(email))
+      return 'admin'
     const lower = email.toLowerCase()
-    return (await this.readInvites()).find(i => i.email === lower)
+    return (await this.readInvites()).find(i => i.email === lower)?.serverRole ?? 'user'
   }
 
   /**
-   * Whether the email should be marked `serverRole='admin'` on the resulting user record.
-   * Independent of invites, since an admin email might arrive with no invite.
+   * Whether the email is on the admin roster.
+   * An existing record is promoted on its next sign-in when its email joins the roster.
    */
   isAdmin(email: string): boolean {
     return this.adminEmails.has(email.toLowerCase())
@@ -79,6 +82,7 @@ export class AccessPolicy {
     return invite
   }
 
+  /** Drops the invite for this email, if any, such as once its record exists. Idempotent. */
   async removeInvite(email: string): Promise<void> {
     const lower = email.toLowerCase()
     const content = await this.readContent()
@@ -86,11 +90,6 @@ export class AccessPolicy {
     if (filtered.length === content.invites.length)
       return
     await this.writeContent({ ...content, invites: filtered })
-  }
-
-  /** Consume an invite once the user record exists. Idempotent. */
-  async consumeInvite(email: string): Promise<void> {
-    await this.removeInvite(email)
   }
 
   private async readInvites(): Promise<Invite[]> {

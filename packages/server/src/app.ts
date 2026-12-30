@@ -144,11 +144,11 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
     ? { registry: deps.workspaceRegistry, now: () => deps.clock.now() as Timestamp }
     : undefined
 
-  if (deps.sessionStore && deps.accessPolicy && deps.userRegistry) {
+  if (deps.sessionStore && deps.initialRolePolicy && deps.userRegistry) {
     app.route('/auth', createAuthRouter({
       clock: deps.clock,
       sessionStore: deps.sessionStore,
-      accessPolicy: deps.accessPolicy,
+      initialRolePolicy: deps.initialRolePolicy,
       userRegistry: deps.userRegistry,
       loginProviders: deps.loginProviders ?? [],
       studioUrl: deps.studioUrl ?? 'http://localhost:5173',
@@ -167,12 +167,13 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
       userRegistry: deps.userRegistry,
     }))
   }
-  if (deps.userRegistry && deps.accessPolicy && deps.workspaceRegistry) {
+  if (deps.userRegistry && deps.initialRolePolicy && deps.workspaceRegistry) {
     app.route('/admin', createAdminRouter({
       userRegistry: deps.userRegistry,
-      accessPolicy: deps.accessPolicy,
+      initialRolePolicy: deps.initialRolePolicy,
       workspaceRegistry: deps.workspaceRegistry,
       workspaceService: deps.workspaceService,
+      ...(deps.sessionStore ? { sessionStore: deps.sessionStore } : {}),
     }))
   }
   if (deps.agentCredentialStore && deps.agentCredentialBroker) {

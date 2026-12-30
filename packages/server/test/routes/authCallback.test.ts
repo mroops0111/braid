@@ -185,11 +185,11 @@ describe('OAuth callback', () => {
   it('gives a new user the role their invite carries, and redeems it', async () => {
     const app = await buildAuthApp([{ email: 'user@example.com', serverRole: 'admin' }])
     const response = await app.request(`/auth/oidc/callback?code=fake-code&state=${await startFlow(app)}`)
-    const token = new URL(response.headers.get('location')!).hash.replace('#token=', '')
+    const auth = { headers: { Authorization: `Bearer ${new URL(response.headers.get('location')!).hash.replace('#token=', '')}` } }
 
-    const whoami = await (await app.request('/auth/whoami', {
-      headers: { Authorization: `Bearer ${token}` },
-    })).json() as { user: { serverRole: string } | null }
+    const whoami = await (await app.request('/auth/whoami', auth)).json() as { user: { serverRole: string } | null }
     expect(whoami.user?.serverRole).toBe('admin')
+    const invites = await (await app.request('/admin/invites', auth)).json() as { items: unknown[] }
+    expect(invites.items).toEqual([])
   })
 })

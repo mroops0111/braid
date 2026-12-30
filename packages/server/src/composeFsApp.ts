@@ -31,8 +31,8 @@ import { parseBoolEnv } from './infrastructure/_shared/env.js'
 import { originOf, withoutTrailingSlash } from './infrastructure/_shared/urls.js'
 import { AgentCredentialBroker } from './infrastructure/agent/AgentCredentialBroker.js'
 import { SecretAgentCredentialStore } from './infrastructure/agent/SecretAgentCredentialStore.js'
-import { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
-import { chooseLoginMode } from './infrastructure/auth/loginMode.js'
+import { InitialRolePolicy } from './infrastructure/auth/InitialRolePolicy.js'
+import { assertNoRetiredAccessSettings, chooseLoginMode } from './infrastructure/auth/loginMode.js'
 import { FsSessionStore, readSessionTtlSeconds } from './infrastructure/auth/SessionStore.js'
 import { FsBatchPlanRepository } from './infrastructure/batch/FsBatchPlanRepository.js'
 import { FsEmbeddingRepository } from './infrastructure/embedding/FsEmbeddingRepository.js'
@@ -305,14 +305,14 @@ export async function composeFsAppWithRegistry(
   // Auth state.
   // Both files live next to `users.json` under `${BRAID_HOME}`, never inside a workspace,
   // because access control is host state, not a workspace artifact.
-  // AccessPolicy reads env at construct time.
+  // The admin roster is read from env once here.
   // Production deployments restart on config changes, so reading once is fine.
   const sessionStore = new FsSessionStore(
     join(braidHome, 'sessions.json'),
     { ttlSeconds: readSessionTtlSeconds(process.env.BRAID_SESSION_TTL_HOURS) },
   )
   const adminEmails = parseCsv(process.env.BRAID_ADMIN_EMAILS)
-  const accessPolicy = new AccessPolicy(join(braidHome, 'access.json'), adminEmails ? { adminEmails } : {})
+  const initialRolePolicy = new InitialRolePolicy(join(braidHome, 'access.json'), adminEmails ? { adminEmails } : {})
   // Boot, part one, provision host identity, who may use this server.
   const studioUrl = process.env.BRAID_STUDIO_URL ?? 'http://localhost:5173'
   // Local trust is the default.
@@ -333,6 +333,7 @@ export async function composeFsAppWithRegistry(
   const oidcIssuer = process.env.BRAID_OIDC_ISSUER
   const oidcAudience = process.env.BRAID_OIDC_AUDIENCE ?? apiUrl
   // Browser sign-in goes through the authorization server only, so it alone decides who may sign in.
+  assertNoRetiredAccessSettings(process.env)
   const loginMode = chooseLoginMode(process.env)
   const loginProviders: LoginProvider[]
     = loginMode.kind === 'oidc'
@@ -630,7 +631,7 @@ export async function composeFsAppWithRegistry(
     userRegistry,
     workspaceRegistry: registry,
     sessionStore,
-    accessPolicy,
+    initialRolePolicy,
     studioUrl,
     ...(accessTokenVerifiers.length > 0 ? { accessTokenVerifiers } : {}),
     outputGate,

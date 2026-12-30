@@ -38,3 +38,20 @@ export function chooseLoginMode(env: Readonly<Record<string, string | undefined>
     reason: `${ISSUER_VAR} is set, so sign-in goes through it, but ${missing.join(' and ')} is missing.`,
   }
 }
+
+// Settings older versions read to admit people, which a deployment upgrading may still carry.
+const RETIRED_ACCESS_VARS = ['BRAID_ALLOWED_DOMAINS', 'BRAID_ALLOWED_EMAILS']
+
+/**
+ * Refuses to boot while an allow list older versions enforced is still set.
+ * Ignoring it would quietly admit everyone the issuer signs in, the people it used to keep out included.
+ */
+export function assertNoRetiredAccessSettings(env: Readonly<Record<string, string | undefined>>): void {
+  const set = RETIRED_ACCESS_VARS.filter(name => env[name]?.trim())
+  if (set.length > 0) {
+    throw new Error(
+      `${set.join(' and ')} no longer limit who signs in, the authorization server does. `
+      + 'Restrict access there, such as with GOOGLE_HOSTED_DOMAIN on the bundled Keycloak, then remove them.',
+    )
+  }
+}

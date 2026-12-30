@@ -76,7 +76,8 @@ upsert_client "$MCP_CLIENT" \
 if $KC get identity-provider/instances/google -r "$REALM" >/dev/null 2>&1; then
   $KC update identity-provider/instances/google -r "$REALM" \
     -s "config.clientId=$BRAID_GOOGLE_CLIENT_ID" \
-    -s "config.clientSecret=$BRAID_GOOGLE_CLIENT_SECRET"
+    -s "config.clientSecret=$BRAID_GOOGLE_CLIENT_SECRET" \
+    -s "config.hostedDomain=${GOOGLE_HOSTED_DOMAIN:-}"
   echo "Updated Google identity provider."
 else
   $KC create identity-provider/instances -r "$REALM" \

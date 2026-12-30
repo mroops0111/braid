@@ -1,5 +1,7 @@
 import type { User } from '@braidhq/schema'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { FsSessionStore } from '../../src/infrastructure/auth/SessionStore.js'
 import { REACTOR_USER_ID } from '../../src/serviceAccounts.js'
 import { asUser, asUserJson, buildMultiUserApp } from '../helpers/multiUser.js'
 import { readJson } from '../helpers/readJson.js'
@@ -148,6 +150,16 @@ describe('DELETE /admin/users/:userId', () => {
       await app.request('/admin/users', asUser(users.admin.id)),
     )
     expect(listed.items.map(u => u.id)).not.toContain(users.outsider.id)
+  })
+
+  it('ends the removed person\'s sessions, since the record they named is gone', async () => {
+    const { app, braidHome, users } = await buildMultiUserApp()
+    const sessions = new FsSessionStore(join(braidHome, 'sessions.json'))
+    const { token } = await sessions.issue(users.outsider.id)
+
+    await app.request(`/admin/users/${users.outsider.id}`, asUserJson(users.admin.id, 'DELETE'))
+
+    expect(await sessions.resolve(token)).toBeNull()
   })
 
   it('refuses self-delete to avoid locking the single admin out', async () => {

@@ -1,7 +1,7 @@
 import type { Clock } from '@braidhq/core'
 import type { Timestamp, UserId } from '@braidhq/schema'
 import type { Context } from 'hono'
-import type { AccessPolicy } from '../infrastructure/auth/AccessPolicy.js'
+import type { InitialRolePolicy } from '../infrastructure/auth/InitialRolePolicy.js'
 import type { LoginProfile, LoginProvider } from '../infrastructure/auth/LoginProvider.js'
 import type { SessionStore } from '../infrastructure/auth/SessionStore.js'
 import type { UserRegistryFile } from '../infrastructure/users/UserRegistryFile.js'
@@ -22,7 +22,7 @@ const PENDING_TTL_MS = 10 * 60 * 1000
 export interface AuthRouterDeps {
   clock: Clock
   sessionStore: SessionStore
-  accessPolicy: AccessPolicy
+  initialRolePolicy: InitialRolePolicy
   userRegistry: UserRegistryFile
   /**
    * The one way in this deployment offers, or none.
@@ -229,8 +229,6 @@ async function upsertUser(
   deps: AuthRouterDeps,
   profile: LoginProfile,
 ): Promise<{ id: UserId, serverRole: string }> {
-  const isAdmin = deps.accessPolicy.isAdmin(profile.email)
-  const invite = await deps.accessPolicy.inviteFor(profile.email)
   let user = await deps.userRegistry.getByGoogleSub(profile.sub)
   if (!user) {
     user = await deps.userRegistry.getByEmail(profile.email)
@@ -241,15 +239,14 @@ async function upsertUser(
       googleSub: profile.sub,
       email: profile.email,
       displayName: profile.displayName,
-      serverRole: isAdmin ? 'admin' : invite?.serverRole ?? 'user',
+      serverRole: await deps.initialRolePolicy.initialRoleFor(profile.email),
       createdAt: deps.clock.now() as Timestamp,
     })
-    if (invite)
-      await deps.accessPolicy.consumeInvite(profile.email)
+    await deps.initialRolePolicy.removeInvite(profile.email)
     // Only for a new user, or this would undo an owner's removal of one.
     await deps.autoJoin?.({ id: user.id })
   }
-  else if (isAdmin && user.serverRole !== 'admin') {
+  else if (user.serverRole !== 'admin' && deps.initialRolePolicy.isAdmin(profile.email)) {
     user = await deps.userRegistry.update(user.id, { serverRole: 'admin' })
   }
   return user

@@ -161,7 +161,7 @@ One way in, never two. Braid runs the authorization code flow itself and issues 
 
 Studio signs in through the authorization server `BRAID_OIDC_ISSUER` names, and the MCP endpoint answers to the same one. Without an issuer, or without `BRAID_OIDC_CLIENT_ID` and `_SECRET`, nobody can sign in, and the server says so at boot.
 
-The issuer decides who may sign in, and Braid keeps no list of its own. Anyone it signs in gets a user record, so admitting and revoking a person happen there. An invite only sets the server role a new record starts with.
+The issuer decides who may sign in, and Braid keeps no list of its own. Anyone it signs in gets a user record, so admitting and revoking a person happen there. An invite only sets the server role a new record starts with. Deleting a user ends their sessions but does not keep them out, since their next sign-in creates a fresh record. A server that still has `BRAID_ALLOWED_DOMAINS` or `BRAID_ALLOWED_EMAILS` set refuses to boot, rather than quietly admitting the people those lists kept out.
 
 Google itself can be the issuer, as `https://accounts.google.com` with the client the Drive source uses and `/auth/oidc/callback` added to its redirects. Then any Google account can sign in, so a deployment that must restrict who gets in puts an identity provider such as Keycloak or ZITADEL in front, with Google federated behind it.
 

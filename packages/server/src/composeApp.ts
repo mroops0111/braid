@@ -29,8 +29,8 @@ import type {
 import type { AbsolutePath, OntologyId, WorkspaceId } from '@braidhq/schema'
 import type { AuthMode } from './authMode.js'
 import type { AgentCredentialBroker } from './infrastructure/agent/AgentCredentialBroker.js'
-import type { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
 import type { AccessTokenVerifier } from './infrastructure/auth/AccessTokenVerifier.js'
+import type { InitialRolePolicy } from './infrastructure/auth/InitialRolePolicy.js'
 import type { LoginProvider } from './infrastructure/auth/LoginProvider.js'
 import type { SessionStore } from './infrastructure/auth/SessionStore.js'
 import type { McpGatewayProcess } from './infrastructure/mcp/McpGatewayProcess.js'
@@ -217,12 +217,12 @@ export interface AppDependencies {
    */
   authMode: AuthMode
   // Each absent field drops its surface, no `userRegistry` unmounts `/users`,
-  // no `sessionStore` with `accessPolicy` unmounts `/auth/*`,
+  // no `sessionStore` with `initialRolePolicy` unmounts `/auth/*`,
   // no `workspaceRegistry` unmounts member-gating and the members routes.
   userRegistry?: UserRegistryFile
   workspaceRegistry?: WorkspaceRegistryFile
   sessionStore?: SessionStore
-  accessPolicy?: AccessPolicy
+  initialRolePolicy?: InitialRolePolicy
   /** OAuth secret storage, file-based, pluggable for hosted deployments. */
   secretStore?: SecretStore
   /** Google client for the Drive source, undefined when its env is unset, then `/oauth/google/*` respond 503. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseLoginMode } from '../../../src/infrastructure/auth/loginMode.js'
+import { assertNoRetiredAccessSettings, chooseLoginMode } from '../../../src/infrastructure/auth/loginMode.js'
 
 const OIDC = {
   BRAID_OIDC_ISSUER: 'https://as.example.com',
@@ -40,5 +40,17 @@ describe('chooseLoginMode', () => {
     const mode = chooseLoginMode({ BRAID_GOOGLE_CLIENT_ID: 'id', BRAID_GOOGLE_CLIENT_SECRET: 'secret' })
     expect(mode.kind).toBe('none')
     expect(mode.kind === 'none' && mode.reason).toContain('BRAID_OIDC_ISSUER')
+  })
+})
+
+describe('assertNoRetiredAccessSettings', () => {
+  it('refuses to boot while an old allow list is set, rather than quietly admitting everyone', () => {
+    expect(() => assertNoRetiredAccessSettings({ BRAID_ALLOWED_DOMAINS: 'example.com' })).toThrow(/BRAID_ALLOWED_DOMAINS/)
+    expect(() => assertNoRetiredAccessSettings({ BRAID_ALLOWED_EMAILS: 'a@example.com' })).toThrow(/BRAID_ALLOWED_EMAILS/)
+  })
+
+  it('boots when they are unset or empty', () => {
+    expect(() => assertNoRetiredAccessSettings({ BRAID_ALLOWED_DOMAINS: ' ' })).not.toThrow()
+    expect(() => assertNoRetiredAccessSettings({})).not.toThrow()
   })
 })
