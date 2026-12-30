@@ -89,13 +89,13 @@ describe('auth router returnTo', () => {
 })
 
 describe('auth router sessions', () => {
-  it('issues a session that expires after the configured lifetime', async () => {
+  it('issues a session with the session store\'s lifetime', async () => {
     const { app, sessionStore } = await appWith({ sessionTtlSeconds: 3600 })
     const location = (await signIn(app, STUDIO)).headers.get('location')!
     const token = decodeURIComponent(location.split('#token=')[1]!)
     const session = await sessionStore.resolve(token)
     expect(session?.userId).toBeDefined()
-    const lifetime = Date.parse(session!.expiresAt!) - Date.now()
+    const lifetime = Date.parse(session!.expiresAt) - Date.now()
     expect(lifetime).toBeGreaterThan(3500 * 1000)
     expect(lifetime).toBeLessThanOrEqual(3600 * 1000)
   })

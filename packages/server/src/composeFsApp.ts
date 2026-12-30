@@ -33,7 +33,7 @@ import { AgentCredentialBroker } from './infrastructure/agent/AgentCredentialBro
 import { SecretAgentCredentialStore } from './infrastructure/agent/SecretAgentCredentialStore.js'
 import { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
 import { chooseLoginMode } from './infrastructure/auth/loginMode.js'
-import { FsSessionStore, sessionTtlFromHours } from './infrastructure/auth/SessionStore.js'
+import { FsSessionStore, readSessionTtlSeconds } from './infrastructure/auth/SessionStore.js'
 import { FsBatchPlanRepository } from './infrastructure/batch/FsBatchPlanRepository.js'
 import { FsEmbeddingRepository } from './infrastructure/embedding/FsEmbeddingRepository.js'
 import { OpenAiCompatibleEmbedder } from './infrastructure/embedding/OpenAiCompatibleEmbedder.js'
@@ -309,10 +309,9 @@ export async function composeFsAppWithRegistry(
   // because access control is host state, not a workspace artifact.
   // AccessPolicy reads env at construct time.
   // Production deployments restart on config changes, so reading once is fine.
-  const sessionTtlSeconds = sessionTtlFromHours(process.env.BRAID_SESSION_TTL_HOURS)
   const sessionStore = new FsSessionStore(
     join(braidHome, 'sessions.json'),
-    sessionTtlSeconds === undefined ? {} : { ttlSeconds: sessionTtlSeconds },
+    { ttlSeconds: readSessionTtlSeconds(process.env.BRAID_SESSION_TTL_HOURS) },
   )
   const accessPolicyConfig: {
     allowedDomains?: readonly string[]
@@ -756,7 +755,8 @@ function hostOf(url: string): string | undefined {
  * Leaving both unset keeps a local install on the dev defaults.
  */
 function resolveCorsOrigins(studioUrl: string, extra: string | undefined): readonly string[] | undefined {
-  const named = parseCsv(extra) ?? []
+  // Normalised, since CORS compares the Origin header verbatim, and `https://studio.example.com/` never equals it.
+  const named = (parseCsv(extra) ?? []).map(originOf).filter(o => o !== undefined)
   const studioOrigin = originOf(studioUrl)
   const isDevDefault = studioOrigin === 'http://localhost:5173'
   if (isDevDefault && named.length === 0)

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { UserId } from '@braidhq/schema'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DEFAULT_SESSION_TTL_SECONDS, FsSessionStore, sessionTtlFromHours } from '../../../src/infrastructure/auth/SessionStore.js'
+import { DEFAULT_SESSION_TTL_SECONDS, FsSessionStore, readSessionTtlSeconds } from '../../../src/infrastructure/auth/SessionStore.js'
 
 const alice = UserId.parse('user-alice')
 const bob = UserId.parse('user-bob')
@@ -110,7 +110,9 @@ describe('FsSessionStore', () => {
     const lifetime = async (s: FsSessionStore) => Date.parse((await s.issue(alice)).expiresAt) - Date.now()
     expect(await lifetime(store)).toBeGreaterThan((DEFAULT_SESSION_TTL_SECONDS - 60) * 1000)
     expect(await lifetime(store)).toBeLessThanOrEqual(DEFAULT_SESSION_TTL_SECONDS * 1000)
-    expect(await lifetime(new FsSessionStore(filePath, { ttlSeconds: 3600 }))).toBeLessThanOrEqual(3600 * 1000)
+    const hour = new FsSessionStore(filePath, { ttlSeconds: 3600 })
+    expect(await lifetime(hour)).toBeGreaterThan(3540 * 1000)
+    expect(await lifetime(hour)).toBeLessThanOrEqual(3600 * 1000)
   })
 
   it('expires a session written before sessions expired, a lifetime after it was created', async () => {
@@ -127,18 +129,18 @@ describe('FsSessionStore', () => {
   })
 })
 
-describe('sessionTtlFromHours', () => {
-  it('leaves the store default when unset', () => {
-    expect(sessionTtlFromHours(undefined)).toBeUndefined()
-    expect(sessionTtlFromHours(' ')).toBeUndefined()
+describe('readSessionTtlSeconds', () => {
+  it('is a week when unset', () => {
+    expect(readSessionTtlSeconds(undefined)).toBe(DEFAULT_SESSION_TTL_SECONDS)
+    expect(readSessionTtlSeconds(' ')).toBe(DEFAULT_SESSION_TTL_SECONDS)
   })
 
   it('reads hours as seconds', () => {
-    expect(sessionTtlFromHours('24')).toBe(86_400)
-    expect(sessionTtlFromHours('0.5')).toBe(1800)
+    expect(readSessionTtlSeconds('24')).toBe(86_400)
+    expect(readSessionTtlSeconds('0.5')).toBe(1800)
   })
 
   it.each(['0', '-1', 'abc', '0.0001', '1e10'])('refuses %s, which would never expire, expire at once, or overflow a date', (raw) => {
-    expect(() => sessionTtlFromHours(raw)).toThrow(/BRAID_SESSION_TTL_HOURS/)
+    expect(() => readSessionTtlSeconds(raw)).toThrow(/BRAID_SESSION_TTL_HOURS/)
   })
 })

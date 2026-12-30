@@ -12,13 +12,12 @@ export const DEFAULT_SESSION_TTL_SECONDS = 7 * 24 * 3600
 const MAX_SESSION_TTL_SECONDS = 10 * 365 * 24 * 3600
 
 /**
- * A session lifetime in seconds from an operator's hours, such as `BRAID_SESSION_TTL_HOURS`.
- * Undefined when unset, to keep the store's default.
+ * A session lifetime in seconds from `BRAID_SESSION_TTL_HOURS`, a week when unset.
  * Bounded both ways, so a typo cannot make sessions last forever or expire before anyone uses them.
  */
-export function sessionTtlFromHours(raw: string | undefined): number | undefined {
+export function readSessionTtlSeconds(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === '')
-    return undefined
+    return DEFAULT_SESSION_TTL_SECONDS
   const seconds = Math.round(Number(raw) * 3600)
   if (!Number.isSafeInteger(seconds) || seconds < 60 || seconds > MAX_SESSION_TTL_SECONDS)
     throw new Error(`BRAID_SESSION_TTL_HOURS must be a number of hours from one minute to ten years, not "${raw}".`)
@@ -60,7 +59,7 @@ export interface ResolvedSession {
  * A hosted deployment swaps the file-backed impl for a shared store, such as Redis or Postgres, behind this interface.
  */
 export interface SessionStore {
-  /** Every session expires, after the store's own lifetime unless `ttlSeconds` asks for a shorter one. */
+  /** Every session expires, after the store's own lifetime unless `ttlSeconds` names another. */
   issue: (userId: UserId, options?: { ttlSeconds?: number }) => Promise<IssuedSession>
   resolve: (token: string) => Promise<ResolvedSession | null>
   revoke: (token: string) => Promise<void>
