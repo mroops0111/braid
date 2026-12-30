@@ -357,6 +357,7 @@ export async function composeFsAppWithRegistry(
           clientId: loginMode.clientId,
           clientSecret: loginMode.clientSecret,
           redirectUri: `${apiUrl}/auth/oidc/callback`,
+          extraScopes: loginMode.extraScopes,
         })]
       : loginMode.kind === 'google' && googleOAuth
         ? [googleOAuth]
