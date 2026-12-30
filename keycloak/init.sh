@@ -72,11 +72,12 @@ upsert_client "$MCP_CLIENT" \
   -s 'attributes."standard.token.exchange.enabled"=true'
 
 # hostedDomain narrows Google to one workspace domain.
-# Left empty, BRAID_ALLOWED_DOMAINS is the only thing narrowing it.
+# Left empty, any Google account can sign in.
 if $KC get identity-provider/instances/google -r "$REALM" >/dev/null 2>&1; then
   $KC update identity-provider/instances/google -r "$REALM" \
     -s "config.clientId=$BRAID_GOOGLE_CLIENT_ID" \
-    -s "config.clientSecret=$BRAID_GOOGLE_CLIENT_SECRET"
+    -s "config.clientSecret=$BRAID_GOOGLE_CLIENT_SECRET" \
+    -s "config.hostedDomain=${GOOGLE_HOSTED_DOMAIN:-}"
   echo "Updated Google identity provider."
 else
   $KC create identity-provider/instances -r "$REALM" \

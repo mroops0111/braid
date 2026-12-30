@@ -66,10 +66,9 @@ export const shell = {
   // Login gate.
   login: {
     title: 'Sign in to Braid',
-    description: 'Sign in with an invited account, or one whose email is on the allowlist.',
+    description: 'Sign in with the account your organization gave access to.',
     checkingServer: 'Checking server…',
     redirecting: 'Redirecting…',
-    signInWithGoogle: 'Sign in with Google',
     // Shown when the server signs people in through an identity provider.
     // Which one is the deployment's business, so the label says none.
     signIn: 'Sign in',

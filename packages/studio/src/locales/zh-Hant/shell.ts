@@ -60,10 +60,9 @@ const shell: typeof en = {
   },
   login: {
     title: '登入 Braid',
-    description: '請使用已受邀、或電子郵件在允許清單中的帳號登入。',
+    description: '請使用貴組織已授權的帳號登入。',
     checkingServer: '正在檢查伺服器…',
     redirecting: '正在轉址…',
-    signInWithGoogle: '使用 Google 登入',
     // Shown where the server hands sign-in to an identity provider.
     // Which one is the deployment's decision, so the label names none.
     signIn: '登入',

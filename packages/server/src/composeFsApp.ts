@@ -31,8 +31,8 @@ import { parseBoolEnv } from './infrastructure/_shared/env.js'
 import { originOf, withoutTrailingSlash } from './infrastructure/_shared/urls.js'
 import { AgentCredentialBroker } from './infrastructure/agent/AgentCredentialBroker.js'
 import { SecretAgentCredentialStore } from './infrastructure/agent/SecretAgentCredentialStore.js'
-import { AccessPolicy } from './infrastructure/auth/AccessPolicy.js'
-import { chooseLoginMode } from './infrastructure/auth/loginMode.js'
+import { InitialRolePolicy } from './infrastructure/auth/InitialRolePolicy.js'
+import { assertNoRetiredAccessSettings, chooseLoginMode } from './infrastructure/auth/loginMode.js'
 import { FsSessionStore, readSessionTtlSeconds } from './infrastructure/auth/SessionStore.js'
 import { FsBatchPlanRepository } from './infrastructure/batch/FsBatchPlanRepository.js'
 import { FsEmbeddingRepository } from './infrastructure/embedding/FsEmbeddingRepository.js'
@@ -276,13 +276,11 @@ export async function composeFsAppWithRegistry(
   const googleClientId = process.env.BRAID_GOOGLE_CLIENT_ID
   const googleClientSecret = process.env.BRAID_GOOGLE_CLIENT_SECRET
   const googleRedirect = process.env.BRAID_GOOGLE_REDIRECT_URI ?? `${apiUrl}/oauth/google/callback`
-  const googleLoginRedirect = process.env.BRAID_GOOGLE_LOGIN_REDIRECT_URI ?? `${apiUrl}/auth/google/callback`
   const googleOAuth = googleClientId && googleClientSecret
     ? new GoogleOAuth({
       clientId: googleClientId,
       clientSecret: googleClientSecret,
       redirectUri: googleRedirect,
-      loginRedirectUri: googleLoginRedirect,
     })
     : undefined
 
@@ -307,27 +305,14 @@ export async function composeFsAppWithRegistry(
   // Auth state.
   // Both files live next to `users.json` under `${BRAID_HOME}`, never inside a workspace,
   // because access control is host state, not a workspace artifact.
-  // AccessPolicy reads env at construct time.
+  // The admin roster is read from env once here.
   // Production deployments restart on config changes, so reading once is fine.
   const sessionStore = new FsSessionStore(
     join(braidHome, 'sessions.json'),
     { ttlSeconds: readSessionTtlSeconds(process.env.BRAID_SESSION_TTL_HOURS) },
   )
-  const accessPolicyConfig: {
-    allowedDomains?: readonly string[]
-    allowedEmails?: readonly string[]
-    adminEmails?: readonly string[]
-  } = {}
-  const allowedDomains = parseCsv(process.env.BRAID_ALLOWED_DOMAINS)
-  if (allowedDomains)
-    accessPolicyConfig.allowedDomains = allowedDomains
-  const allowedEmails = parseCsv(process.env.BRAID_ALLOWED_EMAILS)
-  if (allowedEmails)
-    accessPolicyConfig.allowedEmails = allowedEmails
   const adminEmails = parseCsv(process.env.BRAID_ADMIN_EMAILS)
-  if (adminEmails)
-    accessPolicyConfig.adminEmails = adminEmails
-  const accessPolicy = new AccessPolicy(join(braidHome, 'access.json'), accessPolicyConfig)
+  const initialRolePolicy = new InitialRolePolicy(join(braidHome, 'access.json'), adminEmails ? { adminEmails } : {})
   // Boot, part one, provision host identity, who may use this server.
   const studioUrl = process.env.BRAID_STUDIO_URL ?? 'http://localhost:5173'
   // Local trust is the default.
@@ -336,9 +321,10 @@ export async function composeFsAppWithRegistry(
   // and a dev pulling from Drive should not hit Login on every reload.
   const locallyTrusted = parseBoolEnv(process.env.BRAID_LOCAL_TRUST, true)
   assertLocalTrustIsLocal(locallyTrusted, studioUrl)
+  assertNoRetiredAccessSettings(process.env)
   const authMode = locallyTrusted ? localTrust : authenticated
-  // Local trust seeds `local-user`, authenticated mode syncs the login allowlist.
-  await authMode.provision({ userRegistry, accessPolicy })
+  // Local trust seeds `local-user`.
+  await authMode.provision({ userRegistry })
   // The reactor is an autonomous component, so it seeds its own service account.
   // Its kind=service rides onto every proposal it submits, so the HITL views classify it without a read-time lookup.
   await ensureServiceAccount(userRegistry, REACTOR_USER_ID, 'Reactor')
@@ -347,12 +333,8 @@ export async function composeFsAppWithRegistry(
   // Unset leaves Braid exactly as it was.
   const oidcIssuer = process.env.BRAID_OIDC_ISSUER
   const oidcAudience = process.env.BRAID_OIDC_AUDIENCE ?? apiUrl
-  // One way in, never two.
-  // An authorization server displaces the Google client rather than joining it,
-  // so a person has one identity whichever door they use, and Google is configured once at the issuer instead of twice.
-  // Without an issuer this falls back to the Google client,
-  // which is what a laptop install and a small deployment run on.
-  const loginMode = chooseLoginMode(process.env, { googleConfigured: googleOAuth !== undefined })
+  // Browser sign-in goes through the authorization server only, so it alone decides who may sign in.
+  const loginMode = chooseLoginMode(process.env)
   const loginProviders: LoginProvider[]
     = loginMode.kind === 'oidc'
       ? [new OidcLoginProvider({
@@ -362,9 +344,7 @@ export async function composeFsAppWithRegistry(
           redirectUri: `${apiUrl}/auth/oidc/callback`,
           extraScopes: loginMode.extraScopes,
         })]
-      : loginMode.kind === 'google' && googleOAuth
-        ? [googleOAuth]
-        : []
+      : []
   if (loginMode.kind === 'none' && authMode.requiresAuth)
     console.warn(`[braid] Nobody can sign in. ${loginMode.reason}`)
 
@@ -381,7 +361,7 @@ export async function composeFsAppWithRegistry(
   const accessTokenVerifiers = [
     runTokens,
     ...(oidcIssuer
-      ? [new OidcTokenVerifier({ issuer: oidcIssuer, audience: oidcAudience, userRegistry, accessPolicy })]
+      ? [new OidcTokenVerifier({ issuer: oidcIssuer, audience: oidcAudience, userRegistry })]
       : []),
   ]
 
@@ -651,7 +631,7 @@ export async function composeFsAppWithRegistry(
     userRegistry,
     workspaceRegistry: registry,
     sessionStore,
-    accessPolicy,
+    initialRolePolicy,
     studioUrl,
     ...(accessTokenVerifiers.length > 0 ? { accessTokenVerifiers } : {}),
     outputGate,

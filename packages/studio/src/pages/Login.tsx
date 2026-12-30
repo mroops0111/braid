@@ -16,8 +16,8 @@ interface LoginPageProps {
  * Gate shown when the remote server requires authentication, and the Studio has no Bearer token.
  *
  * Single-button flow.
- * Click "Sign in with Google", the server returns a consent URL, and the browser navigates there.
- * Google calls the server callback, which redirects back here, with `#token=<value>` or `#auth-error=<value>`.
+ * Click "Sign in", the server returns its authorization server's URL, and the browser navigates there.
+ * The authorization server calls the server callback, which redirects back here, with `#token=<value>` or `#auth-error=<value>`.
  * The hash is consumed by `consumeOAuthRedirect` in App.tsx, before this page is rendered.
  */
 export function LoginPage({ initialError }: LoginPageProps) {
@@ -35,7 +35,7 @@ export function LoginPage({ initialError }: LoginPageProps) {
     setError(null)
     try {
       const returnTo = window.location.origin + window.location.pathname
-      // The server names its provider, so Studio never assumes Google.
+      // The server names its provider, so Studio never assumes one.
       const provider = config?.loginProvider
       if (!provider)
         throw new Error('This server has no sign-in configured.')
@@ -76,12 +76,9 @@ export function LoginPage({ initialError }: LoginPageProps) {
                 >
                   {starting
                     ? t('shell.login.redirecting')
-                    // Google is Braid's own client, so the button can name it.
-                    // Any other provider is the deployment's to name,
+                    // The provider is the deployment's to name,
                     // and guessing would put the wrong logo on the door.
-                    : config.loginProvider === 'google'
-                      ? t('shell.login.signInWithGoogle')
-                      : t('shell.login.signIn')}
+                    : t('shell.login.signIn')}
                 </Button>
               )
             : (

@@ -1,6 +1,7 @@
 import type { WorkspaceService } from '@braidhq/core'
 import type { WorkspaceId as WorkspaceIdType, WorkspaceRole as WorkspaceRoleType } from '@braidhq/schema'
-import type { AccessPolicy } from '../infrastructure/auth/AccessPolicy.js'
+import type { InitialRolePolicy } from '../infrastructure/auth/InitialRolePolicy.js'
+import type { SessionStore } from '../infrastructure/auth/SessionStore.js'
 import type { UserRegistryFile } from '../infrastructure/users/UserRegistryFile.js'
 import type { WorkspaceRegistryFile } from '../infrastructure/workspace/WorkspaceRegistryFile.js'
 import { NotFoundError, ValidationError } from '@braidhq/core'
@@ -52,9 +53,10 @@ const UserListResponse = z.object({
 
 export interface AdminRouterDeps {
   userRegistry: UserRegistryFile
-  accessPolicy: AccessPolicy
+  initialRolePolicy: InitialRolePolicy
   workspaceRegistry: WorkspaceRegistryFile
   workspaceService: WorkspaceService
+  sessionStore: SessionStore
 }
 
 const listInvitesRoute = createRoute({
@@ -79,7 +81,7 @@ const addInviteRoute = createRoute({
   method: 'post',
   path: '/invites',
   operationId: 'addInvite',
-  summary: 'Invite an email to sign in via Google OAuth. Admin only.',
+  summary: 'Set the server role a person starts with when they first sign in. Admin only.',
   tags: ['admin'],
   request: { body: { content: { 'application/json': { schema: InviteDraft } } } },
   responses: {
@@ -187,13 +189,13 @@ export function createAdminRouter(deps: AdminRouterDeps): OpenAPIHono {
   router.use('*', requireServerCapability('server.manage', deps.userRegistry))
 
   router.openapi(listInvitesRoute, async (context) => {
-    const items = await deps.accessPolicy.listInvites()
+    const items = await deps.initialRolePolicy.listInvites()
     return context.json({ items }, 200)
   })
 
   router.openapi(addInviteRoute, async (context) => {
     const draft = context.req.valid('json')
-    const created = await deps.accessPolicy.addInvite({
+    const created = await deps.initialRolePolicy.addInvite({
       email: draft.email,
       ...(draft.serverRole ? { serverRole: draft.serverRole } : {}),
     })
@@ -202,7 +204,7 @@ export function createAdminRouter(deps: AdminRouterDeps): OpenAPIHono {
 
   router.openapi(revokeInviteRoute, async (context) => {
     const { email } = context.req.valid('param')
-    await deps.accessPolicy.removeInvite(email)
+    await deps.initialRolePolicy.removeInvite(email)
     return context.body(null, 204)
   })
 
@@ -260,14 +262,13 @@ export function createAdminRouter(deps: AdminRouterDeps): OpenAPIHono {
         { 'Content-Type': 'application/problem+json' },
       )
     }
-    // Revoke persistent sign-in approval alongside the user record,
-    // so the same email can't sneak back in at the next /auth/google, without a fresh invite from an admin.
-    // Read the user first to grab their email, tolerated when missing for idempotency.
+    // Ends the person's sessions here, but does not keep them out.
+    // The authorization server decides that, and their next sign-in creates a fresh record.
+    // Tolerated when missing, for idempotency.
     const existing = await deps.userRegistry.get(userId)
     if (existing?.kind === 'service')
       throw new ValidationError(serviceAccountRefusal(userId))
-    if (existing?.email)
-      await deps.accessPolicy.revokeApproval(existing.email)
+    await deps.sessionStore.revokeAllForUser(userId)
     await deps.userRegistry.delete(userId)
     return context.body(null, 204)
   })

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { SystemClock } from '@braidhq/core'
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
-import { AccessPolicy } from '../../src/infrastructure/auth/AccessPolicy.js'
+import { InitialRolePolicy } from '../../src/infrastructure/auth/InitialRolePolicy.js'
 import { FsSessionStore } from '../../src/infrastructure/auth/SessionStore.js'
 import { UserRegistryFile } from '../../src/infrastructure/users/UserRegistryFile.js'
 import { errorHandler } from '../../src/middleware/error.js'
@@ -23,14 +23,12 @@ async function appWith(options: { trustedOrigins?: readonly string[], sessionTtl
   const { sessionTtlSeconds, ...routerOptions } = options
   const dir = await mkdtemp(join(tmpdir(), 'auth-router-'))
   const sessionStore = new FsSessionStore(join(dir, 'sessions.json'), sessionTtlSeconds === undefined ? {} : { ttlSeconds: sessionTtlSeconds })
-  const accessPolicy = new AccessPolicy(join(dir, 'access.json'))
-  await accessPolicy.addInvite({ email: 'alice@example.com' })
   const app = new Hono()
   app.onError(errorHandler)
   app.route('/auth', createAuthRouter({
     clock: new SystemClock(),
     sessionStore,
-    accessPolicy,
+    initialRolePolicy: new InitialRolePolicy(join(dir, 'access.json')),
     userRegistry: new UserRegistryFile(join(dir, 'users.json')),
     loginProviders: [provider],
     studioUrl: STUDIO,
