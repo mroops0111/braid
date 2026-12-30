@@ -11,7 +11,7 @@ export type LoginMode =
     readonly issuer: string
     readonly clientId: string
     readonly clientSecret: string
-    /** Asked for beside `openid email profile`, for an issuer that picks an organization or audience by scope. */
+    /** Asked for beside `openid email profile`, for an issuer that picks an organization by scope. */
     readonly extraScopes: readonly string[]
   }
   | { readonly kind: 'google' }
