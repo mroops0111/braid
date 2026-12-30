@@ -123,7 +123,7 @@ describe('OAuth callback', () => {
 
   it('returns a session only to the browsers CORS answers, the dev defaults when none are named', async () => {
     const app = await buildAuthApp()
-    const start = (returnTo: string) => app.request(`/auth/google/start?returnTo=${encodeURIComponent(returnTo)}`)
+    const start = (returnTo: string) => app.request(`/auth/oidc/start?returnTo=${encodeURIComponent(returnTo)}`)
     expect((await start('http://127.0.0.1:4173/')).status).toBe(200)
     expect((await start('https://evil.example/')).status).toBe(400)
   })
