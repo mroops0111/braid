@@ -22,7 +22,6 @@ import {
   ReactorService,
   SourceUnitObservationService,
   Workspace,
-  WorkspaceLock,
   WorkspaceService,
 } from '../../src/index.js'
 
@@ -220,7 +219,6 @@ async function setup(opts: {
     ...(opts.reactorToken ? { reactorToken: async () => opts.reactorToken } : {}),
     digest,
     reactorCycleRepository,
-    workspaceLock: new WorkspaceLock(),
     clock,
     logger: { info() {}, warn() {}, error() {} },
     scheduler,
@@ -375,6 +373,21 @@ describe('ReactorService', () => {
     skillRunner.flushOne()
     await tick(50)
     // All three done. No more started since there's no checkpoint here.
+    expect(skillRunner.startCalls).toHaveLength(3)
+  })
+
+  it('holds a second sync until the first cycle ends, so the two never dispatch side by side', async () => {
+    const { workspace, eventBus, skillRunner } = await setup({ hasCheckpoint: false })
+    skillRunner.controlled = true
+    emitSync(eventBus, workspace.id, 'issues')
+    emitSync(eventBus, workspace.id, 'issues')
+    await tick(50)
+    expect(skillRunner.startCalls).toHaveLength(1)
+    for (let i = 0; i < 3; i++) {
+      skillRunner.flushOne()
+      await tick(50)
+    }
+    // The second cycle saw the units the first one recorded, so it found nothing left to do.
     expect(skillRunner.startCalls).toHaveLength(3)
   })
 

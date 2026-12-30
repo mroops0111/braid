@@ -500,7 +500,6 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
       ...(options.reactorToken ? { reactorToken: options.reactorToken } : {}),
       digest: sourceUnitDigest,
       reactorCycleRepository,
-      workspaceLock,
       clock,
       logger: createLogger('reactor'),
       scheduler: new SystemScheduler(),
