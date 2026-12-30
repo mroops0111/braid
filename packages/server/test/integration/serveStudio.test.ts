@@ -272,6 +272,7 @@ describe('local trust on a reachable deployment', () => {
     await expect(composeFsApp({ braidHome })).rejects.toThrow(/BRAID_LOCAL_TRUST/)
   })
 
+  // Here because local trust seeds users.json at boot, which is what makes "before it writes anything" observable.
   it('refuses to boot while a retired allow list is set, before it writes anything', async () => {
     process.env.BRAID_ALLOWED_DOMAINS = 'example.com'
     try {
