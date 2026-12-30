@@ -11,6 +11,8 @@ export interface OidcLoginProviderOptions {
   readonly clientSecret: string
   /** Where the issuer sends the browser back, registered with it. */
   readonly redirectUri: string
+  /** Asked for after `openid email profile`, such as the scope that picks an organization at the issuer. */
+  readonly extraScopes?: readonly string[]
   readonly fetch?: typeof globalThis.fetch
 }
 
@@ -50,7 +52,7 @@ export class OidcLoginProvider implements LoginProvider {
     url.searchParams.set('response_type', 'code')
     url.searchParams.set('client_id', this.options.clientId)
     url.searchParams.set('redirect_uri', this.options.redirectUri)
-    url.searchParams.set('scope', 'openid email profile')
+    url.searchParams.set('scope', ['openid', 'email', 'profile', ...(this.options.extraScopes ?? [])].join(' '))
     url.searchParams.set('state', input.state)
     url.searchParams.set('code_challenge', await pkceChallenge(input.codeVerifier))
     url.searchParams.set('code_challenge_method', 'S256')

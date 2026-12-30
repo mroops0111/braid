@@ -46,6 +46,7 @@ services:
       BRAID_OIDC_ISSUER: ${BRAID_OIDC_ISSUER:-}
       BRAID_OIDC_CLIENT_ID: ${BRAID_OIDC_CLIENT_ID:-}
       BRAID_OIDC_CLIENT_SECRET: ${BRAID_OIDC_CLIENT_SECRET:-}
+      BRAID_OIDC_SCOPES: ${BRAID_OIDC_SCOPES:-}
       # BRAID_OIDC_AUDIENCE is absent on purpose.
       # It defaults to the API url, and an empty value would not read as unset.
       # server: the MCP endpoint's own client at that issuer.

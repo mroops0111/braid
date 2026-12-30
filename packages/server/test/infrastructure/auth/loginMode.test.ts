@@ -14,7 +14,16 @@ describe('chooseLoginMode', () => {
       issuer: 'https://as.example.com',
       clientId: 'braid',
       clientSecret: 'shh',
+      extraScopes: [],
     })
+  })
+
+  it('reads extra scopes as a space-separated list, for an issuer that routes sign-in by scope', () => {
+    const mode = chooseLoginMode(
+      { ...OIDC, BRAID_OIDC_SCOPES: ' urn:zitadel:iam:org:id:42   offline_access ' },
+      { googleConfigured: false },
+    )
+    expect(mode.kind === 'oidc' && mode.extraScopes).toEqual(['urn:zitadel:iam:org:id:42', 'offline_access'])
   })
 
   it('falls back to Google only when no authorization server is named', () => {
