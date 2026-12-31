@@ -124,7 +124,7 @@ const workspace: typeof en = {
     copySecretOnce: '請立即將這組密鑰複製到 {provider}。它只會顯示一次。',
     languageTitle: '語言',
     languageUnset: '未設定',
-    languageHint: '執行時撰寫說明、問題與回答所用的語言。與程式碼對應的名稱維持原樣。未設定時照原本的方式撰寫。',
+    languageHint: '執行時以此語言撰寫說明、問題與回答。與程式碼對應的名稱維持原樣。未設定時照原本的方式撰寫。',
     autoJoinTitle: '自動接納登入者',
     autoJoinHint: '能登入這台伺服器的人都會以唯讀訪客身分加入。開啟時也會加入已註冊的使用者。',
     membersTitle: '成員',
