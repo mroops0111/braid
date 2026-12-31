@@ -6,7 +6,7 @@ import type {
   ModelSnapshot,
   TagMeta,
 } from '@braidhq/schema'
-import type { ListCommitsOptions, Workspace, WorkspaceHistory } from '../../src/index.js'
+import type { ListCommitsOptions, ModelSerializer, Workspace, WorkspaceHistory } from '../../src/index.js'
 import { T0 } from '@braidhq/test-utils'
 import { vi } from 'vitest'
 
@@ -29,4 +29,11 @@ export class SpyWorkspaceHistory implements WorkspaceHistory {
   readonly tag = vi.fn(async (): Promise<TagMeta> => ({ name: '', sha: ZERO_SHA, createdAt: T0 }))
   readonly listTags = vi.fn(async (): Promise<readonly TagMeta[]> => [])
   readonly deleteTag = vi.fn(async (): Promise<void> => {})
+}
+
+/** Spy double for `ModelSerializer`, which a commit needs beside the history. */
+export class SpySerializer implements ModelSerializer {
+  readonly write = vi.fn(async (_workspace: Workspace, _snapshot: ModelSnapshot): Promise<void> => {})
+  readonly read = vi.fn(async (): Promise<ModelSnapshot | null> => null)
+  readonly exists = vi.fn(async (): Promise<boolean> => false)
 }

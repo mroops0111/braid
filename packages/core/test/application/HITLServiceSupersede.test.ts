@@ -1,5 +1,5 @@
 import type { SkillRunId, SourceId, SourceUnitSha } from '@braidhq/schema'
-import type { ModelSerializer, SkillRegistry, SourceUnitDigest, Workspace } from '../../src/index.js'
+import type { SkillRegistry, SourceUnitDigest, Workspace } from '../../src/index.js'
 import { FixedClock, inertRunRepository, makeProposal, makeRunRecord, makeSkillManifest, makeWorkspace, mintTestId } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import {
@@ -9,16 +9,10 @@ import {
   InMemoryWorkspaceRepository,
 } from '../../src/in-memory.js'
 import { ConflictError, HITLService, ModelValidationService, PluginRegistry, WorkspaceService } from '../../src/index.js'
-import { SpyWorkspaceHistory } from '../helpers/doubles.js'
+import { SpySerializer, SpyWorkspaceHistory } from '../helpers/doubles.js'
 
 const SOURCE = 'docs' as SourceId
 const NEW_RUN = 'skill-run-new' as SkillRunId
-
-const inertSerializer: ModelSerializer = {
-  write: async () => {},
-  read: async () => null,
-  exists: async () => false,
-}
 
 class FixedDigest implements SourceUnitDigest {
   async computeSha(): Promise<SourceUnitSha> {
@@ -30,7 +24,7 @@ async function setup(options: { restatesUnit?: boolean } = {}) {
   const extract = makeSkillManifest({ id: 'extract', restatesUnit: options.restatesUnit ?? true })
   const skillRegistry: SkillRegistry = {
     list: async () => [extract],
-    find: async () => extract,
+    find: async (_workspace, skillId) => skillId === extract.id ? extract : undefined,
     get: async () => extract,
   }
   const history = new SpyWorkspaceHistory()
@@ -54,7 +48,7 @@ async function setup(options: { restatesUnit?: boolean } = {}) {
     sourceUnitDigest: new FixedDigest(),
     skillRegistry,
     history,
-    modelSerializer: inertSerializer,
+    modelSerializer: new SpySerializer(),
   })
   return { service, proposalRepository, history, workspaceId: workspace.id }
 }

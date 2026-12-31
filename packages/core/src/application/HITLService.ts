@@ -203,8 +203,10 @@ export class HITLService {
       ...(submitter?.kind ? { ownerKind: submitter.kind } : {}),
     })
     return this.withLockedWorkspace(submission.workspaceId, async (workspace) => {
+      const superseded = await this.proposalsRetiredBy(workspace, proposal)
       await this.deps.proposalRepository.save(proposal)
-      const superseded = await this.supersedeOlderProposals(workspace, proposal)
+      for (const older of superseded)
+        await this.deps.proposalRepository.save(older)
       // Submit commits so collaborators see the artefact via `git pull`.
       // Attribution stays generic until account management lands.
       await this.commitWorkspaceChange(workspace, {
@@ -227,19 +229,18 @@ export class HITLService {
   }
 
   /**
-   * Retire the pending proposals this one repeats, so a document re-read after each change leaves one proposal waiting.
-   * Run under the workspace lock its caller holds, so two submits cannot each supersede the other.
+   * The pending proposals this one repeats, marked superseded, so a document re-read after each change leaves one proposal waiting.
+   * Read under the workspace lock its caller holds, so two submits cannot each supersede the other.
+   * The skill is looked up only when something would be retired, since that reads every skill file.
    * Studio refreshes on the submit's own `proposal.created`, so the retired ones need no event of their own.
    */
-  private async supersedeOlderProposals(workspace: Workspace, newer: Proposal): Promise<Proposal[]> {
-    const skill = await this.deps.skillRegistry?.find(workspace, newer.generatedBy)
-    if (!skill?.braidFields.restatesUnit)
-      return []
+  private async proposalsRetiredBy(workspace: Workspace, newer: Proposal): Promise<Proposal[]> {
     const pending = await this.deps.proposalRepository.list({ workspaceId: newer.workspaceId, statuses: ['pending'] })
-    const superseded = proposalsSupersededBy(newer, pending).map(older => older.markSuperseded(newer.id))
-    for (const older of superseded)
-      await this.deps.proposalRepository.save(older)
-    return superseded
+    const repeated = proposalsSupersededBy(newer, pending)
+    if (repeated.length === 0)
+      return []
+    const skill = await this.deps.skillRegistry?.find(workspace, newer.generatedBy)
+    return skill?.braidFields.restatesUnit ? repeated.map(older => older.markSuperseded(newer.id)) : []
   }
 
   /** Candidates are only validated at answer time, since each picks a different op set. */
