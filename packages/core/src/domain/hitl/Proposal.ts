@@ -90,7 +90,8 @@ export class Proposal {
 
   private requireStatus(expectedStatus: ProposalStatus): void {
     if (this.data.status !== expectedStatus) {
-      throw new ConflictError(`Proposal "${this.data.id}" is ${this.data.status}, not ${expectedStatus}`)
+      const replacement = this.data.supersededBy ? `, replaced by "${this.data.supersededBy}"` : ''
+      throw new ConflictError(`Proposal "${this.data.id}" is ${this.data.status}${replacement}, not ${expectedStatus}`)
     }
   }
 }

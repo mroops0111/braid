@@ -414,6 +414,7 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
     ...(options.history ? { history: options.history } : {}),
     ...(options.modelSerializer ? { modelSerializer: options.modelSerializer } : {}),
     ...(options.userDirectory ? { userDirectory: options.userDirectory } : {}),
+    ...(options.skillRegistry ? { skillRegistry: options.skillRegistry } : {}),
   })
   const proposalDraftService = new ProposalDraftService({
     hitlService,

@@ -22,6 +22,7 @@ import type { RunSubmissionRule } from '../domain/hitl/runSubmission.js'
 import type { ModelRepository } from '../domain/model/ModelRepository.js'
 import type { ModelSerializer } from '../domain/model/ModelSerializer.js'
 import type { RunRepository } from '../domain/skill/RunRepository.js'
+import type { SkillRegistry } from '../domain/skill/SkillRegistry.js'
 import type { SourceUnitDigest } from '../domain/source/SourceUnitDigest.js'
 import type { UserDirectory } from '../domain/users/UserDirectory.js'
 import type { Workspace } from '../domain/workspace/Workspace.js'
@@ -60,6 +61,8 @@ export interface HITLServiceDeps {
   unitLister?: UnitLister
   sourceUnitDigest?: SourceUnitDigest
   eventBus?: WorkspaceEventBus
+  /** Says which skills restate a document. Absent, no proposal replaces another. */
+  skillRegistry?: SkillRegistry
   // Both required together. Absence makes the commit hook a no-op.
   history?: WorkspaceHistory
   modelSerializer?: ModelSerializer
@@ -201,7 +204,7 @@ export class HITLService {
     })
     return this.withLockedWorkspace(submission.workspaceId, async (workspace) => {
       await this.deps.proposalRepository.save(proposal)
-      const superseded = await this.supersedeOlderProposals(proposal)
+      const superseded = await this.supersedeOlderProposals(workspace, proposal)
       // Submit commits so collaborators see the artefact via `git pull`.
       // Attribution stays generic until account management lands.
       await this.commitWorkspaceChange(workspace, {
@@ -226,8 +229,12 @@ export class HITLService {
   /**
    * Retire the pending proposals this one repeats, so a document re-read after each change leaves one proposal waiting.
    * Run under the workspace lock its caller holds, so two submits cannot each supersede the other.
+   * Studio refreshes on the submit's own `proposal.created`, so the retired ones need no event of their own.
    */
-  private async supersedeOlderProposals(newer: Proposal): Promise<Proposal[]> {
+  private async supersedeOlderProposals(workspace: Workspace, newer: Proposal): Promise<Proposal[]> {
+    const skill = await this.deps.skillRegistry?.find(workspace, newer.generatedBy)
+    if (!skill?.braidFields.restatesUnit)
+      return []
     const pending = await this.deps.proposalRepository.list({ workspaceId: newer.workspaceId, statuses: ['pending'] })
     const superseded = proposalsSupersededBy(newer, pending).map(older => older.markSuperseded(newer.id))
     for (const older of superseded)
@@ -324,8 +331,10 @@ export class HITLService {
   }
 
   async rejectProposal(proposalId: ProposalId, reason: string, userId: UserId): Promise<Proposal> {
-    const proposal = await this.deps.proposalRepository.load(proposalId)
-    return this.withLockedWorkspace(proposal.workspaceId, async (workspace) => {
+    // Outer load discovers the workspace for the lock key. The inner load is the authoritative read post-lock.
+    const initial = await this.deps.proposalRepository.load(proposalId)
+    return this.withLockedWorkspace(initial.workspaceId, async (workspace) => {
+      const proposal = await this.deps.proposalRepository.load(proposalId)
       const rejected = proposal.markRejected(userId, this.deps.clock.now())
       await this.deps.proposalRepository.save(rejected)
       await this.commitWorkspaceChange(workspace, {

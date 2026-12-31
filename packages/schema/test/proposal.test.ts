@@ -15,7 +15,7 @@ import {
 const validNewGraphNode = { type: 'command', name: 'voidTask' }
 
 describe('ProposalStatus', () => {
-  it('has 3 states', () => {
+  it('has 4 states', () => {
     expect(ProposalStatus.options).toEqual(['pending', 'applied', 'rejected', 'superseded'])
   })
 })

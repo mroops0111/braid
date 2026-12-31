@@ -1,4 +1,4 @@
-import type { ProposalId, SourceId, SourceUnit, SourceUnitSha, WorkspaceId } from '@braidhq/schema'
+import type { ProposalId, SourceId, SourceUnit, SourceUnitSha, UserId, WorkspaceId } from '@braidhq/schema'
 import { makeProposal } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
 import { proposalsSupersededBy } from '../../../src/index.js'
@@ -45,6 +45,12 @@ describe('proposalsSupersededBy', () => {
     const otherSkill = makeProposal(ws, { id: 'p-2', skillRunId: 'run-1', generatedBy: 'derive', sourceUnits: [unit('a.md')] })
     const applied = makeProposal(ws, { id: 'p-3', skillRunId: 'run-1', status: 'applied', sourceUnits: [unit('a.md')] })
     expect(proposalsSupersededBy(newer, [human, otherSkill, applied])).toEqual([])
+  })
+
+  // An owner cannot see another's proposal, so theirs would leave the queue with nothing to follow.
+  it('leaves a proposal another owner\'s run filed', () => {
+    const theirs = makeProposal(ws, { id: 'p-1', skillRunId: 'run-1', owner: 'u-other' as UserId, sourceUnits: [unit('a.md')] })
+    expect(proposalsSupersededBy(newer, [theirs])).toEqual([])
   })
 
   // Applying it is what closes a question a person answered, so dropping it would leave the answer hanging.

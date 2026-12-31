@@ -4,11 +4,13 @@ import type { Proposal } from './Proposal.js'
 /**
  * The pending proposals a newly filed one replaces.
  *
- * A run re-reads a document when it changes, and files a proposal saying everything about that document again.
+ * A skill that restates a document files a proposal saying everything about it again whenever it changes.
  * The older proposal still waiting then repeats it, and reviewing both would apply the same changes twice.
+ * Whether the skill restates is its own declaration, so the caller asks only for a skill that makes it.
  *
  * Kept narrow, so nothing a person might still want is dropped:
  * - both were filed by runs of the same skill, never by a person
+ * - both belong to the same owner, since an owner cannot see another's proposal, and theirs would vanish unexplained
  * - both were drawn from exactly one unit, the same one, since a proposal from several units carries work the newer one may not repeat
  * - the older one resolves no clarification, since applying it is what closes an answered question
  */
@@ -22,6 +24,7 @@ export function proposalsSupersededBy(newer: Proposal, candidates: readonly Prop
       && older.status === 'pending'
       && older.skillRunId !== undefined
       && older.generatedBy === newer.generatedBy
+      && older.owner === newer.owner
       && older.clarificationId === undefined
       && olderUnit !== undefined
       && olderUnit.sourceId === unit.sourceId

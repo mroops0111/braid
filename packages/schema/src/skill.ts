@@ -367,6 +367,12 @@ export const BraidSkillExtension = z.object({
   allowedRoles: z.array(WorkspaceRole).min(1).default(['owner', 'maintainer']),
   // Checked when the run exits, with the gap handed back for one more turn.
   output: SkillOutputContract.optional(),
+  /**
+   * Each proposal says everything about the one source unit it read, not only what changed since the last one.
+   * Set, a proposal it files replaces the older pending one its runs filed from that unit, which repeats it.
+   * Absent, older proposals stay, since they may carry work the newer one leaves out.
+   */
+  restatesUnit: z.boolean().optional(),
 })
 export type BraidSkillExtension = z.infer<typeof BraidSkillExtension>
 
