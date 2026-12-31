@@ -1,7 +1,6 @@
 import type {
   ClarificationCandidateId,
   ClarificationId,
-  ModelSnapshot,
   NodeId,
   NodeStatus,
   NodeTypeId,
@@ -11,10 +10,9 @@ import type {
   UserId,
   WorkspaceId,
 } from '@braidhq/schema'
-import type { ModelSerializer } from '../../src/domain/model/ModelSerializer.js'
 import type { Workspace } from '../../src/index.js'
 import { FixedClock, makeProposal, makeWorkspace, mintTestId, resetTestIds } from '@braidhq/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import {
   InMemoryClarificationRepository,
   InMemoryModelRepository,
@@ -28,16 +26,10 @@ import {
   PluginRegistry,
   WorkspaceService,
 } from '../../src/index.js'
-import { SpyWorkspaceHistory } from '../helpers/doubles.js'
+import { SpySerializer, SpyWorkspaceHistory } from '../helpers/doubles.js'
 
 const userId = 'u-1' as UserId
 const candidateId = 'cc-1' as ClarificationCandidateId
-
-class SpySerializer implements ModelSerializer {
-  readonly write = vi.fn(async (_workspace: Workspace, _snapshot: ModelSnapshot): Promise<void> => {})
-  readonly read = vi.fn(async (): Promise<ModelSnapshot | null> => null)
-  readonly exists = vi.fn(async (): Promise<boolean> => false)
-}
 
 async function setupWithHistory(options: { withHistory?: boolean } = {}) {
   const workspaceRepo = new InMemoryWorkspaceRepository()

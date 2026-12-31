@@ -49,6 +49,8 @@ export interface MakeSkillManifestOptions {
   readonly sourceInput?: boolean
   /** Give it an input fed by answered clarifications, so it reads as the step that consumes them. */
   readonly readsAnswered?: boolean
+  /** Declare that each proposal it files restates the one unit it read. */
+  readonly restatesUnit?: boolean
 }
 
 /**
@@ -73,6 +75,7 @@ export function makeSkillManifestData(opts: MakeSkillManifestOptions = {}): Skil
         ...(opts.category ? { category: opts.category } : {}),
         ...(opts.order !== undefined ? { order: opts.order } : {}),
         ...(opts.hidden ? { hidden: true } : {}),
+        ...(opts.restatesUnit ? { restatesUnit: true } : {}),
         ...(opts.sourceInput || opts.readsAnswered
           ? {
               inputs: [

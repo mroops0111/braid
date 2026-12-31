@@ -22,6 +22,7 @@ import type { RunSubmissionRule } from '../domain/hitl/runSubmission.js'
 import type { ModelRepository } from '../domain/model/ModelRepository.js'
 import type { ModelSerializer } from '../domain/model/ModelSerializer.js'
 import type { RunRepository } from '../domain/skill/RunRepository.js'
+import type { SkillRegistry } from '../domain/skill/SkillRegistry.js'
 import type { SourceUnitDigest } from '../domain/source/SourceUnitDigest.js'
 import type { UserDirectory } from '../domain/users/UserDirectory.js'
 import type { Workspace } from '../domain/workspace/Workspace.js'
@@ -34,6 +35,7 @@ import { ConflictError, ValidationError } from '../domain/errors.js'
 import { Clarification } from '../domain/hitl/Clarification.js'
 import { Proposal, UNNAMED_SKILL_MESSAGE } from '../domain/hitl/Proposal.js'
 import { clarificationSubmission, proposalSubmission } from '../domain/hitl/runSubmission.js'
+import { proposalsSupersededBy } from '../domain/hitl/supersession.js'
 import { newClarificationCandidateId, newClarificationId, newProposalId } from '../domain/ids.js'
 import { runScope } from '../domain/skill/runScope.js'
 import { sourceUnitsForRun } from '../domain/source/sourceUnitsForRun.js'
@@ -59,6 +61,8 @@ export interface HITLServiceDeps {
   unitLister?: UnitLister
   sourceUnitDigest?: SourceUnitDigest
   eventBus?: WorkspaceEventBus
+  /** Says which skills restate a document. Absent, no proposal replaces another. */
+  skillRegistry?: SkillRegistry
   // Both required together. Absence makes the commit hook a no-op.
   history?: WorkspaceHistory
   modelSerializer?: ModelSerializer
@@ -199,12 +203,17 @@ export class HITLService {
       ...(submitter?.kind ? { ownerKind: submitter.kind } : {}),
     })
     return this.withLockedWorkspace(submission.workspaceId, async (workspace) => {
+      const superseded = await this.proposalsRetiredBy(workspace, proposal)
       await this.deps.proposalRepository.save(proposal)
+      for (const older of superseded)
+        await this.deps.proposalRepository.save(older)
       // Submit commits so collaborators see the artefact via `git pull`.
       // Attribution stays generic until account management lands.
       await this.commitWorkspaceChange(workspace, {
         kind: 'proposal-submit',
-        subject: `submitted ${proposal.id}`,
+        subject: superseded.length > 0
+          ? `submitted ${proposal.id}, superseding ${superseded.map(older => older.id).join(', ')}`
+          : `submitted ${proposal.id}`,
         userId: SUBMIT_USER_ID,
         proposalId: proposal.id,
       })
@@ -217,6 +226,21 @@ export class HITLService {
       })
       return proposal
     })
+  }
+
+  /**
+   * The pending proposals this one repeats, marked superseded, so a document re-read after each change leaves one proposal waiting.
+   * Read under the workspace lock its caller holds, so two submits cannot each supersede the other.
+   * The skill is looked up only when something would be retired, since that reads every skill file.
+   * Studio refreshes on the submit's own `proposal.created`, so the retired ones need no event of their own.
+   */
+  private async proposalsRetiredBy(workspace: Workspace, newer: Proposal): Promise<Proposal[]> {
+    const pending = await this.deps.proposalRepository.list({ workspaceId: newer.workspaceId, statuses: ['pending'] })
+    const repeated = proposalsSupersededBy(newer, pending)
+    if (repeated.length === 0)
+      return []
+    const skill = await this.deps.skillRegistry?.find(workspace, newer.generatedBy)
+    return skill?.braidFields.restatesUnit ? repeated.map(older => older.markSuperseded(newer.id)) : []
   }
 
   /** Candidates are only validated at answer time, since each picks a different op set. */
@@ -308,8 +332,10 @@ export class HITLService {
   }
 
   async rejectProposal(proposalId: ProposalId, reason: string, userId: UserId): Promise<Proposal> {
-    const proposal = await this.deps.proposalRepository.load(proposalId)
-    return this.withLockedWorkspace(proposal.workspaceId, async (workspace) => {
+    // Outer load discovers the workspace for the lock key. The inner load is the authoritative read post-lock.
+    const initial = await this.deps.proposalRepository.load(proposalId)
+    return this.withLockedWorkspace(initial.workspaceId, async (workspace) => {
+      const proposal = await this.deps.proposalRepository.load(proposalId)
       const rejected = proposal.markRejected(userId, this.deps.clock.now())
       await this.deps.proposalRepository.save(rejected)
       await this.commitWorkspaceChange(workspace, {

@@ -1,9 +1,10 @@
-import type { AbsolutePath, ClarificationStatus, ProposalStatus, WorkspaceId } from '@braidhq/schema'
+import type { AbsolutePath, WorkspaceId } from '@braidhq/schema'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { ClarificationStatus, ProposalStatus } from '@braidhq/schema'
 
-export const PROPOSAL_STATUSES: readonly ProposalStatus[] = ['pending', 'applied', 'rejected']
-export const CLARIFY_STATUSES: readonly ClarificationStatus[] = ['pending', 'answered', 'applied', 'skipped']
+export const PROPOSAL_STATUSES = ProposalStatus.options
+export const CLARIFY_STATUSES = ClarificationStatus.options
 
 /**
  * Path-prefix containment check. Both inputs must be absolute.
