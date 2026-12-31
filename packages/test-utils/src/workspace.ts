@@ -5,6 +5,7 @@ import type {
   AgentKind,
   FilesystemSourceDescriptor,
   LoaderKind,
+  Locale,
   McpServerConfig,
   ProductManifest,
   SourceDescriptor,
@@ -38,6 +39,7 @@ export interface MakeWorkspaceOptions {
   readonly mcpServers?: readonly McpServerConfig[]
   readonly storage?: StorageDescriptor
   readonly ontologyId?: string
+  readonly language?: Locale
 }
 
 /**
@@ -56,6 +58,7 @@ export function makeWorkspace(opts: MakeWorkspaceOptions = {}): Workspace {
     sources: [...(opts.sources ?? [defaultSource(rootPath)])],
     mcpServers: [...(opts.mcpServers ?? [])],
     storage: opts.storage ?? DEFAULT_STORAGE,
+    ...(opts.language ? { language: opts.language } : {}),
   }
   return new Workspace({
     id: id as WorkspaceId,

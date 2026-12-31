@@ -1,6 +1,7 @@
 import type {
   AbsolutePath,
   FilesystemSourceDescriptor,
+  Locale,
   McpServerConfig,
   McpServerId,
   McpSourceDescriptor,
@@ -31,6 +32,11 @@ export class Workspace {
 
   get productManifest(): ProductManifest {
     return this.data.productManifest
+  }
+
+  /** The language the workspace writes for people in, absent when it names none. */
+  get language(): Locale | undefined {
+    return this.data.productManifest.language
   }
 
   get sources(): readonly SourceDescriptor[] {

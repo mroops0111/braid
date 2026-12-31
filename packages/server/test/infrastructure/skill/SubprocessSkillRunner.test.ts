@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { ClaudeCodeAgentBinding } from '@braidhq/agent-claude-code'
 import {
   type AgentBinding,
+  type AgentSpawnInput,
   ConflictError,
   ServiceUnavailableError,
   SkillManifest,
@@ -82,6 +83,21 @@ async function buildRunner(input: BuildRunnerInput): Promise<BuiltRunner> {
   })
   const workspace = makeWorkspace({ rootPath: input.rootPath })
   return { runner, workspace, invocations, skillRegistry, runRepository, endAll }
+}
+
+/** The real Claude Code binding, letting a test read what the runner handed it. */
+function spyingBinding(onSpawn: (input: AgentSpawnInput) => void): (descriptor: AgentBindingDescriptor) => AgentBinding {
+  return (descriptor) => {
+    const inner = new ClaudeCodeAgentBinding(descriptor)
+    return {
+      descriptor: inner.descriptor,
+      parseLine: (line, now) => inner.parseLine(line, now),
+      resolveSpawn: async (input) => {
+        onSpawn(input)
+        return inner.resolveSpawn(input)
+      },
+    }
+  }
 }
 
 async function makeWorkspaceRoot(): Promise<AbsolutePath> {
@@ -402,18 +418,10 @@ describe('SubprocessSkillRunner', () => {
       rootPath,
       coreGateway: { specUrlFor: (category, form, calls) => `http://localhost:4321/openapi/runs/${category}/${form}/openapi.json?calls=${calls.join(',')}` },
       sequence: [{ stdoutLines: [], exitCode: 0 }, { stdoutLines: [], exitCode: 0 }],
-      buildAgentBinding: (descriptor) => {
-        const inner = new ClaudeCodeAgentBinding(descriptor)
-        return {
-          descriptor: inner.descriptor,
-          parseLine: (line, now) => inner.parseLine(line, now),
-          resolveSpawn: async (input) => {
-            const core = input.mcpServers.find(server => server.id === 'braid-core')
-            gatewayArgs = core?.transport === 'stdio' ? core.args : undefined
-            return inner.resolveSpawn(input)
-          },
-        }
-      },
+      buildAgentBinding: spyingBinding((input) => {
+        const core = input.mcpServers.find(server => server.id === 'braid-core')
+        gatewayArgs = core?.transport === 'stdio' ? core.args : undefined
+      }),
     })
 
     await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })
@@ -423,6 +431,22 @@ describe('SubprocessSkillRunner', () => {
     expect(gatewayArgs?.slice(0, 3)).toEqual(pinned)
   })
 
+  it('hands the agent the language the workspace writes for people in', async () => {
+    const rootPath = await makeWorkspaceRoot()
+    let standingInstructions: readonly string[] | undefined
+    const { runner } = await buildRunner({
+      rootPath,
+      buildAgentBinding: spyingBinding((input) => {
+        standingInstructions = input.standingInstructions
+      }),
+    })
+
+    await runner.start(makeWorkspace({ rootPath, language: 'zh-Hant' }), SKILL_ID, '', { startedBy: STARTED_BY })
+
+    expect(standingInstructions).toHaveLength(1)
+    expect(standingInstructions?.[0]).toContain('zh-Hant')
+  })
+
   it('points the gateway at the loopback API, since the spec names the public one', async () => {
     const rootPath = await makeWorkspaceRoot()
     let gatewayArgs: readonly string[] | undefined
@@ -430,18 +454,10 @@ describe('SubprocessSkillRunner', () => {
       rootPath,
       coreGateway: { specUrlFor: (category, form, calls) => `http://localhost:4321/openapi/runs/${category}/${form}/openapi.json?calls=${calls.join(',')}` },
       sequence: [{ stdoutLines: [], exitCode: 0 }, { stdoutLines: [], exitCode: 0 }],
-      buildAgentBinding: (descriptor) => {
-        const inner = new ClaudeCodeAgentBinding(descriptor)
-        return {
-          descriptor: inner.descriptor,
-          parseLine: (line, now) => inner.parseLine(line, now),
-          resolveSpawn: async (input) => {
-            const core = input.mcpServers.find(server => server.id === 'braid-core')
-            gatewayArgs = core?.transport === 'stdio' ? core.args : undefined
-            return inner.resolveSpawn(input)
-          },
-        }
-      },
+      buildAgentBinding: spyingBinding((input) => {
+        const core = input.mcpServers.find(server => server.id === 'braid-core')
+        gatewayArgs = core?.transport === 'stdio' ? core.args : undefined
+      }),
     })
 
     await runner.start(workspace, SKILL_ID, '', { startedBy: STARTED_BY })

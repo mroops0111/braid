@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { AbsolutePath, OntologyId, SkillId, Timestamp, UserId, WorkspaceId } from './common.js'
+import { Locale } from './locale.js'
 import { McpServerConfig } from './mcp.js'
 import { ReactorConfig } from './reactor.js'
 import { WorkspacePollingConfig } from './source-sync.js'
@@ -40,6 +41,14 @@ export const ProductManifest = z.object({
   version: z.string().default('0.0.0'),
   description: z.string().optional(),
   ontologyId: OntologyId.default('ddd' as OntologyId),
+  /**
+   * The language the workspace writes for people in, such as its descriptions, questions, and answers.
+   *
+   * Absent, runs are told nothing and write as they always have.
+   * Skill instructions, ids, and code identifiers stay as they are whatever it names.
+   * Limited to the locales Studio ships, since an ontology's description headings are written only in those.
+   */
+  language: Locale.optional(),
   sources: z.array(SourceDescriptor).default([]),
   mcpServers: z.array(McpServerConfig).default([]),
   storage: StorageDescriptor,

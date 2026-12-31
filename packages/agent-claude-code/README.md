@@ -32,6 +32,7 @@ src/
 
 - **Claude Lives Here**: Every Claude-specific detail, the CLI flags, the MCP config shape, the stream-json envelopes, is confined to this package. Core and server stay agent-agnostic.
 - **One Port**: The only contract with Braid is core's `AgentBinding` and `AgentPlugin`. A different agent, such as anthropic-api, cursor, or codex, is a sibling package implementing the same port.
+- **Outside the Arguments**: Everything after the slash command reaches the skill as its arguments, so the workspace's standing instructions and an EXTEND.md pointer go in `--append-system-prompt` on every run.
 - **Wiring Elsewhere**: The composition root registers the plugin and picks the active kind. Nothing here is imported directly by server code.
 - **Pure Parsing**: `parseLine` does no I/O and reads no clock, the timestamp is passed in, so a line maps to events deterministically under test.
 
