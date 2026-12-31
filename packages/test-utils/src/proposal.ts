@@ -1,4 +1,4 @@
-import type { ClarificationId, NodeStatus, NodeTypeId, ProposalId, ProposalStatus, SkillId, SkillRunId, SourceRole, SourceUnit, Timestamp, WorkspaceId } from '@braidhq/schema'
+import type { Actor, ClarificationId, NodeStatus, NodeTypeId, ProposalId, ProposalStatus, SkillId, SkillRunId, SourceRole, SourceUnit, Timestamp, WorkspaceId } from '@braidhq/schema'
 import { Proposal } from '@braidhq/core'
 import { mintTestId } from './ids.js'
 import { T0 } from './time.js'
@@ -19,6 +19,8 @@ export interface MakeProposalOptions {
   readonly generatedAt?: string
   /** The units it was derived from, each at the version that was read. */
   readonly sourceUnits?: readonly SourceUnit[]
+  /** Whose it is. Defaults to `system`. */
+  readonly owner?: Actor
 }
 
 /**
@@ -50,6 +52,6 @@ export function makeProposal(workspaceId: WorkspaceId, opts: MakeProposalOptions
     ...(opts.skillRunId ? { skillRunId: opts.skillRunId as SkillRunId } : {}),
     ...(opts.reviewedAt ? { reviewedAt: opts.reviewedAt as Timestamp } : {}),
     ...(opts.sourceUnits ? { sourceUnits: [...opts.sourceUnits] } : {}),
-    owner: 'system',
+    owner: opts.owner ?? 'system',
   })
 }

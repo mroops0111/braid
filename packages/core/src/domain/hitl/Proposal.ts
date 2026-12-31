@@ -43,6 +43,7 @@ export class Proposal {
   get skillRunId(): SkillRunId | undefined { return this.data.skillRunId }
   get reviewedAt(): Timestamp | undefined { return this.data.reviewedAt }
   get sourceUnits(): readonly SourceUnit[] | undefined { return this.data.sourceUnits }
+  get supersededBy(): ProposalId | undefined { return this.data.supersededBy }
 
   /**
    * Returns a new Proposal in 'applied' state.
@@ -68,6 +69,15 @@ export class Proposal {
     })
   }
 
+  /**
+   * Returns a new Proposal replaced by a newer one before anyone decided on it.
+   * Nobody reviewed it, so it carries no reviewer, and it can no longer be applied or rejected.
+   */
+  markSuperseded(by: ProposalId): Proposal {
+    this.requireStatus('pending')
+    return new Proposal({ ...this.data, status: 'superseded', supersededBy: by })
+  }
+
   toData(): ProposalData {
     return this.data
   }
@@ -80,7 +90,8 @@ export class Proposal {
 
   private requireStatus(expectedStatus: ProposalStatus): void {
     if (this.data.status !== expectedStatus) {
-      throw new ConflictError(`Proposal "${this.data.id}" is ${this.data.status}, not ${expectedStatus}`)
+      const replacement = this.data.supersededBy ? `, replaced by "${this.data.supersededBy}"` : ''
+      throw new ConflictError(`Proposal "${this.data.id}" is ${this.data.status}${replacement}, not ${expectedStatus}`)
     }
   }
 }

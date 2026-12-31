@@ -69,6 +69,20 @@ describe('Proposal', () => {
     })
   })
 
+  describe('markSuperseded', () => {
+    it('returns a new Proposal naming its replacement, with no reviewer', () => {
+      const superseded = new Proposal(proposalData()).markSuperseded('p-newer' as ProposalId)
+      expect(superseded.status).toBe('superseded')
+      expect(superseded.supersededBy).toBe('p-newer')
+      expect(superseded.reviewedBy).toBeUndefined()
+    })
+
+    it('throws ConflictError when proposal is not pending', () => {
+      const proposal = new Proposal(proposalData({ status: 'applied' }))
+      expect(() => proposal.markSuperseded('p-newer' as ProposalId)).toThrow(ConflictError)
+    })
+  })
+
   describe('toSummary', () => {
     it('counts the nodes and edges each kind of change touches, with bulk operations counted per entry, and leaves the operations out', () => {
       const node = (id: string): GraphNodeCreate => ({ type: 'command' as NodeTypeId, name: id, id: id as NodeId, status: 'draft' as NodeStatus })

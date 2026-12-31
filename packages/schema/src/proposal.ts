@@ -117,7 +117,7 @@ export const GraphOperation = z.discriminatedUnion('operation', [
 ]).describe('One change to the graph. `operation` says which kind, and the rest of the fields belong to that kind.').openapi('GraphOperation')
 export type GraphOperation = z.infer<typeof GraphOperation>
 
-export const ProposalStatus = z.enum(['pending', 'applied', 'rejected']).describe('Where the proposal stands. `pending` is waiting on a person, and the other two are what they decided.')
+export const ProposalStatus = z.enum(['pending', 'applied', 'rejected', 'superseded']).describe('Where the proposal stands. `pending` is waiting on a person, `applied` and `rejected` are what they decided, and `superseded` means a newer proposal from the same document replaced it before anyone decided, which happens only for a skill that declares it restates a document.')
 export type ProposalStatus = z.infer<typeof ProposalStatus>
 
 export const Proposal = HandoffOwner.extend({
@@ -128,8 +128,9 @@ export const Proposal = HandoffOwner.extend({
   generatedBy: SkillId,
   generatedAt: Timestamp.describe('When the run filed this.'),
   rationale: proposalRationale,
-  reviewedBy: UserId.optional().describe('Who applied or rejected this. Absent while it is pending.'),
-  reviewedAt: Timestamp.optional().describe('When it was applied or rejected. Absent while it is pending.'),
+  reviewedBy: UserId.optional().describe('Who applied or rejected this. Absent until someone does.'),
+  reviewedAt: Timestamp.optional().describe('When it was applied or rejected. Absent until someone does.'),
+  supersededBy: ProposalId.optional().describe('The newer proposal that replaced this one, when it is `superseded`.'),
   externalReferences: z.array(ExternalReference).optional(),
   clarificationId: ClarificationId.optional().describe('The clarification this resolves, when any. Applying the proposal closes that question.'),
   /**

@@ -10,6 +10,7 @@ braid:
     zh-Hant: 萃取
   order: 100
   summary: Extract domain nodes/edges from PRDs and code
+  restates-unit: true
   required-env: [BRAID_WORKSPACE, BRAID_SOURCE_ROLES, BRAID_AUDIENCES, BRAID_OUTPUT_FORM, BRAID_UNATTENDED, BRAID_SHARED_REFERENCE, BRAID_ONTOLOGY_REFERENCE, BRAID_WRITING_STYLE]
   inputs:
     - name: scope
