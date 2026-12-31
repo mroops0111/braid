@@ -14,6 +14,6 @@ export function standingInstructions(workspace: Workspace): readonly string[] {
 }
 
 function languageInstruction(language: Locale): string {
-  const label = SUPPORTED_LOCALES.find(locale => locale.code === language)!.label
+  const label = SUPPORTED_LOCALES.find(locale => locale.code === language)?.label ?? language
   return `This workspace writes for people in ${label} (${language}). Write what people read in it. Ids, field keys, tool arguments, and code identifiers stay as they are.`
 }
