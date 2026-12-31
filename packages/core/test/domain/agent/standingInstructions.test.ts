@@ -9,9 +9,7 @@ describe('standingInstructions', () => {
 
   it('tells every run the language the workspace writes for people in', () => {
     const [instruction] = standingInstructions(makeWorkspace({ language: 'zh-Hant' }))
-    expect(instruction).toContain('zh-Hant')
-    expect(instruction).toContain('descriptions')
-    expect(instruction).toContain('clarification')
-    expect(instruction).toContain('code identifier')
+    expect(instruction).toContain('繁體中文 (zh-Hant)')
+    expect(instruction).toContain('code identifiers stay as they are')
   })
 })

@@ -78,7 +78,7 @@ function makeInput(overrides: Partial<AgentSpawnInput> = {}): AgentSpawnInput {
     mcpServers: [],
     sessionDir: '/tmp/sess' as AbsolutePath,
     skillBundleDirs: [],
-    instructions: [],
+    standingInstructions: [],
     ...overrides,
   }
 }
@@ -163,31 +163,37 @@ describe('ClaudeCodeAgentBinding', () => {
     expect(prompt).toBe('/braid:ask what is voidTask')
   })
 
-  it('points claude at the EXTEND.md path (not inlined) when the workspace extends the skill', async () => {
+  it('points claude at the EXTEND.md path (not inlined) outside the skill\'s arguments', async () => {
     const binding = new ClaudeCodeAgentBinding(descriptor)
     const extendPath = '/abs/ws/skill-extensions/braid-ask/EXTEND.md' as AbsolutePath
 
     const result = await binding.resolveSpawn(makeInput({ manifest: buildSkillManifest(extendPath) }))
 
-    const prompt = result.args[result.args.indexOf('-p') + 1]
-    expect(prompt).toContain('/braid:ask what is voidTask')
-    expect(prompt).toContain(extendPath)
+    expect(result.args[result.args.indexOf('-p') + 1]).toBe('/braid:ask what is voidTask')
+    expect(result.args[result.args.indexOf('--append-system-prompt') + 1]).toContain(extendPath)
   })
 
-  it('puts the workspace\'s standing instructions after the opening command, and not on resume', async () => {
+  it('tells claude the workspace\'s standing instructions outside the skill\'s arguments, on every run', async () => {
     const binding = new ClaudeCodeAgentBinding(descriptor)
     const instruction = 'Write for people in zh-Hant.'
 
-    const opened = await binding.resolveSpawn(makeInput({ instructions: [instruction] }))
-    const resumed = await binding.resolveSpawn(makeInput({ instructions: [instruction], conversationId: 'sess-1' }))
+    const opened = await binding.resolveSpawn(makeInput({ standingInstructions: [instruction] }))
+    const resumed = await binding.resolveSpawn(makeInput({ standingInstructions: [instruction], conversationId: 'sess-1' }))
 
-    const prompt = opened.args[opened.args.indexOf('-p') + 1]!
-    expect(prompt.startsWith('/braid:ask what is voidTask')).toBe(true)
-    expect(prompt).toContain(instruction)
-    expect(resumed.args[resumed.args.indexOf('-p') + 1]).toBe('what is voidTask')
+    expect(opened.args[opened.args.indexOf('-p') + 1]).toBe('/braid:ask what is voidTask')
+    expect(opened.args[opened.args.indexOf('--append-system-prompt') + 1]).toBe(instruction)
+    expect(resumed.args[resumed.args.indexOf('--append-system-prompt') + 1]).toBe(instruction)
   })
 
-  it('drops the slash command and extension pointer on resume', async () => {
+  it('adds no system prompt when the workspace says nothing', async () => {
+    const binding = new ClaudeCodeAgentBinding(descriptor)
+
+    const result = await binding.resolveSpawn(makeInput())
+
+    expect(result.args).not.toContain('--append-system-prompt')
+  })
+
+  it('drops the slash command on resume', async () => {
     const binding = new ClaudeCodeAgentBinding(descriptor)
 
     const result = await binding.resolveSpawn(makeInput({

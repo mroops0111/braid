@@ -46,6 +46,7 @@ export const ProductManifest = z.object({
    *
    * Absent, runs are told nothing and write as they always have.
    * Skill instructions, ids, and code identifiers stay as they are whatever it names.
+   * Limited to the locales Studio ships, since an ontology's description headings are written only in those.
    */
   language: Locale.optional(),
   sources: z.array(SourceDescriptor).default([]),

@@ -14,7 +14,6 @@ import type {
   Workspace as WorkspaceData,
   WorkspaceId,
 } from '@braidhq/schema'
-import { FALLBACK_LOCALE } from '@braidhq/schema'
 import { NotFoundError } from '../errors.js'
 
 /** A source the framework refreshes on its own, so its budget is never absent. */
@@ -35,9 +34,9 @@ export class Workspace {
     return this.data.productManifest
   }
 
-  /** The language the workspace writes for people in, English unless the manifest names another. */
-  get language(): Locale {
-    return this.data.productManifest.language ?? FALLBACK_LOCALE
+  /** The language the workspace writes for people in, absent when it names none. */
+  get language(): Locale | undefined {
+    return this.data.productManifest.language
   }
 
   get sources(): readonly SourceDescriptor[] {

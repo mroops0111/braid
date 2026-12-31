@@ -36,6 +36,12 @@ export class ClaudeCodeAgentBinding implements AgentBinding {
     if (input.conversationId) {
       baseArgs.push('--resume', input.conversationId)
     }
+    // Outside the prompt, since everything after the slash command reaches the skill as its arguments.
+    // Sent on every run: a CLI that records the system prompt keeps its first one, and an older one needs it again.
+    const systemLines = standingLines(input)
+    if (systemLines.length > 0) {
+      baseArgs.push('--append-system-prompt', systemLines.join('\n\n'))
+    }
     if (this.descriptor.effort) {
       baseArgs.push('--effort', this.descriptor.effort)
     }
@@ -80,9 +86,6 @@ function latestTurn(messages: readonly AgentMessage[]): string {
  * The prompt that opens a claude conversation.
  *
  * A skill is invoked as a slash command, so the first user message becomes its argument.
- * A skill with an EXTEND.md is pointed at the file rather than inlining it,
- * so the `*.md` links inside it still resolve.
- * The workspace's standing instructions follow, so the whole conversation carries them without repeating each turn.
  *
  * Anything after that first message is an exchange claude has not seen,
  * which only happens when the caller holds the conversation, and we have no handle for it.
@@ -90,17 +93,23 @@ function latestTurn(messages: readonly AgentMessage[]): string {
  */
 function openingPrompt(input: AgentSpawnInput): string {
   const [opening, ...rest] = input.messages
-  const slashCommand = `/${input.skillId} ${opening?.content ?? ''}`
-  const extensionPath = input.manifest.extensionPath
-  const head = [
-    slashCommand,
-    ...(extensionPath ? [`This workspace extends this skill. Read and follow ${extensionPath} before you begin.`] : []),
-    ...input.instructions,
-  ].join('\n\n')
+  const head = `/${input.skillId} ${opening?.content ?? ''}`
   if (rest.length === 0)
     return head
   const transcript = rest
     .map(message => `${message.role === 'user' ? 'User' : 'Assistant'}: ${message.content}`)
     .join('\n\n')
   return `${head}\n\nThe conversation so far, which you did not see:\n\n${transcript}`
+}
+
+/**
+ * What claude is told beside the prompt.
+ * A skill with an EXTEND.md is pointed at the file rather than inlining it, so the `*.md` links inside it still resolve.
+ */
+function standingLines(input: AgentSpawnInput): string[] {
+  const extensionPath = input.manifest.extensionPath
+  return [
+    ...(extensionPath ? [`This workspace extends this skill. Read and follow ${extensionPath} before you begin.`] : []),
+    ...input.standingInstructions,
+  ]
 }

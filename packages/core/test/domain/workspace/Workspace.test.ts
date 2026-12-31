@@ -156,8 +156,8 @@ describe('Workspace sync policy', () => {
 })
 
 describe('Workspace language', () => {
-  it('writes in English unless the manifest names another language', () => {
-    expect(makeWorkspace().language).toBe('en')
+  it('names no language unless the manifest does', () => {
+    expect(makeWorkspace().language).toBeUndefined()
     expect(makeWorkspace({ language: 'zh-Hant' }).language).toBe('zh-Hant')
   })
 })

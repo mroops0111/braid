@@ -255,7 +255,7 @@ export class SubprocessSkillRunner implements SkillRunner {
       mcpServers: [...gatewayServers, ...workspace.mcpServers],
       sessionDir: AbsolutePathSchema.parse(sessionDir),
       skillBundleDirs,
-      instructions: standingInstructions(workspace),
+      standingInstructions: standingInstructions(workspace),
       ...(options.resumeSessionId ? { conversationId: options.resumeSessionId } : {}),
     })
 
