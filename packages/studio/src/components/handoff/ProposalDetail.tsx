@@ -1,7 +1,8 @@
-import type { ModelSnapshot, Proposal, ValidationIssue } from '@braidhq/schema'
+import type { GraphOperation, ModelSnapshot, Proposal, ProposalConflict, ValidationIssue } from '@braidhq/schema'
 import type { UseMutationResult } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
+import type { ConflictChoices } from './ConflictPanel'
 import type { PlacedNode, Placement } from './placement'
 import type { ProposalChange } from './proposalChange'
 import type { HandoffReceipt } from './receipt'
@@ -31,17 +32,20 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { firstSentence } from '@/lib/prose'
-import { queryKeys, useModelSnapshot, useProposalValidation } from '@/lib/queries'
+import { queryKeys, useModelSnapshot, useProposalMerge, useProposalValidation } from '@/lib/queries'
 import { useControllableState } from '@/lib/useControllableState'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
+import { conflictId, ConflictPanel, resolutionsFor } from './ConflictPanel'
 import { NO_PLACEMENT, placeProposal } from './placement'
 import { describeProposalChange } from './proposalChange'
 import { isDriftIssue, IssueList, IssueMarks, ProposalChangeList } from './ProposalChangeList'
 
 const EMPTY_SNAPSHOT: ModelSnapshot = { nodes: [], edges: [] }
 const NO_ISSUES: readonly ValidationIssue[] = []
+const NO_CONFLICTS: readonly ProposalConflict[] = []
+const NO_MERGED: ReadonlySet<string> = new Set()
 /** How many regions a header or a sentence names before it counts the rest. */
 const REGIONS_NAMED = 2
 /** Tailwind's `md`, from where the detail drawer covers only the map's right edge rather than all of it. */
@@ -82,11 +86,24 @@ export function ProposalDetail({
   const errors = issues.filter(issue => issue.severity === 'error')
   const blockedByErrors = errors.length > 0
 
+  // A pending proposal is read as merged onto the graph as it stands, which is what applying writes.
+  // A settled one already records what it wrote.
+  const merge = useProposalMerge(workspaceId, isPending ? proposal.id : null)
+  const operations = (isPending ? merge.data?.operations : undefined) ?? proposal.operations
+  const conflicts = merge.data?.conflicts ?? NO_CONFLICTS
+  const merged = useMemo(() => mergedIds(merge.data?.outcomes), [merge.data?.outcomes])
+  const converged = merge.data?.outcomes.filter(item => item.outcome === 'converged').length ?? 0
+  const [choices, setChoices] = useState<ConflictChoices>(new Map())
+  useEffect(() => setChoices(new Map()), [proposal.id])
+  const suggestions = merge.data?.suggestions ?? []
+  const resolutions = resolutionsFor(conflicts, choices, suggestions)
+  const unresolved = conflicts.length - resolutions.length
+
   // Read against the graph as it stands, so an update can say what it replaces.
   const snapshot = useModelSnapshot(workspaceId)
   const change = useMemo(
-    () => describeProposalChange(snapshot.data ?? EMPTY_SNAPSHOT, proposal.operations, issues),
-    [snapshot.data, proposal.operations, issues],
+    () => describeProposalChange(snapshot.data ?? EMPTY_SNAPSHOT, operations, issues),
+    [snapshot.data, operations, issues],
   )
 
   const title = firstSentence(proposal.rationale)
@@ -100,7 +117,7 @@ export function ProposalDetail({
   }
 
   const apply = useMutation({
-    mutationFn: () => api.applyProposal(workspaceId, proposal.id),
+    mutationFn: () => api.applyProposal(workspaceId, proposal.id, resolutions),
     onSuccess: () => {
       invalidateProposals()
       queryClient.invalidateQueries({ queryKey: queryKeys.modelSnapshot(workspaceId) })
@@ -119,8 +136,8 @@ export function ProposalDetail({
   })
 
   const placement = useMemo(
-    () => regions ? placeProposal(regions.snapshot, regions.index, proposal.operations, regions.hierarchy) : NO_PLACEMENT,
-    [regions, proposal.operations],
+    () => regions ? placeProposal(regions.snapshot, regions.index, operations, regions.hierarchy) : NO_PLACEMENT,
+    [regions, operations],
   )
   const changeIssues = useMemo(() => [...change.nodes, ...change.edges].flatMap(item => item.issues), [change])
 
@@ -141,22 +158,40 @@ export function ProposalDetail({
 
         <ProposalPreview
           workspaceId={workspaceId}
-          proposal={proposal}
+          operations={operations}
+          merged={merged}
           change={change}
           snapshotLoading={snapshot.isLoading}
           {...(hasMoreRationale ? { rationale: proposal.rationale } : {})}
           {...(previewView && onPreviewViewChange ? { view: previewView, onViewChange: onPreviewViewChange } : {})}
-          before={blockedByErrors && (
+          before={(conflicts.length > 0 || blockedByErrors || converged > 0) && (
             // Whatever blocks Apply is stated above the change, with where each error is,
             // so a reviewer never has to hunt through the list for the reason the button will not press.
-            <section className="rounded-md border border-danger-border bg-danger-muted px-3 py-2">
-              <h3 className="text-xs font-semibold text-danger-ink">
-                {t('review.proposals.blockedTitle', { count: errors.length })}
-              </h3>
-              <div className="mt-1.5 max-h-40 overflow-y-auto scrollbar-thin">
-                <IssueList issues={errors} showTarget />
-              </div>
-            </section>
+            <>
+              {conflicts.length > 0 && (
+                <ConflictPanel
+                  workspaceId={workspaceId}
+                  proposalId={proposal.id}
+                  conflicts={conflicts}
+                  suggestions={suggestions}
+                  choices={choices}
+                  onChoose={(conflict, take) => setChoices(held => new Map(held).set(conflictId(conflict), take))}
+                  canSuggest={merge.data?.canSuggest ?? false}
+                  canWrite={canWrite}
+                />
+              )}
+              {blockedByErrors && (
+                <section className="rounded-md border border-danger-border bg-danger-muted px-3 py-2">
+                  <h3 className="text-xs font-semibold text-danger-ink">
+                    {t('review.proposals.blockedTitle', { count: errors.length })}
+                  </h3>
+                  <div className="mt-1.5 max-h-40 overflow-y-auto scrollbar-thin">
+                    <IssueList issues={errors} showTarget />
+                  </div>
+                </section>
+              )}
+              {converged > 0 && <p className="text-xs text-muted-foreground">{t('review.proposals.merge.converged', { count: converged })}</p>}
+            </>
           )}
         />
 
@@ -167,6 +202,7 @@ export function ProposalDetail({
             validating={validation.isLoading}
             validationError={validation.error}
             errorCount={errors.length}
+            unresolved={unresolved}
             changeIssues={changeIssues}
             apply={apply}
             reject={reject}
@@ -300,12 +336,14 @@ type ActionMode = 'idle' | 'reject' | 'confirm'
  * Warnings the change brings do not block Apply, but they are counted back once before it goes in.
  * Reject is the quieter of the two, outlined in danger ink, since Apply is the action the bar exists for.
  */
-function ActionBar({ effect, canWrite, validating, validationError, errorCount, changeIssues, apply, reject }: {
+function ActionBar({ effect, canWrite, validating, validationError, errorCount, unresolved, changeIssues, apply, reject }: {
   effect: string
   canWrite: boolean
   validating: boolean
   validationError: unknown
   errorCount: number
+  /** Conflicts with the graph no value has been picked for yet. */
+  unresolved: number
   changeIssues: readonly ValidationIssue[]
   apply: UseMutationResult<unknown, Error, void>
   reject: UseMutationResult<unknown, Error, string>
@@ -315,7 +353,7 @@ function ActionBar({ effect, canWrite, validating, validationError, errorCount, 
   const [reason, setReason] = useState('')
   // Drift is recorded doubt the reader already sees marked on the change, not a check this proposal failed, so it does not ask for a confirmation.
   const warnings = changeIssues.filter(issue => issue.severity === 'warning' && !isDriftIssue(issue)).length
-  const blocked = errorCount > 0
+  const blocked = errorCount > 0 || unresolved > 0
   const busy = apply.isPending || reject.isPending
 
   function pressApply(): void {
@@ -348,6 +386,7 @@ function ActionBar({ effect, canWrite, validating, validationError, errorCount, 
                   validating={validating}
                   error={validationError}
                   errorCount={errorCount}
+                  unresolved={unresolved}
                   changeIssues={changeIssues}
                 />
               </div>
@@ -399,10 +438,11 @@ function ActionBar({ effect, canWrite, validating, validationError, errorCount, 
  * What validation finds elsewhere in the graph is listed under the change, and blocks Apply only when it is an error.
  * Why Apply will not press is a hint on the label rather than a `title` on a disabled button, which neither focus nor touch can reach.
  */
-function Readiness({ validating, error, errorCount, changeIssues }: {
+function Readiness({ validating, error, errorCount, unresolved, changeIssues }: {
   validating: boolean
   error: unknown
   errorCount: number
+  unresolved: number
   changeIssues: readonly ValidationIssue[]
 }) {
   const { t } = useTranslation()
@@ -420,6 +460,8 @@ function Readiness({ validating, error, errorCount, changeIssues }: {
       <span className="text-xs text-danger-ink">{t('review.proposals.validationRequestFailed', { message })}</span>
     )
   }
+  if (unresolved > 0)
+    return <span className="text-xs font-medium text-attention-ink">{t('review.proposals.merge.unresolved', { count: unresolved })}</span>
   if (errorCount > 0) {
     return (
       <HintText hint={t('review.proposals.applyBlockedTitle', { count: errorCount })} className="text-xs font-medium text-danger-ink">
@@ -486,9 +528,12 @@ export type PreviewView = 'list' | 'graph'
  * From `xl` there is room for both, side by side, so the change reads as a change to the graph without a click.
  * Narrower, they share the pane behind a tab, the list first since it shows the whole effect.
  */
-function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, rationale, before: leading, after: trailing, view: controlledView, onViewChange }: {
+function ProposalPreview({ workspaceId, operations, merged, change, snapshotLoading, rationale, before: leading, after: trailing, view: controlledView, onViewChange }: {
   workspaceId: string
-  proposal: Proposal
+  /** What applying writes, which for a pending proposal is its merge onto the graph as it stands. */
+  operations: readonly GraphOperation[]
+  /** Nodes and edges the merge folded into what the graph already holds. */
+  merged: ReadonlySet<string>
   change: ProposalChange
   snapshotLoading: boolean
   rationale?: string
@@ -503,7 +548,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
   const roomBeside = useMediaQuery(MD_QUERY)
   const palette = usePalette(workspaceId)
   const [view, setView] = useControllableState<PreviewView>(controlledView, onViewChange, 'list')
-  const full = useProposalGraphDataSource(workspaceId, proposal.operations)
+  const full = useProposalGraphDataSource(workspaceId, operations)
   const { data: snapshotBefore } = useModelSnapshot(workspaceId)
   // What the proposal removes is gone from the projected graph, so it is read from the graph as it stands.
   const changes = useMemo(() => ({
@@ -557,7 +602,7 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
         {leading}
         {snapshotLoading
           ? <p className="text-xs text-muted-foreground">{t('review.proposals.readingGraph')}</p>
-          : <ProposalChangeList change={change} {...(rationale ? { rationale } : {})} />}
+          : <ProposalChangeList change={change} merged={merged} {...(rationale ? { rationale } : {})} />}
         {trailing}
       </div>
     </div>
@@ -683,4 +728,11 @@ function ProposalPreview({ workspaceId, proposal, change, snapshotLoading, ratio
       {expandedView}
     </section>
   )
+}
+
+/** The ids of nodes and edges the merge folded into what the graph already holds. */
+function mergedIds(outcomes: readonly { key: string, outcome: string }[] | undefined): ReadonlySet<string> {
+  if (!outcomes)
+    return NO_MERGED
+  return new Set(outcomes.filter(item => item.outcome === 'merged').map(item => item.key.slice(item.key.indexOf(':') + 1)))
 }

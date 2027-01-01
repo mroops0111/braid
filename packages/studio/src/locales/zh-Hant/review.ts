@@ -2,6 +2,34 @@ import type { review as en } from '../en/review'
 
 const review: typeof en = {
   proposals: {
+    merge: {
+      title: '{count, plural, other {和圖譜有 # 處衝突}}',
+      lead: '這份提案寫成之後，圖譜已經改過。請逐項選擇要留下的版本，再套用。',
+      current: '保留現有',
+      proposed: '用這份的',
+      suggested: '用 AI 合併版',
+      currentHeading: '圖譜現在',
+      proposedHeading: '這份提案',
+      suggestedHeading: 'AI 合併版',
+      absent: '圖譜中已不存在',
+      removedByProposal: '這份提案要移除',
+      unset: '未設定',
+      field: {
+        presence: '是否存在',
+        type: '類型',
+        name: '名稱',
+        description: '描述',
+        status: '狀態',
+        fromNodeId: '起點',
+        toNodeId: '終點',
+      },
+      suggest: '交給 AI 合併',
+      suggesting: 'AI 正在合併…',
+      suggestFailed: 'AI 合併沒有產出建議就結束了。',
+      mergedIntoExisting: '併入既有節點',
+      converged: '{count, plural, other {# 項改動圖譜已經有了，略過}}',
+      unresolved: '{count, plural, other {還有 # 處衝突要先選擇}}',
+    },
     empty: {
       pending: {
         title: '沒有待處理的提案',

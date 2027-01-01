@@ -25,6 +25,7 @@ const KIND_STYLE: Record<ChangeKind, { glyph: string, ink: string, mark: string 
 }
 
 const KIND_ORDER: readonly ChangeKind[] = ['added', 'updated', 'removed']
+const NONE_MERGED: ReadonlySet<string> = new Set()
 
 /**
  * A proposal read as what it does to the graph, grouped by kind of change, nodes before the edges between them.
@@ -34,10 +35,12 @@ const KIND_ORDER: readonly ChangeKind[] = ['added', 'updated', 'removed']
  * so a reviewer can look at what is being changed without losing the proposal.
  * Validation sits on the row it is about, which is where a reviewer is looking when they decide.
  */
-export function ProposalChangeList({ change, rationale }: {
+export function ProposalChangeList({ change, rationale, merged = NONE_MERGED }: {
   change: ProposalChange
   /** The whole rationale, when the header could only show its first sentence. */
   rationale?: string
+  /** Nodes and edges folded into what the graph already holds, marked so a reviewer knows the proposal added them too. */
+  merged?: ReadonlySet<string>
 }) {
   const { t } = useTranslation()
   const empty = change.nodes.length === 0 && change.edges.length === 0
@@ -61,18 +64,19 @@ export function ProposalChangeList({ change, rationale }: {
         const edges = change.edges.filter(item => item.kind === kind)
         if (nodes.length === 0 && edges.length === 0)
           return null
-        return <ChangeGroup key={kind} kind={kind} nodes={nodes} edges={edges} addedNodes={change.addedNodes} />
+        return <ChangeGroup key={kind} kind={kind} nodes={nodes} edges={edges} addedNodes={change.addedNodes} merged={merged} />
       })}
       {change.elsewhere.length > 0 && <ElsewhereIssues issues={change.elsewhere} />}
     </div>
   )
 }
 
-function ChangeGroup({ kind, nodes, edges, addedNodes }: {
+function ChangeGroup({ kind, nodes, edges, addedNodes, merged }: {
   kind: ChangeKind
   nodes: readonly NodeChange[]
   edges: readonly EdgeChange[]
   addedNodes: ReadonlyMap<NodeId, GraphNode>
+  merged: ReadonlySet<string>
 }) {
   const { t } = useTranslation()
   const style = KIND_STYLE[kind]
@@ -89,7 +93,7 @@ function ChangeGroup({ kind, nodes, edges, addedNodes }: {
         </span>
       </div>
       <ul className="mt-1.5 divide-y divide-border rounded-md border border-border bg-card">
-        {nodes.map(item => <NodeChangeRow key={item.id} change={item} />)}
+        {nodes.map(item => <NodeChangeRow key={item.id} change={item} merged={merged.has(item.id)} />)}
         {edges.map(item => <EdgeChangeRow key={item.id} change={item} addedNodes={addedNodes} />)}
       </ul>
     </section>
@@ -107,7 +111,7 @@ function KindGlyph({ kind }: { kind: ChangeKind }) {
   )
 }
 
-function NodeChangeRow({ change }: { change: NodeChange }) {
+function NodeChangeRow({ change, merged }: { change: NodeChange, merged: boolean }) {
   const { t } = useTranslation()
   const { node, kind } = change
   // An added node has nothing in the graph to peek at yet, so its own record is what opens.
@@ -128,6 +132,7 @@ function NodeChangeRow({ change }: { change: NodeChange }) {
                 : <NodeReferenceTag nodeId={change.id} className="font-medium" />}
             </p>
             {kind === 'added' && <StatusBadge status={node.status} label={t(`graph.status.${node.status}`)} />}
+            {merged && <span className="text-2xs font-medium text-info-ink">{t('review.proposals.merge.mergedIntoExisting')}</span>}
             <IssueMarks issues={change.issues} />
           </div>
           {!change.provisional && <p className="break-all font-mono text-2xs text-muted-foreground">{change.id}</p>}

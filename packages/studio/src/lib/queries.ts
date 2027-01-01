@@ -31,6 +31,7 @@ export const queryKeys = {
   runPendingProposals: (workspaceId: string, runId: string) => [...queryKeys.proposalsByStatus(workspaceId, 'pending'), 'run', runId] as const,
   proposalDetail: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId] as const,
   proposalValidation: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId, 'validate'] as const,
+  proposalMerge: (workspaceId: string, proposalId: string) => ['workspaces', workspaceId, 'proposals', 'detail', proposalId, 'merge'] as const,
   clarifications: (workspaceId: string) => ['workspaces', workspaceId, 'clarifications'] as const,
   clarificationsByStatus: (workspaceId: string, status: string) => ['workspaces', workspaceId, 'clarifications', 'status', status] as const,
   clarificationCount: (workspaceId: string, status: string) => [...queryKeys.clarificationsByStatus(workspaceId, status), 'count'] as const,
@@ -287,6 +288,15 @@ export function useProposalValidation(workspaceId: string, proposalId: string | 
   return useQuery({
     queryKey: proposalId ? queryKeys.proposalValidation(workspaceId, proposalId) : queryKeys.idle('proposal-validation'),
     queryFn: () => api.validateProposal(workspaceId, proposalId!),
+    enabled: !!proposalId,
+  })
+}
+
+/** The proposal merged onto the graph as it stands, with what a person must settle before it applies. */
+export function useProposalMerge(workspaceId: string, proposalId: string | null) {
+  return useQuery({
+    queryKey: proposalId ? queryKeys.proposalMerge(workspaceId, proposalId) : queryKeys.idle('proposal-merge'),
+    queryFn: () => api.getProposalMerge(workspaceId, proposalId!),
     enabled: !!proposalId,
   })
 }

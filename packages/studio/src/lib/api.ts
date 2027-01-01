@@ -1,4 +1,4 @@
-import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxResponse, ListSourceLoadersResponse, ListViewKindsResponse, Locale, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, Page, ProductManifestCreate, Proposal, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, UnitNetwork, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
+import type { BatchPlan, Clarification, ClarificationCreateBody, CommitMeta, CommitSha, CoverageBoard, DocumentGroup, EmbeddingCoverage, FileDiff, GenerateViewRequest, GenerateViewResponse, GraphEdge, GraphNode, InboxResponse, ListSourceLoadersResponse, ListViewKindsResponse, Locale, McpServerConfig, ModelDiffEnvelope, ModelSnapshot, OntologyListResponse, OntologyResponse, Page, ProductManifestCreate, Proposal, ProposalConflictResolution, ProposalMerge, ProposalSummary, ReactorCycle, ReactorCycleId, RunRecord, SessionGroup, SessionMetadata, SessionShare, SkillInputOptionsResponse, SkillManifest, SourceDescriptor, SourceId, SourceLocation, SourceSyncPolicy, SourceSyncState, SourceUnitDiff, SourceUnitObservation, TagMeta, UnitNetwork, User, UserUpdate, ValidationResult, ViewContent, Workspace, WorkspaceMember, WorkspacePollingConfig, WorkspaceRole } from '@braidhq/schema'
 import { getAuthToken } from './authToken.js'
 import { getCurrentUserId } from './currentUser.js'
 import { getTokenFor } from './remotes.js'
@@ -433,11 +433,15 @@ export const api = {
     fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}`),
   listInbox: (workspaceId: string, filter: { kind?: 'clarifications' | 'proposals', showAll?: boolean, offset?: number, limit?: number } = {}) =>
     fetchJson<InboxResponse>(`/workspaces/${workspaceId}/inbox${queryString(filter)}`),
-  applyProposal: (workspaceId: string, proposalId: string) =>
+  applyProposal: (workspaceId: string, proposalId: string, resolutions: readonly ProposalConflictResolution[] = []) =>
     fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}/apply`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(resolutions.length > 0 ? { resolutions } : {}),
     }),
+  getProposalMerge: (workspaceId: string, proposalId: string) =>
+    fetchJson<ProposalMerge>(`/workspaces/${workspaceId}/proposals/${proposalId}/merge`),
+  startMergeSuggestion: (workspaceId: string, proposalId: string) =>
+    fetchJson<{ runId: string }>(`/workspaces/${workspaceId}/proposals/${proposalId}/merge-suggestion`, { method: 'POST' }),
   rejectProposal: (workspaceId: string, proposalId: string, reason: string) =>
     fetchJson<Proposal>(`/workspaces/${workspaceId}/proposals/${proposalId}/reject`, {
       method: 'POST',
