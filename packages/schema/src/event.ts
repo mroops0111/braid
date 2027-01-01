@@ -54,6 +54,13 @@ export const ProposalRejectedEvent = WorkspaceEventBase.extend({
 })
 export type ProposalRejectedEvent = z.infer<typeof ProposalRejectedEvent>
 
+/** A pending proposal changed without being settled, such as a run writing a merge suggestion onto it. */
+export const ProposalUpdatedEvent = WorkspaceEventBase.extend({
+  type: z.literal('proposal.updated'),
+  proposalId: ProposalId,
+})
+export type ProposalUpdatedEvent = z.infer<typeof ProposalUpdatedEvent>
+
 export const ClarificationCreatedEvent = WorkspaceEventBase.extend({
   type: z.literal('clarification.created'),
   clarificationId: ClarificationId,
@@ -296,6 +303,7 @@ export const WorkspaceEvent = z.discriminatedUnion('type', [
   ProposalCreatedEvent,
   ProposalAppliedEvent,
   ProposalRejectedEvent,
+  ProposalUpdatedEvent,
   ClarificationCreatedEvent,
   ClarificationAnsweredEvent,
   ClarificationAppliedEvent,

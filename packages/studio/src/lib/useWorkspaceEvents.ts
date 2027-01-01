@@ -72,6 +72,7 @@ export function useWorkspaceEvents(workspaceId: string | null): void {
       invalidateGraph()
     }
     handlers['proposal.rejected'] = invalidateProposals
+    handlers['proposal.updated'] = invalidateProposals
     handlers['clarification.created'] = invalidateClarification
     // `clarification.answered` is only a status update, no graph change yet.
     // ddd:clarify later wraps it into a Proposal the user reviews.

@@ -1,5 +1,5 @@
-import type { SkillRunId, UserId, WorkspaceId } from '@braidhq/schema'
-import type { DraftAuthor, Workspace } from '../../src/index.js'
+import type { CommitMeta, CommitSha, SkillRunId, UserId, WorkspaceId } from '@braidhq/schema'
+import type { DraftAuthor, Workspace, WorkspaceHistory } from '../../src/index.js'
 import { ProposalChange, ProposalDraftCreate } from '@braidhq/schema'
 import { FixedClock, makeEdge, makeProposal, makeWorkspace, mintTestId } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -51,7 +51,7 @@ function drifting(id: string, driftId: string): ProposalChange {
   })
 }
 
-async function setup(options: { writingStyle?: (pluginRegistry: PluginRegistry) => WritingStyleService } = {}) {
+async function setup(options: { writingStyle?: (pluginRegistry: PluginRegistry) => WritingStyleService, headCommit?: CommitSha } = {}) {
   const workspaceRepository = new InMemoryWorkspaceRepository()
   const workspace = makeWorkspace({ id: mintTestId('ws') }) as Workspace
   await workspaceRepository.save(workspace)
@@ -79,10 +79,16 @@ async function setup(options: { writingStyle?: (pluginRegistry: PluginRegistry) 
     modelValidationService,
     workspaceService,
     ...(writingStyle ? { writingStyle } : {}),
+    ...(options.headCommit ? { history: headAt(options.headCommit) } : {}),
   })
   const workspaceId: WorkspaceId = workspace.id
   const opened = await drafts.open({ workspaceId, author, fields })
   return { drafts, draftRepository, hitlService, workspaceId, draftId: opened.id, proposalRepository, modelRepository, eventBus }
+}
+
+// A history whose latest commit is `sha`, the one fact a draft reads from it.
+function headAt(sha: CommitSha): Pick<WorkspaceHistory, 'listCommits'> {
+  return { listCommits: async () => [{ sha } as CommitMeta] }
 }
 
 describe('ProposalDraftService', () => {
@@ -202,6 +208,14 @@ describe('ProposalDraftService', () => {
     expect((await proposalRepository.list({ workspaceId })).map(saved => saved.id)).toEqual([draftId])
     expect(created).toEqual([draftId])
     await expect(drafts.get(workspaceId, draftId, author)).rejects.toThrow(NotFoundError)
+  })
+
+  // The graph a draft was written against is what a later merge compares the graph as it stands with.
+  it('files the proposal against the commit its draft was opened at', async () => {
+    const head = 'a'.repeat(40) as CommitSha
+    const { drafts, workspaceId, draftId } = await setup({ headCommit: head })
+    await drafts.put(workspaceId, draftId, author, [addNode('n-order')])
+    expect((await drafts.submit(workspaceId, draftId, author)).baseCommit).toBe(head)
   })
 
   it('refuses to open a draft for a run that already proposed', async () => {

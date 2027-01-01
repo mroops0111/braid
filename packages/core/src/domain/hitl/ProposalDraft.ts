@@ -1,4 +1,5 @@
 import type {
+  CommitSha,
   EdgeId,
   GraphOperation,
   ModelSnapshot,
@@ -81,13 +82,17 @@ export class ProposalDraft {
     readonly author: DraftAuthor,
     private readonly fields: ProposalDraftCreate,
     private readonly changes: ReadonlyMap<ProposalChangeKey, ProposalChange>,
+    private readonly baseCommit: CommitSha | undefined,
   ) {}
 
-  /** A run is known by its credential, so only a person writing without one names the skill. */
-  static open(input: { id: ProposalId, workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): ProposalDraft {
+  /**
+   * A run is known by its credential, so only a person writing without one names the skill.
+   * `baseCommit` is the commit whose graph the author writes against, absent before the workspace has history.
+   */
+  static open(input: { id: ProposalId, workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate, baseCommit?: CommitSha }): ProposalDraft {
     if (input.author.kind === 'person' && !input.fields.generatedBy)
       throw new ValidationError(UNNAMED_SKILL_MESSAGE)
-    return new ProposalDraft(input.id, input.workspaceId, input.author, input.fields, new Map())
+    return new ProposalDraft(input.id, input.workspaceId, input.author, input.fields, new Map(), input.baseCommit)
   }
 
   get changeCount(): number { return this.changes.size }
@@ -173,6 +178,7 @@ export class ProposalDraft {
       operations: this.toOperations(),
       submitterId: this.author.userId,
       ...(skillRunId ? { skillRunId } : {}),
+      ...(this.baseCommit ? { baseCommit: this.baseCommit } : {}),
     }
   }
 
@@ -186,7 +192,7 @@ export class ProposalDraft {
   }
 
   private with(fields: ProposalDraftCreate, changes: ReadonlyMap<ProposalChangeKey, ProposalChange>): ProposalDraft {
-    return new ProposalDraft(this.id, this.workspaceId, this.author, fields, changes)
+    return new ProposalDraft(this.id, this.workspaceId, this.author, fields, changes, this.baseCommit)
   }
 }
 

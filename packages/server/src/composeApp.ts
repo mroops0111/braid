@@ -424,6 +424,7 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
     modelValidationService,
     workspaceService,
     writingStyle,
+    ...(options.history ? { history: options.history } : {}),
   })
 
   const historyService = options.history && options.bootstrap

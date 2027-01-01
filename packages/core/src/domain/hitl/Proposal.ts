@@ -1,12 +1,14 @@
 import type {
   Actor,
   ClarificationId,
+  CommitSha,
   ExternalReference,
   GraphOperation,
   ProposalChangeCounts,
   ProposalCreate,
   Proposal as ProposalData,
   ProposalId,
+  ProposalMergeSuggestion,
   ProposalStatus,
   ProposalSummary,
   SkillId,
@@ -18,8 +20,11 @@ import type {
 } from '@braidhq/schema'
 import { ConflictError } from '../errors.js'
 
-/** What a proposal is filed with. `id` is a draft's, when the proposal was written as one first. */
-export type ProposalFiling = ProposalCreate & { readonly submitterId?: UserId, readonly id?: ProposalId }
+/**
+ * What a proposal is filed with. `id` is a draft's, when the proposal was written as one first.
+ * `baseCommit` is the commit the draft was opened at, which no caller sends.
+ */
+export type ProposalFiling = ProposalCreate & { readonly submitterId?: UserId, readonly id?: ProposalId, readonly baseCommit?: CommitSha }
 
 /** Why a proposal with no skill behind it is refused, worded once for every place that checks. */
 export const UNNAMED_SKILL_MESSAGE = 'A proposal must name the skill that produced it in `generatedBy`, or be filed by a run that does.'
@@ -44,19 +49,33 @@ export class Proposal {
   get reviewedAt(): Timestamp | undefined { return this.data.reviewedAt }
   get sourceUnits(): readonly SourceUnit[] | undefined { return this.data.sourceUnits }
   get supersededBy(): ProposalId | undefined { return this.data.supersededBy }
+  get baseCommit(): CommitSha | undefined { return this.data.baseCommit }
+  get mergeSuggestions(): readonly ProposalMergeSuggestion[] { return this.data.mergeSuggestions ?? [] }
 
   /**
    * Returns a new Proposal in 'applied' state.
    * Caller must persist the new instance and run the operations, we keep the entity pure with no side effects.
+   * `landed` is what was merged onto the graph and the commit it was merged onto,
+   * so the applied proposal records what it wrote, the way a rebased commit does.
    */
-  markApplied(userId: UserId, reviewedAt: Timestamp): Proposal {
+  markApplied(userId: UserId, reviewedAt: Timestamp, landed?: { operations: readonly GraphOperation[], baseCommit?: CommitSha }): Proposal {
     this.requireStatus('pending')
+    const { baseCommit: _base, ...rest } = this.data
     return new Proposal({
-      ...this.data,
+      ...(landed ? rest : this.data),
+      ...(landed ? { operations: [...landed.operations] } : {}),
+      ...(landed?.baseCommit ? { baseCommit: landed.baseCommit } : {}),
       status: 'applied',
       reviewedBy: userId,
       reviewedAt,
     })
+  }
+
+  /** Returns a new Proposal holding these suggestions, each replacing any held for the same field. */
+  withMergeSuggestions(suggestions: readonly ProposalMergeSuggestion[]): Proposal {
+    this.requireStatus('pending')
+    const replaced = (held: ProposalMergeSuggestion): boolean => suggestions.some(item => item.key === held.key && item.field === held.field)
+    return new Proposal({ ...this.data, mergeSuggestions: [...this.mergeSuggestions.filter(held => !replaced(held)), ...suggestions] })
   }
 
   markRejected(userId: UserId, reviewedAt: Timestamp): Proposal {
@@ -84,7 +103,7 @@ export class Proposal {
 
   /** This proposal as a list shows it, with its operations counted by kind rather than carried. */
   toSummary(): ProposalSummary {
-    const { operations, ...rest } = this.data
+    const { operations, mergeSuggestions: _suggestions, ...rest } = this.data
     return { ...rest, changeCounts: countChanges(operations) }
   }
 
