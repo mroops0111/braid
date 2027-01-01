@@ -1,4 +1,4 @@
-import type { AudienceDescriptor, BatchUnit, EdgeTypeId, LocalizedText, ModelSnapshot, NodeStatus, NodeTypeId, OntologyId, SkillId, SourceRole, ValidationIssue } from '@braidhq/schema'
+import type { AudienceDescriptor, BatchUnit, EdgeTypeId, LocalizedText, ModelSnapshot, NodeStatus, NodeTypeId, OntologyId, ProposalId, SkillId, SourceRole, ValidationIssue } from '@braidhq/schema'
 import type { DescriptionTemplate } from '../style/DescriptionTemplate.js'
 import type { Plugin } from './Plugin.js'
 
@@ -138,6 +138,19 @@ export interface OntologyBatchBinding {
   readonly deriveUnits?: OntologyDeriveUnitsBinding
 }
 
+/**
+ * The skill that writes a pending proposal's conflicting prose fields into one.
+ *
+ * The framework finds the conflicts and lets a person pick a side.
+ * Writing two descriptions into one follows the ontology's own rules for a description,
+ * so only the ontology can name who does it.
+ */
+export interface OntologyMergeSuggestionBinding {
+  readonly skillId: SkillId
+  /** The arguments that point the skill at one proposal. */
+  readonly argsFor: (proposalId: ProposalId) => string
+}
+
 export interface OntologyPlugin extends Plugin {
   readonly type: 'ontology'
   readonly ontologyId: OntologyId
@@ -154,6 +167,8 @@ export interface OntologyPlugin extends Plugin {
    * Framework refuses to start a batch if this is absent on the ontology.
    */
   readonly batch?: OntologyBatchBinding
+  /** Who writes a conflicting field's two versions into one. Absent, a person only picks a side. */
+  readonly mergeSuggestion?: OntologyMergeSuggestionBinding
   /**
    * The source roles this ontology declares, with their capabilities.
    * The scaffold endpoint rejects a manifest missing a `required` role, so the wizard can prompt for it.

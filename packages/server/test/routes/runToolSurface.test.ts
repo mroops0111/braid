@@ -109,10 +109,19 @@ describe('the spec a run is given', () => {
       const ids = operations(await surface(category))
       expect(ids).not.toContain('applyProposal')
       expect(ids).not.toContain('rejectProposal')
+      expect(ids).not.toContain('startMergeSuggestion')
       expect(ids).not.toContain('answerClarification')
       expect(ids).not.toContain('skipClarification')
       expect(ids).not.toContain('deferClarification')
     }
+  })
+
+  // The skill an ontology binds to write merge suggestions is a build run, and reads the merge before writing to it.
+  it('gives a build run the merge and the call that writes suggestions onto it', async () => {
+    const ids = operations(await surface('build'))
+    expect(ids).toContain('getProposalMerge')
+    expect(ids).toContain('putMergeSuggestions')
+    expect(operations(await surface('ask'))).not.toContain('putMergeSuggestions')
   })
 
   // Studio's queue and document list cost a run tokens it has no use for, and a run reads through its own calls.

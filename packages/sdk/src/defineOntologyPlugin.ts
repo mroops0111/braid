@@ -2,6 +2,7 @@ import type {
   EdgeTypeDescriptor,
   NodeTypeDescriptor,
   OntologyBatchBinding,
+  OntologyMergeSuggestionBinding,
   OntologyPlugin,
   OntologyValidator,
 } from '@braidhq/core'
@@ -62,6 +63,11 @@ export interface DefineOntologyInput {
    * Without it the workspace cannot start a batch under this ontology.
    */
   readonly batch?: OntologyBatchBinding
+  /**
+   * Optional skill that writes a pending proposal's conflicting prose fields into one.
+   * Without it a person settles a conflict by picking a side.
+   */
+  readonly mergeSuggestion?: OntologyMergeSuggestionBinding
   /**
    * The source roles this ontology declares, with their capabilities.
    * A `required` role missing from a manifest is rejected, so the wizard can prompt for it.
@@ -143,6 +149,7 @@ export function defineOntologyPlugin(input: DefineOntologyInput): OntologyPlugin
       })),
     ],
     ...(input.batch ? { batch: input.batch } : {}),
+    ...(input.mergeSuggestion ? { mergeSuggestion: input.mergeSuggestion } : {}),
   }
 
   const validators: OntologyValidator[] = [
