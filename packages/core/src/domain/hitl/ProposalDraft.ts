@@ -107,7 +107,7 @@ export class ProposalDraft {
    * Any other change replaces what was held, so a caller corrects a node by sending it again.
    */
   put(changes: readonly ProposalChange[]): { draft: ProposalDraft, keys: ProposalChangeKey[] } {
-    const keys = changes.map(keyOf)
+    const keys = changes.map(changeKeyOf)
     const repeated = keys.filter((key, index) => keys.indexOf(key) !== index)
     if (repeated.length > 0)
       throw new ValidationError(`One call changes ${[...new Set(repeated)].join(', ')} more than once. Send one change per node or edge.`)
@@ -115,7 +115,7 @@ export class ProposalDraft {
     changes.forEach((change, index) => {
       const key = keys[index]!
       const held = next.get(key)
-      next.set(key, held ? fold(held, change) : change)
+      next.set(key, held ? foldChange(held, change) : change)
     })
     return { draft: this.with(this.fields, next), keys }
   }
@@ -157,10 +157,9 @@ export class ProposalDraft {
    * The changes as operations, in an order the graph can apply in one pass.
    *
    * Nodes are added before the edges that need them, and an edge is changed before a node it leaves is removed.
-   * The rank is a record over every kind, so a new kind of change cannot be added without being placed.
    */
   toOperations(): GraphOperation[] {
-    return [...this.changes.values()].sort((left, right) => OPERATION_RANK[left.operation] - OPERATION_RANK[right.operation])
+    return inApplyOrder([...this.changes.values()])
   }
 
   /** What the proposal is filed with. A draft with no changes has nothing to file. */
@@ -191,7 +190,16 @@ export class ProposalDraft {
   }
 }
 
-function keyOf(change: ProposalChange): ProposalChangeKey {
+/**
+ * Changes as operations, in an order the graph can apply in one pass.
+ * The rank is a record over every kind, so a new kind of change cannot be added without being placed.
+ */
+export function inApplyOrder<T extends { readonly operation: ProposalChange['operation'] }>(changes: readonly T[]): T[] {
+  return [...changes].sort((left, right) => OPERATION_RANK[left.operation] - OPERATION_RANK[right.operation])
+}
+
+/** The key a change is held under, the node or edge it targets. */
+export function changeKeyOf(change: ProposalChange): ProposalChangeKey {
   switch (change.operation) {
     case 'addNode':
       return changeKey({ nodeId: change.payload.id })
@@ -212,7 +220,7 @@ function keyOf(change: ProposalChange): ProposalChangeKey {
  * An update is applied on top of what is held, the way the graph would apply the two in turn.
  * Updating something the draft removes contradicts the draft, so it is refused.
  */
-function fold(held: ProposalChange, next: ProposalChange): ProposalChange {
+export function foldChange(held: ProposalChange, next: ProposalChange): ProposalChange {
   switch (next.operation) {
     case 'updateNode':
       if (held.operation === 'addNode')
