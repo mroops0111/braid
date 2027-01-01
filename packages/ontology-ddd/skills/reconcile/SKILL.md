@@ -1,7 +1,7 @@
 ---
 name: reconcile
 description: Build cross-source graph structure (bridge edges, missing containment) and validate the graph globally. Emit a Proposal JSON when fixes / additions are needed. Read-only when run with the `validate` argument.
-argument-hint: "[scope-hint | validate]"
+argument-hint: "[scope-hint | validate | merge <proposal-id>]"
 disable-model-invocation: true
 braid:
   category: build
@@ -68,6 +68,7 @@ This skill is shipped by the DDD ontology plugin (`@braidhq/ontology-ddd`). Its 
 |---|---|---|
 | empty or `<scope-hint>` | **build + validate** | Merge concept variants, add missing bridge / containment edges, then run all validations |
 | `validate` | **validate only** | Skip building; report on the graph as-is |
+| `merge <proposal-id>` | **merge** | Write each conflicting name or description of one pending proposal into one, and nothing else. See § Merge Mode |
 
 `<scope-hint>` is a bounded-context id (e.g. `checkout`) that limits the work to nodes inside that context and their immediate neighbours.
 
@@ -76,7 +77,7 @@ This skill is shipped by the DDD ontology plugin (`@braidhq/ontology-ddd`). Its 
 1. Read `$BRAID_SHARED_REFERENCE/run-environment.md` and take the workspace, the source roles, and the readers from it.
 2. Fetch the active ontology via `braid-core` so every type id you reference is canonical. Every `node.type` / `edge.type` you emit MUST equal one of the ids the ontology declares. Case-sensitive.
 3. Fetch the model snapshot via `braid-core`, then run two node-search calls filtering by `status: 'draft'` and `status: 'unclear'` to enumerate work-in-progress nodes for validation.
-4. Parse `$ARGUMENTS` (scope-hint / `validate` / empty) and pick the mode.
+4. Parse `$ARGUMENTS` (scope-hint / `validate` / `merge <proposal-id>` / empty) and pick the mode. In merge mode, skip step 5 and the Procedure, and follow § Merge Mode.
 5. Check `$BRAID_CHANGED_UNITS` (optional, newline-separated `<sourceId>::<path>` entries set by BatchService or Reactor). When present, prioritise the build pass around the listed units (bridges, containment, drift involving any of their nodes); when absent, walk the whole graph as before. The validate pass always covers the full graph regardless of this hint.
 
 ## Procedure
@@ -167,6 +168,18 @@ For ambiguous attachments / splits / merges, submit a Clarification via the `bra
 
 Before writing the `question` and each `candidate.description`, re-read `$BRAID_ONTOLOGY_REFERENCE/concept.md` § Clarifications: Reviewer Pool and Vocabulary. The reviewer pool for DDD workspaces is the cross-functional team (PM, RD, QA, designer); the clarification fields must read in their ubiquitous language, not in graph topology or code identifiers. Lower graph terms, exact node ids, and the engineering reasoning into the clarification's `context` field instead, which has no audience constraint.
 
+## Merge Mode
+
+Braid starts this mode when a person reviewing a pending proposal asks for help with a conflict. The proposal was written against an older graph, and since then the graph and the proposal changed the same field of one node in different ways. You write the two versions into one value for the person to take or leave. You change nothing yourself.
+
+1. Read the proposal's merge through the `braid-core` proposal-merge capability. Its `conflicts` list each field in disagreement with the graph's value as `current` and the proposal's as `proposed`. Only `name` and `description` take a suggestion, so leave every other field to the person.
+2. For each such conflict, read the node from the graph, and the proposal itself for the evidence behind its version.
+3. Write one value per conflict by `concept.md` § Concept Identity. Both versions describe one concept from two angles, so keep what each says that the other lacks, and drop only what repeats. A description follows `$BRAID_WRITING_STYLE` for the node's type. A name is the one the concept is best known by in the ubiquitous language, not a blend of two names.
+4. Send every value in one call to the merge-suggestion capability. Submit no proposal and raise no clarification.
+5. Call `show_trace` once for what you read, and `show_finding` once per conflict with the two versions as its sides, so the person sees what was weighed.
+
+Your last message names the proposal and how many fields you wrote, as `ddd:reconcile (merge): proposal-abc, 1 suggestion`.
+
 ## Output
 
 `$BRAID_OUTPUT_FORM` says which contract this run answers under.
@@ -214,6 +227,7 @@ Where `$BRAID_OUTPUT_FORM` is not `blocks`, this is the summary `prose-protocol.
 
 ## Completion Checklist
 
+- [ ] (merge mode) One suggestion per conflicting `name` or `description`, sent in one merge-suggestion call, and no proposal or clarification filed.
 - [ ] Ontology loaded; every emitted type id matches the ontology.
 - [ ] (build mode) Variants of one concept merged per `concept.md` § Concept Identity, with references pooled and edges moved onto the survivor, and concepts with their own boundary left apart.
 - [ ] (build mode) Bridge / containment edges added to the proposal.

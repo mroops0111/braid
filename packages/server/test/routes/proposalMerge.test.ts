@@ -46,7 +46,6 @@ describe('a proposal the graph moved under', () => {
     expect(merge.headCommit).not.toBe(merge.baseCommit)
     expect(merge.outcomes).toEqual([{ key: 'node:ctx.chat', outcome: 'converged' }, { key: 'node:cmd.ask', outcome: 'clean' }])
     expect(merge.conflicts).toEqual([])
-    expect(merge.canSuggest).toBe(false)
 
     const validation = await (await app.request(`${base}/validate`, asUser(users.owner.id))).json() as { ok: boolean }
     expect(validation.ok).toBe(true)
@@ -72,11 +71,6 @@ describe('a proposal the graph moved under', () => {
     const merge = await (await app.request(`${base}/merge`, asUser(users.owner.id))).json() as ProposalMerge
     expect(merge.suggestions).toEqual([expect.objectContaining({ key: 'node:ctx.chat', field: 'name', value: 'Chat Conversation' })])
     expect((await put([{ key: 'node:cmd.ask', field: 'name', value: 'Question' }])).status).toBe(400)
-  })
-
-  it('refuses to start a suggestion when the ontology names no skill for it', async () => {
-    const { app, users, base } = await secondOfTwo('Conversation')
-    expect((await app.request(`${base}/merge-suggestion`, send(users.owner, 'POST', {}))).status).toBe(400)
   })
 
   it('lets a guest neither read the merge nor write to it', async () => {

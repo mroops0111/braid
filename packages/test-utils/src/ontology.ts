@@ -2,6 +2,7 @@ import type {
   EdgeTypeDescriptor,
   NodeTypeDescriptor,
   OntologyBatchBinding,
+  OntologyMergeSuggestionBinding,
   OntologyPlugin,
   OntologyValidator,
   SourceRoleDescriptor,
@@ -26,6 +27,7 @@ export interface MakeOntologyOptions {
   readonly edgeTypes?: readonly EdgeTypeDescriptor[]
   readonly validators?: readonly OntologyValidator[]
   readonly batch?: OntologyBatchBinding
+  readonly mergeSuggestion?: OntologyMergeSuggestionBinding
   readonly sourceRoles?: readonly SourceRoleInput[]
 }
 
@@ -57,5 +59,6 @@ export function makeOntology(opts: MakeOntologyOptions = {}): OntologyPlugin {
     validators: opts.validators ?? [],
     sourceRoles: (opts.sourceRoles ?? []).map(toRoleDescriptor),
     ...(opts.batch ? { batch: opts.batch } : {}),
+    ...(opts.mergeSuggestion ? { mergeSuggestion: opts.mergeSuggestion } : {}),
   }
 }

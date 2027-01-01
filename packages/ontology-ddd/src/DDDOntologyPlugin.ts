@@ -318,4 +318,11 @@ export const dddOntology = defineOntologyPlugin({
       skillId: SkillId.parse('ddd:scan'),
     },
   },
+
+  // A pending proposal's conflicting name or description written into one.
+  // ddd:reconcile already merges the variants of one concept, by concept.md's rules for a description.
+  mergeSuggestion: {
+    skillId: SkillId.parse('ddd:reconcile'),
+    argsFor: proposalId => `merge ${proposalId}`,
+  },
 })
