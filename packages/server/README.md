@@ -222,7 +222,7 @@ Workspace roles resolve from membership. `admin` is the server role, which short
 | `server.write` | n/a | n/a | n/a | Server role `admin` only. Scaffolds a workspace. |
 | `server.manage` | n/a | n/a | n/a | Server role `admin` only. Manages users and invites. |
 | `handoff.read` | yes | yes | | Lists and reads proposals and clarifications. |
-| `handoff.write` | yes | yes | | Applies, rejects, answers, skips, and defers them. Also lets a person with no run write a proposal draft, while a run passes on its `skill.run`. |
+| `handoff.write` | yes | yes | | Applies, rejects, answers, skips, and defers them, and writes a proposal's merge suggestions. Also lets a person with no run write a proposal draft, while a run passes on its `skill.run`. Starting the ontology's merge skill takes this and `skill.run` for that skill, and only a run of it started for the proposal may write its suggestions. |
 | `workspace.write` | yes | | | Edits PRODUCT.md, sources, and MCP servers, or deletes the workspace. |
 | `workspace.manage` | yes | | | Members and roles, plus everyone's handoffs and conversations. |
 | `history.write` | yes | | | Restores a past commit and manages tags. |

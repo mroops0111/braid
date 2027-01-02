@@ -1,6 +1,6 @@
 ---
 name: reconcile
-description: Build cross-source graph structure (bridge edges, missing containment) and validate the graph globally. Emit a Proposal JSON when fixes / additions are needed. Read-only when run with the `validate` argument.
+description: Build cross-source graph structure (bridge edges, missing containment) and validate the graph globally. Emit a Proposal JSON when fixes / additions are needed. Read-only when run with the `validate` argument. With `merge <proposal-id>`, write a pending proposal's conflicting name or description into one as a merge suggestion, and file nothing else.
 argument-hint: "[scope-hint | validate | merge <proposal-id>]"
 disable-model-invocation: true
 braid:
@@ -74,10 +74,10 @@ This skill is shipped by the DDD ontology plugin (`@braidhq/ontology-ddd`). Its 
 
 ## Initialization
 
-1. Read `$BRAID_SHARED_REFERENCE/run-environment.md` and take the workspace, the source roles, and the readers from it.
+1. Read `$BRAID_SHARED_REFERENCE/run-environment.md` and take the workspace, the source roles, and the readers from it. Then parse `$ARGUMENTS`. In merge mode, stop here and follow § Merge Mode, which needs neither the whole graph nor the work-in-progress scan.
 2. Fetch the active ontology via `braid-core` so every type id you reference is canonical. Every `node.type` / `edge.type` you emit MUST equal one of the ids the ontology declares. Case-sensitive.
 3. Fetch the model snapshot via `braid-core`, then run two node-search calls filtering by `status: 'draft'` and `status: 'unclear'` to enumerate work-in-progress nodes for validation.
-4. Parse `$ARGUMENTS` (scope-hint / `validate` / `merge <proposal-id>` / empty) and pick the mode. In merge mode, skip step 5 and the Procedure, and follow § Merge Mode.
+4. Pick the mode from `$ARGUMENTS` (scope-hint / `validate` / empty).
 5. Check `$BRAID_CHANGED_UNITS` (optional, newline-separated `<sourceId>::<path>` entries set by BatchService or Reactor). When present, prioritise the build pass around the listed units (bridges, containment, drift involving any of their nodes); when absent, walk the whole graph as before. The validate pass always covers the full graph regardless of this hint.
 
 ## Procedure
@@ -172,8 +172,8 @@ Before writing the `question` and each `candidate.description`, re-read `$BRAID_
 
 Braid starts this mode when a person reviewing a pending proposal asks for help with a conflict. The proposal was written against an older graph, and since then the graph and the proposal changed the same field of one node in different ways. You write the two versions into one value for the person to take or leave. You change nothing yourself.
 
-1. Read the proposal's merge through the `braid-core` proposal-merge capability. Its `conflicts` list each field in disagreement with the graph's value as `current` and the proposal's as `proposed`. Only `name` and `description` take a suggestion, so leave every other field to the person.
-2. For each such conflict, read the node from the graph, and the proposal itself for the evidence behind its version.
+1. Read the proposal's merge through the `braid-core` proposal-merge capability. Its `conflicts` list each field in disagreement with the graph's value as `current` and the proposal's as `proposed`, and its `evidence` gives the passages behind each side. Only `name` and `description` take a suggestion, so leave every other field to the person.
+2. Weigh the two versions from that alone. Open a cited passage only when the two state a fact differently and its snippet does not settle which is right. Do not fetch the graph or the whole proposal.
 3. Write one value per conflict by `concept.md` § Concept Identity. Both versions describe one concept from two angles, so keep what each says that the other lacks, and drop only what repeats. A description follows `$BRAID_WRITING_STYLE` for the node's type. A name is the one the concept is best known by in the ubiquitous language, not a blend of two names.
 4. Send every value in one call to the merge-suggestion capability. Submit no proposal and raise no clarification.
 5. Call `show_trace` once for what you read, and `show_finding` once per conflict with the two versions as its sides, so the person sees what was weighed.
