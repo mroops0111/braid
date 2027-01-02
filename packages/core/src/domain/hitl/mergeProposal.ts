@@ -15,7 +15,7 @@ import type {
   ProposalMergeSuggestion,
   SourceReference,
 } from '@braidhq/schema'
-import { changeKeyOf, foldChange, inApplyOrder } from './ProposalDraft.js'
+import { changeKeyOf, foldChange, inApplyOrder } from './proposalChange.js'
 
 export interface ProposalMergeInput {
   /** The graph the proposal was written against. The graph as it stands, when that was not recorded. */
@@ -48,7 +48,8 @@ export function mergeProposal(input: ProposalMergeInput): ProposalMergeResult {
   const current = indexSnapshot(input.current)
   const settle = settler(input.resolutions ?? [], input.suggestions ?? [])
   const { keyed, unkeyed } = byTarget(input.operations)
-  const merged = [...keyed].map(([key, change]) => mergeChange(key, change, base, current, settle))
+  const touched = new Set([...keyed.values()].flatMap(change => change.operation === 'removeEdge' || change.operation === 'updateEdge' ? [change.edgeId] : []))
+  const merged = [...keyed].map(([key, change]) => mergeChange(key, change, base, current, settle, touched))
   return {
     operations: inApplyOrder<SingularOperation>([...unkeyed, ...merged.flatMap(item => item.changes)]),
     outcomes: merged.map(item => ({ key: item.key, outcome: item.outcome })),
@@ -77,19 +78,39 @@ interface GraphIndex {
 type Settler = (conflict: ProposalConflict) => { readonly value: string | null } | undefined
 
 // The fields compared one by one. Metadata is joined rather than compared.
+// An added node's status is where a new node starts, which says nothing about one the graph already holds.
 const NODE_FIELDS = ['type', 'name', 'description', 'status'] as const
+const ADDED_NODE_FIELDS = ['type', 'name', 'description'] as const
 const EDGE_FIELDS = ['type', 'fromNodeId', 'toNodeId'] as const
 
-function mergeChange(key: ProposalChangeKey, change: ProposalChange, base: GraphIndex, current: GraphIndex, settle: Settler): TargetMerge {
+// Metadata keys that list evidence, merged item by item rather than replaced, each with what identifies an item.
+// `sourceReferences` is always present on a node or edge, and the others are left unset when empty.
+// A missing role is a gap rather than evidence, so when both sides added the target it stays only where both lack it.
+interface EvidenceList { readonly identify: (item: never) => string, readonly optional: boolean, readonly gap: boolean }
+const EVIDENCE_LISTS: Readonly<Record<string, EvidenceList>> = {
+  sourceReferences: { identify: sourceReferenceKey as (item: never) => string, optional: false, gap: false },
+  externalReferences: { identify: ((reference: ExternalReference) => reference.url) as (item: never) => string, optional: true, gap: false },
+  missingRoles: { identify: ((role: string) => role) as (item: never) => string, optional: true, gap: true },
+}
+
+/**
+ * One target's change against the graph.
+ *
+ * An update or removal is measured against the target as it was at the base.
+ * A target the base lacks, added since by someone else, is measured against the graph as it stands,
+ * since that is the newest the writer could have read.
+ * `touched` is the edges the proposal itself removes or changes, which an added edge never folds onto.
+ */
+function mergeChange(key: ProposalChangeKey, change: ProposalChange, base: GraphIndex, current: GraphIndex, settle: Settler, touched: ReadonlySet<string>): TargetMerge {
   switch (change.operation) {
     case 'addNode': {
       const held = current.nodes.get(change.payload.id)
       if (!held)
         return { key, outcome: 'clean', changes: [change], conflicts: [] }
       const { id, metadata, ...fields } = change.payload
-      const merged = mergeFields(key, NODE_FIELDS, held, undefined, fields, settle)
-      const joined = joinMetadata(held.metadata, metadata, undefined, joinNodeExtras)
-      return finish(key, merged, joined, patch => ({ operation: 'updateNode', nodeId: id, patch }), 'converged')
+      const merged = mergeFields(key, ADDED_NODE_FIELDS, held, undefined, fields, settle)
+      const joined = joinMetadata(held.metadata, metadata, undefined)
+      return finish(key, merged, joined, patch => ({ operation: 'updateNode', nodeId: id, patch }))
     }
     case 'updateNode': {
       const held = current.nodes.get(change.nodeId)
@@ -100,27 +121,28 @@ function mergeChange(key: ProposalChangeKey, change: ProposalChange, base: Graph
         const restored = restore(was, change.patch)
         return presence(key, null, restored.name, settle, { operation: 'addNode', payload: restored })
       }
+      const baseline = was ?? held
       const { metadata, ...fields } = change.patch
-      const merged = mergeFields(key, NODE_FIELDS, held, was, fields, settle)
-      const joined = joinMetadata(held.metadata, metadata, was?.metadata, joinNodeExtras)
-      return finish(key, merged, joined, patch => ({ ...change, patch }), 'clean', change.patch)
+      const merged = mergeFields(key, NODE_FIELDS, held, baseline, fields, settle)
+      const joined = joinMetadata(held.metadata, metadata, baseline.metadata)
+      return finish(key, merged, joined, patch => ({ ...change, patch }), change.patch)
     }
     case 'removeNode': {
       const held = current.nodes.get(change.nodeId)
       if (!held)
         return { key, outcome: 'converged', changes: [], conflicts: [] }
-      if (sameValue(held, base.nodes.get(change.nodeId)))
+      if (sameValue(held, base.nodes.get(change.nodeId) ?? held))
         return { key, outcome: 'clean', changes: [change], conflicts: [] }
       return presence(key, held.name, null, settle, change)
     }
     case 'addEdge': {
-      const held = current.edges.get(change.payload.id) ?? twinOf(change.payload, current)
+      const held = current.edges.get(change.payload.id) ?? twinOf(change.payload, current, touched)
       if (!held)
         return { key, outcome: 'clean', changes: [change], conflicts: [] }
       const { id: _id, metadata, ...fields } = change.payload
       const merged = mergeFields(key, EDGE_FIELDS, held, undefined, fields, settle)
-      const joined = joinMetadata(held.metadata, metadata, undefined, noExtras)
-      return finish(key, merged, joined, patch => ({ operation: 'updateEdge', edgeId: held.id, patch }), 'converged')
+      const joined = joinMetadata(held.metadata, metadata, undefined)
+      return finish(key, merged, joined, patch => ({ operation: 'updateEdge', edgeId: held.id, patch }))
     }
     case 'updateEdge': {
       const held = current.edges.get(change.edgeId)
@@ -131,16 +153,17 @@ function mergeChange(key: ProposalChangeKey, change: ProposalChange, base: Graph
         const restored = restore(was, change.patch)
         return presence(key, null, edgeLabel(restored), settle, { operation: 'addEdge', payload: restored })
       }
+      const baseline = was ?? held
       const { metadata, ...fields } = change.patch
-      const merged = mergeFields(key, EDGE_FIELDS, held, was, fields, settle)
-      const joined = joinMetadata(held.metadata, metadata, was?.metadata, noExtras)
-      return finish(key, merged, joined, patch => ({ ...change, patch }), 'clean', change.patch)
+      const merged = mergeFields(key, EDGE_FIELDS, held, baseline, fields, settle)
+      const joined = joinMetadata(held.metadata, metadata, baseline.metadata)
+      return finish(key, merged, joined, patch => ({ ...change, patch }), change.patch)
     }
     case 'removeEdge': {
       const held = current.edges.get(change.edgeId)
       if (!held)
         return { key, outcome: 'converged', changes: [], conflicts: [] }
-      if (sameValue(held, base.edges.get(change.edgeId)))
+      if (sameValue(held, base.edges.get(change.edgeId) ?? held))
         return { key, outcome: 'clean', changes: [change], conflicts: [] }
       return presence(key, edgeLabel(held), null, settle, change)
     }
@@ -155,29 +178,30 @@ interface FieldMerge {
 /**
  * Each field the change sets, measured against the graph.
  *
- * Already held, it is dropped. Unset in the graph, it is filled.
- * With a base to compare, a field the graph has not moved since takes the change.
- * Any other difference is a conflict, settled by its resolution when there is one.
+ * Already held, or left as the base had it, it is dropped. Unset in the graph, it is filled.
+ * A field the graph has not moved since the base takes the change.
+ * With no base, both sides added the target, so any other difference is a conflict,
+ * settled by its resolution when there is one.
  */
 function mergeFields(
   key: ProposalChangeKey,
   fields: readonly ProposalConflictField[],
   held: object,
-  was: object | undefined,
+  baseline: object | undefined,
   proposed: object,
   settle: Settler,
 ): FieldMerge {
   const patch: Record<string, unknown> = {}
   const conflicts: ProposalConflict[] = []
   const heldRecord = held as Record<string, unknown>
-  const wasRecord = was as Record<string, unknown> | undefined
+  const baseRecord = baseline as Record<string, unknown> | undefined
   const proposedRecord = proposed as Record<string, unknown>
   for (const field of fields) {
     const next = proposedRecord[field]
     const now = heldRecord[field]
-    if (next === undefined || sameValue(next, now))
+    if (next === undefined || sameValue(next, now) || (baseRecord && sameValue(next, baseRecord[field])))
       continue
-    if (now === undefined || (wasRecord && sameValue(now, wasRecord[field]))) {
+    if (now === undefined || (baseRecord && sameValue(now, baseRecord[field]))) {
       patch[field] = next
       continue
     }
@@ -191,13 +215,15 @@ function mergeFields(
   return { patch, conflicts }
 }
 
-/** A target's merged fields and metadata as one change, with its outcome. */
+/**
+ * A target's merged fields and metadata as one change, with its outcome.
+ * `written` is the update as the proposal wrote it, so one the merge left alone reads as clean.
+ */
 function finish(
   key: ProposalChangeKey,
   merged: FieldMerge,
   metadata: object | undefined,
   build: (patch: Record<string, unknown>) => ProposalChange,
-  unchanged: ProposalMergeOutcome,
   written?: object,
 ): TargetMerge {
   const patch = metadata ? { ...merged.patch, metadata } : merged.patch
@@ -206,70 +232,79 @@ function finish(
     return { key, outcome: 'conflict', changes, conflicts: merged.conflicts }
   if (changes.length === 0)
     return { key, outcome: 'converged', changes, conflicts: [] }
-  const asWritten = unchanged === 'clean' && written !== undefined && sameValue(patch, withoutId(written))
+  const asWritten = written !== undefined && sameValue(patch, withoutId(written))
   return { key, outcome: asWritten ? 'clean' : 'merged', changes, conflicts: [] }
 }
 
-/**
- * A change to something removed since, or a removal of something changed since.
- * A person keeps the graph or takes the change.
- */
+/** A change to something removed since, or a removal of something changed since. A person keeps the graph or takes the change. */
 function presence(key: ProposalChangeKey, now: string | null, next: string | null, settle: Settler, change: ProposalChange): TargetMerge {
   const conflict: ProposalConflict = { key, field: 'presence', current: now, proposed: next }
   const settled = settle(conflict)
   if (!settled)
     return { key, outcome: 'conflict', changes: [], conflicts: [conflict] }
-  return { key, outcome: 'conflict', changes: settled.value === now ? [] : [change], conflicts: [] }
+  return settled.value === now
+    ? { key, outcome: 'converged', changes: [], conflicts: [] }
+    : { key, outcome: 'merged', changes: [change], conflicts: [] }
 }
-
-type MetadataExtras = (held: object, proposed: object) => Record<string, unknown>
 
 /**
  * The metadata to write, or nothing when the graph's stands.
  *
  * An update the graph has not moved under writes its metadata as sent, as it always has.
- * Otherwise the two sides' evidence is joined, and the rest of the graph's metadata kept,
- * except that an update's own keys, such as freshly derived drift, still win.
+ * Otherwise each key is merged three ways against the base: a key the update left as the base had it keeps the graph's value,
+ * and an evidence list keeps what the graph added and drops only what the update removed.
+ * With no base, both sides added the target: evidence lists are joined, a role stays missing only when neither side covers it,
+ * and the rest of the graph's metadata stands.
  */
 function joinMetadata(
   held: GraphNodeMetadata | GraphEdgeMetadata,
   proposed: GraphNodeMetadata | GraphEdgeMetadata | undefined,
-  was: GraphNodeMetadata | GraphEdgeMetadata | undefined,
-  extras: MetadataExtras,
+  baseline: GraphNodeMetadata | GraphEdgeMetadata | undefined,
 ): object | undefined {
   if (!proposed)
     return undefined
-  const isUpdate = was !== undefined
-  if (isUpdate && sameValue(held, was))
+  if (baseline && sameValue(held, baseline))
     return sameValue(proposed, held) ? undefined : proposed
-  const externalReferences = unionBy([...held.externalReferences ?? [], ...proposed.externalReferences ?? []], reference => reference.url)
-  const joined = {
-    ...held,
-    ...(isUpdate ? proposed : {}),
-    sourceReferences: unionBy([...held.sourceReferences, ...proposed.sourceReferences], sourceReferenceKey),
-    ...(externalReferences.length > 0 ? { externalReferences } : {}),
-    ...extras(held, proposed),
+  const heldRecord = held as Record<string, unknown>
+  const proposedRecord = proposed as Record<string, unknown>
+  const baseRecord = baseline as Record<string, unknown> | undefined
+  const joined: Record<string, unknown> = {}
+  for (const metadataKey of new Set([...Object.keys(heldRecord), ...Object.keys(proposedRecord)])) {
+    const list = EVIDENCE_LISTS[metadataKey]
+    const value = list
+      ? mergeList(list, heldRecord[metadataKey], proposedRecord[metadataKey], baseRecord ? baseRecord[metadataKey] ?? [] : undefined)
+      : baseRecord && !sameValue(proposedRecord[metadataKey], baseRecord[metadataKey]) ? proposedRecord[metadataKey] : heldRecord[metadataKey]
+    if (value !== undefined)
+      joined[metadataKey] = value
   }
   return sameValue(joined, held) ? undefined : joined
 }
 
-// A role stays missing only when neither side covers it.
-function joinNodeExtras(held: object, proposed: object): Record<string, unknown> {
-  const heldRoles = (held as GraphNodeMetadata).missingRoles
-  const proposedRoles = (proposed as GraphNodeMetadata).missingRoles
-  if (!heldRoles || !proposedRoles)
-    return { missingRoles: undefined }
-  const both = heldRoles.filter(role => proposedRoles.includes(role))
-  return { missingRoles: both.length > 0 ? both : undefined }
+/**
+ * One evidence list merged item by item.
+ *
+ * Against a base, the graph's items stay except those the update removed, and the update's new items are added.
+ * With no base, both lists are joined, except a gap, which stays only where both sides have it.
+ */
+function mergeList(list: EvidenceList, held: unknown, proposed: unknown, baseline: unknown): unknown[] | undefined {
+  const heldItems = (held ?? []) as never[]
+  const proposedItems = (proposed ?? []) as never[]
+  const proposedIds = new Set(proposedItems.map(list.identify))
+  let items: never[]
+  if (baseline !== undefined) {
+    const baseIds = new Set((baseline as never[]).map(list.identify))
+    items = [...heldItems.filter(item => !baseIds.has(list.identify(item)) || proposedIds.has(list.identify(item))), ...proposedItems.filter(item => !baseIds.has(list.identify(item)))]
+  }
+  else {
+    items = list.gap ? heldItems.filter(item => proposedIds.has(list.identify(item))) : [...heldItems, ...proposedItems]
+  }
+  const unique = [...new Map(items.map(item => [list.identify(item), item])).values()]
+  return unique.length === 0 && list.optional ? undefined : unique
 }
 
-function noExtras(): Record<string, unknown> {
-  return {}
-}
-
-/** An edge the graph already holds under another id, of the same type between the same two nodes. */
-function twinOf(payload: { type: string, fromNodeId: string, toNodeId: string }, current: GraphIndex): GraphEdge | undefined {
-  return current.edgeList.find(edge => edge.type === payload.type && edge.fromNodeId === payload.fromNodeId && edge.toNodeId === payload.toNodeId)
+/** An edge the graph already holds under another id, of the same type between the same two nodes, that the proposal itself leaves alone. */
+function twinOf(payload: { type: string, fromNodeId: string, toNodeId: string }, current: GraphIndex, touched: ReadonlySet<string>): GraphEdge | undefined {
+  return current.edgeList.find(edge => !touched.has(edge.id) && edge.type === payload.type && edge.fromNodeId === payload.fromNodeId && edge.toNodeId === payload.toNodeId)
 }
 
 function edgeLabel(edge: { type: string, fromNodeId: string, toNodeId: string }): string {
@@ -357,17 +392,6 @@ function indexSnapshot(snapshot: ModelSnapshot): GraphIndex {
 function sourceReferenceKey(reference: SourceReference): string {
   const { uri, startLine, endLine, anchor } = reference.location
   return JSON.stringify([reference.sourceId, uri, startLine, endLine, anchor])
-}
-
-function unionBy<T extends SourceReference | ExternalReference>(items: readonly T[], keyOfItem: (item: T) => string): T[] {
-  const seen = new Set<string>()
-  return items.filter((item) => {
-    const itemKey = keyOfItem(item)
-    if (seen.has(itemKey))
-      return false
-    seen.add(itemKey)
-    return true
-  })
 }
 
 /** What the graph held, with an update's set fields over it, keeping the id it had. */

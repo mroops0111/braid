@@ -63,6 +63,12 @@ describe('mergeProposal', () => {
       expect(merged.conflicts).toEqual([])
     })
 
+    it('raises a differing type, and takes no status from the add, which only says where a new node starts', () => {
+      const promoted = { ...chat, status: 'completed' as const }
+      const merged = mergeProposal({ base: EMPTY, current: graph([promoted]), operations: [addChat({ type: 'aggregate', metadata: undefined })] })
+      expect(merged.conflicts.map(conflict => conflict.field)).toEqual(['type'])
+    })
+
     it('keeps a role missing only when neither side covers it', () => {
       const held = makeNode('ctx.chat', { metadata: { sourceReferences: [], missingRoles: ['code' as never] } })
       const merged = mergeProposal({ base: EMPTY, current: graph([held]), operations: [{ operation: 'addNode', payload: { id: held.id, type: held.type, name: held.name, status: 'draft', metadata: { sourceReferences: [ref('a.ts')], missingRoles: ['intent' as never] } } }] })
@@ -123,6 +129,31 @@ describe('mergeProposal', () => {
       expect(merged.conflicts).toEqual([])
     })
 
+    // A writer that sends the whole node repeats fields it never changed, which must not undo someone else's edit.
+    it('leaves a field the update repeats from its base to the graph', () => {
+      const moved = { ...chat, name: 'Conversation' }
+      const repeating: GraphOperation = { operation: 'updateNode', nodeId: chat.id, patch: { name: 'Chat', description: 'Revised.' } }
+      const merged = mergeProposal({ base: graph([chat]), current: graph([moved]), operations: [repeating] })
+      expect(merged.conflicts).toEqual([])
+      expect(merged.operations).toEqual([{ operation: 'updateNode', nodeId: chat.id, patch: { description: 'Revised.' } }])
+    })
+
+    it('measures a node added after its base against the graph, so it applies as written', () => {
+      const drift = { id: 'd-1', description: 'Spec and code disagree.', severity: 'warning' as const, sourceReferences: [ref('a.md'), ref('b.md')], raisedAt: '2027-01-01T00:00:00.000Z' as Timestamp }
+      const withDrift: GraphOperation = { operation: 'updateNode', nodeId: chat.id, patch: { description: 'Revised.', metadata: { sourceReferences: [ref('answers.md')], driftIssues: [drift] } } }
+      const merged = mergeProposal({ base: EMPTY, current: graph([chat]), operations: [withDrift] })
+      expect(merged.operations).toEqual([withDrift])
+      expect(merged.outcomes).toEqual([{ key: 'node:ctx.chat', outcome: 'clean' }])
+    })
+
+    it('keeps evidence the graph added since, and drops only what the update removed', () => {
+      const was = { ...chat, metadata: { sourceReferences: [ref('answers.md'), ref('stale.md')] } }
+      const moved = { ...chat, metadata: { sourceReferences: [ref('answers.md'), ref('stale.md'), ref('other.md')] } }
+      const pruning: GraphOperation = { operation: 'updateNode', nodeId: chat.id, patch: { metadata: { sourceReferences: [ref('answers.md')] } } }
+      const merged = mergeProposal({ base: graph([was]), current: graph([moved]), operations: [pruning] })
+      expect(merged.operations).toEqual([{ operation: 'updateNode', nodeId: chat.id, patch: { metadata: { sourceReferences: [ref('answers.md'), ref('other.md')] } } }])
+    })
+
     it('drops a field the graph already changed to the same value', () => {
       const moved = { ...chat, description: 'Revised.' }
       const merged = mergeProposal({ base: graph([chat]), current: graph([moved]), operations: [update] })
@@ -143,6 +174,9 @@ describe('mergeProposal', () => {
       expect(merged.conflicts).toEqual([{ key: 'node:ctx.chat', field: 'presence', current: null, proposed: 'Chat' }])
       const restored = mergeProposal({ base: graph([chat]), current: EMPTY, operations: [update], resolutions: [{ key: 'node:ctx.chat', field: 'presence', take: 'proposed' }] })
       expect(restored.operations).toEqual([{ operation: 'addNode', payload: { ...chat, description: 'Revised.' } }])
+      expect(restored.outcomes).toEqual([{ key: 'node:ctx.chat', outcome: 'merged' }])
+      const kept = mergeProposal({ base: graph([chat]), current: EMPTY, operations: [update], resolutions: [{ key: 'node:ctx.chat', field: 'presence', take: 'current' }] })
+      expect(kept).toMatchObject({ operations: [], conflicts: [], outcomes: [{ key: 'node:ctx.chat', outcome: 'converged' }] })
     })
 
     it('is left for validation when its node never existed', () => {
@@ -183,6 +217,30 @@ describe('mergeProposal', () => {
       })
       expect(merged.operations).toEqual([{ operation: 'updateEdge', edgeId: held.id, patch: { metadata: { sourceReferences: [ref('x.md'), ref('y.md')] } } }])
       expect(merged.outcomes).toEqual([{ key: 'edge:edge.new', outcome: 'merged' }])
+    })
+
+    // Re-creating an edge under a new id removes the old one, so the new one must not fold onto what is being removed.
+    it('keeps an added edge whose twin the same proposal removes', () => {
+      const held = makeEdge('edge.old', 'a', 'b')
+      const operations: GraphOperation[] = [
+        { operation: 'removeEdge', edgeId: held.id },
+        { operation: 'addEdge', payload: { id: 'edge.new' as never, type: held.type, fromNodeId: 'a' as NodeId, toNodeId: 'b' as NodeId } },
+      ]
+      const current = graph([a, b], [held])
+      expect(mergeProposal({ base: current, current, operations }).operations).toEqual(operations)
+    })
+
+    it('conflicts on presence when an updated edge was removed since, and when a removed one changed since', () => {
+      const held = makeEdge('e1', 'a', 'b')
+      const update: GraphOperation = { operation: 'updateEdge', edgeId: held.id, patch: { metadata: { sourceReferences: [ref('x.md')] } } }
+      const gone = mergeProposal({ base: graph([a, b], [held]), current: graph([a, b]), operations: [update] })
+      expect(gone.conflicts).toEqual([{ key: 'edge:e1', field: 'presence', current: null, proposed: 'a contains b' }])
+      const restored = mergeProposal({ base: graph([a, b], [held]), current: graph([a, b]), operations: [update], resolutions: [{ key: 'edge:e1', field: 'presence', take: 'proposed' }] })
+      expect(restored.operations).toEqual([{ operation: 'addEdge', payload: { ...held, metadata: { sourceReferences: [ref('x.md')] } } }])
+
+      const moved = { ...held, metadata: { sourceReferences: [ref('y.md')] } }
+      const removal = mergeProposal({ base: graph([a, b], [held]), current: graph([a, b], [moved]), operations: [{ operation: 'removeEdge', edgeId: held.id }] })
+      expect(removal.conflicts).toEqual([{ key: 'edge:e1', field: 'presence', current: 'a contains b', proposed: null }])
     })
 
     it('conflicts when an edge id the graph holds points elsewhere', () => {
