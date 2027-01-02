@@ -1,14 +1,13 @@
-import type { HITLService, ModelRepository, ModelValidationService, OntologyMergeSuggestionBinding, PluginRegistry, Proposal as ProposalEntity, ProposalRepository, SkillRunner, Workspace, WorkspaceService } from '@braidhq/core'
-import type { WorkspaceId } from '@braidhq/schema'
+import type { HITLService, MergeSuggestionService, ModelRepository, ModelValidationService, Proposal as ProposalEntity, ProposalRepository, SkillRegistry, WorkspaceService } from '@braidhq/core'
 import type { Context } from 'hono'
-import { handoffVisibleTo, NotFoundError, paginate, ValidationError } from '@braidhq/core'
+import { handoffVisibleTo, NotFoundError, paginate } from '@braidhq/core'
 import { pageOf, Proposal, ProposalChangeKey, ProposalConflictResolution, ProposalId, ProposalMerge, ProposalStatus, ProposalSuggestibleField, ProposalSummary, SkillRunId, UserId, ValidationResult } from '@braidhq/schema'
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi'
 import { extractBearerToken, getSkillRunId, getUserId } from '../middleware/auth.js'
 import { getViewerContext, requirePermission, requireRunOrPermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { handoffViewerId, seesEveryone } from './_handoffViewer.js'
-import { forRuns, NotFoundResponse, PageQuery, ProblemJsonResponseContent, queryFlag, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
+import { ForbiddenResponse, forRuns, NotFoundResponse, PageQuery, ProblemJsonResponseContent, queryFlag, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 import { assertEntityInWorkspace } from './helpers.js'
 
 const ListQuery = PageQuery.extend({
@@ -62,9 +61,9 @@ export interface ProposalsRouterDeps {
   modelRepository: ModelRepository
   modelValidationService: ModelValidationService
   workspaceService: WorkspaceService
-  /** Both needed to start the ontology's merge-suggestion skill. Absent, no proposal offers one. */
-  pluginRegistry?: PluginRegistry
-  skillRunner?: SkillRunner
+  mergeSuggestionService: MergeSuggestionService
+  /** Reads the merge skill's manifest, which the permission to start it is checked against. Absent, no gate applies, as in tests. */
+  skillRegistry?: SkillRegistry
 }
 
 const listProposalsRoute = createRoute({
@@ -108,6 +107,7 @@ const validateProposalRoute = createRoute({
   path: '/{proposalId}/validate',
   operationId: 'validateProposal',
   summary: 'Pre-apply check that returns the validation issues a proposal would hit if applied now.',
+  description: 'Checks the proposal merged onto the graph as it stands, with each unsettled conflict keeping the graph\'s value. Conflicts are not issues, so read them from the proposal\'s merge.',
   tags: ['proposals'],
   request: { params: ProposalIdParam },
   responses: {
@@ -152,6 +152,7 @@ const putMergeSuggestionsRoute = createRoute(forRuns({
       content: { 'application/json': { schema: Proposal } },
     },
     400: ValidationFailureResponse,
+    403: ForbiddenResponse,
     404: NotFoundResponse,
     409: ConflictResponse,
   },
@@ -169,7 +170,9 @@ const startMergeSuggestionRoute = createRoute(forRuns({
       content: { 'application/json': { schema: MergeSuggestionStarted } },
     },
     400: ValidationFailureResponse,
+    403: ForbiddenResponse,
     404: NotFoundResponse,
+    409: { description: 'A run is already writing suggestions for this proposal.', content: ProblemJsonResponseContent },
   },
 }, []))
 const applyProposalRoute = createRoute(forRuns({
@@ -187,7 +190,9 @@ const applyProposalRoute = createRoute(forRuns({
       description: 'The updated proposal.',
       content: { 'application/json': { schema: Proposal } },
     },
+    400: ValidationFailureResponse,
     404: NotFoundResponse,
+    409: ConflictResponse,
   },
 }, []))
 
@@ -219,18 +224,19 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
   // Guests never see the buttons, so this is what makes a direct curl 403.
   router.use('/:proposalId/apply', requirePermission('handoff.write'))
   router.use('/:proposalId/reject', requirePermission('handoff.write'))
+  // Starting the merge skill is a run of that skill on a proposal,
+  // so it takes both the right to settle the proposal and the right to run the skill.
   router.use('/:proposalId/merge-suggestion', requirePermission('handoff.write'))
+  router.use('/:proposalId/merge-suggestion', requirePermission('skill.run', async (context) => {
+    const workspaceId = getWorkspaceId(context)
+    const skillId = await deps.mergeSuggestionService.skillFor(workspaceId)
+    if (!skillId || !deps.skillRegistry)
+      return undefined
+    const manifest = await deps.skillRegistry.get(await deps.workspaceService.findById(workspaceId), skillId)
+    return { skill: manifest.toData().frontmatter, skillId }
+  }))
   // The skill the ontology binds writes these, and a person with the right to settle the proposal may too.
   router.use('/:proposalId/merge-suggestions', requireRunOrPermission('handoff.write'))
-
-  /** The skill that writes merge suggestions for the workspace's ontology, when it names one and runs can start. */
-  async function suggestionBinding(workspaceId: WorkspaceId): Promise<{ workspace: Workspace, binding: OntologyMergeSuggestionBinding, skillRunner: SkillRunner } | undefined> {
-    if (!deps.pluginRegistry || !deps.skillRunner)
-      return undefined
-    const workspace = await deps.workspaceService.findById(workspaceId)
-    const binding = deps.pluginRegistry.findOntology(workspace.productManifest.ontologyId)?.mergeSuggestion
-    return binding ? { workspace, binding, skillRunner: deps.skillRunner } : undefined
-  }
 
   async function loadVisible(context: Context, proposalId: ProposalId): Promise<ProposalEntity> {
     const proposal = await deps.proposalRepository.load(proposalId)
@@ -290,15 +296,18 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
   router.openapi(mergeProposalRoute, async (context) => {
     const { proposalId } = context.req.valid('param')
     const proposal = await loadVisible(context, proposalId)
-    const { operations, outcomes, conflicts, headCommit } = await deps.hitlService.mergeOf(proposalId)
+    const { operations, outcomes, conflicts, evidence, headCommit } = await deps.hitlService.mergeOf(proposalId)
+    const standing = await deps.mergeSuggestionService.standing(getWorkspaceId(context), proposalId)
     const merge: ProposalMerge = {
       ...(proposal.baseCommit ? { baseCommit: proposal.baseCommit } : {}),
       ...(headCommit ? { headCommit } : {}),
       operations,
       outcomes,
       conflicts,
+      evidence,
       suggestions: [...proposal.mergeSuggestions],
-      canSuggest: (await suggestionBinding(getWorkspaceId(context))) !== undefined,
+      ...(standing.skillId ? { suggestionSkillId: standing.skillId } : {}),
+      suggesting: standing.running,
     }
     return context.json(merge, 200)
   })
@@ -307,21 +316,16 @@ export function createProposalsRouter(deps: ProposalsRouterDeps): OpenAPIHono {
     const { proposalId } = context.req.valid('param')
     await loadVisible(context, proposalId)
     const { suggestions } = context.req.valid('json')
-    const suggested = await deps.hitlService.suggestMerge(proposalId, suggestions, getSkillRunId(context))
-    return context.json(suggested.toData(), 200)
+    const skillRunId = getSkillRunId(context)
+    await deps.mergeSuggestionService.write(getWorkspaceId(context), proposalId, suggestions, { userId: getUserId(context), ...(skillRunId ? { skillRunId } : {}) })
+    return context.json((await deps.proposalRepository.load(proposalId)).toData(), 200)
   })
 
   router.openapi(startMergeSuggestionRoute, async (context) => {
     const { proposalId } = context.req.valid('param')
     await loadVisible(context, proposalId)
-    const found = await suggestionBinding(getWorkspaceId(context))
-    if (!found)
-      throw new ValidationError('This workspace\'s ontology names no skill that writes merge suggestions.')
-    const { conflicts } = await deps.hitlService.mergeOf(proposalId)
-    if (!conflicts.some(conflict => ProposalSuggestibleField.safeParse(conflict.field).success))
-      throw new ValidationError(`Proposal "${proposalId}" has no conflicting name or description to write into one.`)
     const callerToken = extractBearerToken(context)
-    const runId = await found.skillRunner.start(found.workspace, found.binding.skillId, found.binding.argsFor(proposalId), {
+    const runId = await deps.mergeSuggestionService.start(getWorkspaceId(context), proposalId, {
       startedBy: getUserId(context),
       ...(callerToken ? { callerToken } : {}),
     })

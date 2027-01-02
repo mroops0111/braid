@@ -46,14 +46,22 @@ function proposalData(overrides: Partial<ProposalData> = {}): ProposalData {
 describe('Proposal', () => {
   describe('markApplied', () => {
     it('returns a new Proposal in applied status with reviewer + timestamp', () => {
-      const applied = new Proposal(proposalData()).markApplied(userId, T0)
+      const applied = new Proposal(proposalData()).markApplied(userId, T0, { operations: [] })
       expect(applied.status).toBe('applied')
       expect(applied.reviewedBy).toBe(userId)
     })
 
+    // An applied proposal says what it wrote, the way a rebased commit does, not what was first filed.
+    it('records the operations it landed and the commit it landed on', () => {
+      const landed = { operations: [{ operation: 'removeNode' as const, nodeId: 'n-1' as never }], baseCommit: 'b'.repeat(40) as never }
+      const applied = new Proposal(proposalData({ baseCommit: 'a'.repeat(40) as never })).markApplied(userId, T0, landed)
+      expect(applied.operations).toEqual(landed.operations)
+      expect(applied.baseCommit).toBe(landed.baseCommit)
+    })
+
     it('throws ConflictError when proposal is not pending', () => {
       const proposal = new Proposal(proposalData({ status: 'applied' }))
-      expect(() => proposal.markApplied(userId, T0)).toThrow(ConflictError)
+      expect(() => proposal.markApplied(userId, T0, { operations: [] })).toThrow(ConflictError)
     })
   })
 

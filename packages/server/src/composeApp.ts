@@ -51,6 +51,7 @@ import {
   EmbeddingService,
   HistoryService,
   HITLService,
+  MergeSuggestionService,
   ModelService,
   ModelValidationService,
   PluginRegistry,
@@ -96,6 +97,7 @@ export interface AppDependencies {
   workspaceService: WorkspaceService
   hitlService: HITLService
   proposalDraftService: ProposalDraftService
+  mergeSuggestionService: MergeSuggestionService
   modelService: ModelService
   modelValidationService: ModelValidationService
   sourceLoaderRunner: SourceLoaderRunner
@@ -427,6 +429,14 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
     ...(options.history ? { history: options.history } : {}),
   })
 
+  const mergeSuggestionService = new MergeSuggestionService({
+    hitlService,
+    pluginRegistry,
+    workspaceService,
+    runRepository,
+    ...(options.skillRunner ? { skillRunner: options.skillRunner } : {}),
+  })
+
   const historyService = options.history && options.bootstrap
     ? new HistoryService({
       history: options.history,
@@ -526,6 +536,7 @@ export function composeApp(options: ComposeOptions = {}): AppDependencies {
     workspaceService,
     hitlService,
     proposalDraftService,
+    mergeSuggestionService,
     ...(viewService ? { viewService } : {}),
     ...(options.viewRepository ? { viewRepository: options.viewRepository } : {}),
     ...(historyService ? { historyService } : {}),

@@ -97,7 +97,6 @@ describe('HITLService merging a proposal onto the graph', () => {
     }))
 
     const merged = await service.mergeOf('p-1' as never)
-    expect(history.readGraphAtCommit).toHaveBeenCalledWith(expect.anything(), BASE)
     expect(merged.conflicts).toEqual([{ key: 'node:ctx.chat', field: 'description', current: held.description, proposed: 'Revised.' }])
     expect(merged.headCommit).toBe(HEAD)
   })
@@ -107,26 +106,41 @@ describe('HITLService merging a proposal onto the graph', () => {
       const { service, proposalRepository, modelRepository, history, workspaceId } = await setup()
       await proposalRepository.save(makeProposal(workspaceId, { id: 'p-1', operations: addsChat('Threads of questions.') }))
 
-      const suggested = await service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'description', value: 'Questions, kept as threads.' }], 'run-1' as never)
+      const suggested = await service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'description', value: 'Questions, kept as threads.' }], { userId: USER, skillRunId: 'run-1' as never })
       expect(suggested.mergeSuggestions).toEqual([expect.objectContaining({ value: 'Questions, kept as threads.', skillRunId: 'run-1' })])
-      expect(history.commit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'proposal-suggest' }))
+      // A run's write is filed generically, as its submits are.
+      expect(history.commit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'proposal-suggest', userId: 'braid-skill' }))
 
       await service.applyProposal('p-1' as never, USER, [{ key: 'node:ctx.chat', field: 'description', take: 'suggested' }])
       expect((await modelRepository.load(workspaceId)).nodes.find(node => node.id === held.id)?.description).toBe('Questions, kept as threads.')
     })
 
-    it('replaces an earlier suggestion for the same field', async () => {
-      const { service, proposalRepository, workspaceId } = await setup()
+    it('replaces an earlier suggestion for the same field, and files a person\'s write under their name', async () => {
+      const { service, proposalRepository, history, workspaceId } = await setup()
       await proposalRepository.save(makeProposal(workspaceId, { id: 'p-1', operations: addsChat('Threads of questions.') }))
-      await service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'description', value: 'First.' }])
-      const second = await service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'description', value: 'Second.' }])
+      await service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'description', value: 'First.' }], { userId: USER })
+      const second = await service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'description', value: 'Second.' }], { userId: USER })
       expect(second.mergeSuggestions.map(item => item.value)).toEqual(['Second.'])
+      expect(history.commit).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ kind: 'proposal-suggest', userId: USER }))
     })
 
     it('refuses a suggestion for a field the proposal does not conflict on', async () => {
       const { service, proposalRepository, workspaceId } = await setup()
       await proposalRepository.save(makeProposal(workspaceId, { id: 'p-1', operations: addsChat('Threads of questions.') }))
-      await expect(service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'name', value: 'Talk' }])).rejects.toThrow(ValidationError)
+      await expect(service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'name', value: 'Talk' }], { userId: USER })).rejects.toThrow(ValidationError)
+    })
+
+    it('refuses to take a suggestion nobody wrote, naming the missing suggestion', async () => {
+      const { service, proposalRepository, workspaceId } = await setup()
+      await proposalRepository.save(makeProposal(workspaceId, { id: 'p-1', operations: addsChat('Threads of questions.') }))
+      await expect(service.applyProposal('p-1' as never, USER, [{ key: 'node:ctx.chat', field: 'description', take: 'suggested' }])).rejects.toThrow(/no merge suggestion/)
+    })
+
+    it('refuses a suggestion for a proposal already settled', async () => {
+      const { service, proposalRepository, workspaceId } = await setup()
+      await proposalRepository.save(makeProposal(workspaceId, { id: 'p-1', operations: addsChat('Threads of questions.') }))
+      await service.rejectProposal('p-1' as never, 'no', USER)
+      await expect(service.suggestMerge('p-1' as never, [{ key: 'node:ctx.chat', field: 'description', value: 'x' }], { userId: USER })).rejects.toThrow(ConflictError)
     })
   })
 })

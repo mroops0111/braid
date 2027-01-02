@@ -54,6 +54,8 @@ describe('mergeProposal', () => {
       expect(merged.conflicts).toEqual([{ key: 'node:ctx.chat', field: 'description', current: 'Questions asked in conversation.', proposed: 'Threads of questions.' }])
       expect(merged.outcomes).toEqual([{ key: 'node:ctx.chat', outcome: 'conflict' }])
       expect(merged.operations).toEqual([{ operation: 'updateNode', nodeId: chat.id, patch: { metadata: { sourceReferences: [ref('answers.md'), ref('threads.md')] } } }])
+      // Both sides' passages come with it, so whoever weighs the two versions need not read the whole proposal.
+      expect(merged.evidence).toEqual([{ key: 'node:ctx.chat', current: [ref('answers.md')], proposed: [ref('threads.md')] }])
     })
 
     it('fills a field the graph leaves unset', () => {
@@ -139,7 +141,7 @@ describe('mergeProposal', () => {
     })
 
     it('measures a node added after its base against the graph, so it applies as written', () => {
-      const drift = { id: 'd-1', description: 'Spec and code disagree.', severity: 'warning' as const, sourceReferences: [ref('a.md'), ref('b.md')], raisedAt: '2027-01-01T00:00:00.000Z' as Timestamp }
+      const drift = { id: 'd-1' as never, description: 'Spec and code disagree.', severity: 'warning' as const, sourceReferences: [ref('a.md'), ref('b.md')], raisedAt: '2027-01-01T00:00:00.000Z' as Timestamp }
       const withDrift: GraphOperation = { operation: 'updateNode', nodeId: chat.id, patch: { description: 'Revised.', metadata: { sourceReferences: [ref('answers.md')], driftIssues: [drift] } } }
       const merged = mergeProposal({ base: EMPTY, current: graph([chat]), operations: [withDrift] })
       expect(merged.operations).toEqual([withDrift])

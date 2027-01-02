@@ -9,6 +9,7 @@ import type {
   ProposalChange,
   ProposalChangeKey,
   ProposalConflict,
+  ProposalConflictEvidence,
   ProposalConflictField,
   ProposalConflictResolution,
   ProposalMergeOutcome,
@@ -32,6 +33,8 @@ export interface ProposalMergeResult {
   readonly outcomes: { key: ProposalChangeKey, outcome: ProposalMergeOutcome }[]
   /** The conflicts no resolution settled. */
   readonly conflicts: ProposalConflict[]
+  /** The passages behind both sides of each node or edge with a conflict left open. */
+  readonly evidence: ProposalConflictEvidence[]
 }
 
 /**
@@ -54,6 +57,7 @@ export function mergeProposal(input: ProposalMergeInput): ProposalMergeResult {
     operations: inApplyOrder<SingularOperation>([...unkeyed, ...merged.flatMap(item => item.changes)]),
     outcomes: merged.map(item => ({ key: item.key, outcome: item.outcome })),
     conflicts: merged.flatMap(item => item.conflicts),
+    evidence: merged.filter(item => item.conflicts.length > 0).map(item => evidenceOf(item.key, keyed.get(item.key)!, base, current)),
   }
 }
 
@@ -300,6 +304,19 @@ function mergeList(list: EvidenceList, held: unknown, proposed: unknown, baselin
   }
   const unique = [...new Map(items.map(item => [list.identify(item), item])).values()]
   return unique.length === 0 && list.optional ? undefined : unique
+}
+
+/** The passages behind the graph's side and the proposal's side of one target. The proposal's side falls back to what it would keep. */
+function evidenceOf(key: ProposalChangeKey, change: ProposalChange, base: GraphIndex, current: GraphIndex): ProposalConflictEvidence {
+  const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
+  const held = kind === 'node' ? current.nodes.get(id) : current.edges.get(id)
+  const was = kind === 'node' ? base.nodes.get(id) : base.edges.get(id)
+  const written = 'payload' in change ? change.payload.metadata : 'patch' in change ? change.patch.metadata : undefined
+  return {
+    key,
+    current: held?.metadata.sourceReferences ?? [],
+    proposed: written?.sourceReferences ?? was?.metadata.sourceReferences ?? held?.metadata.sourceReferences ?? [],
+  }
 }
 
 /** An edge the graph already holds under another id, of the same type between the same two nodes, that the proposal itself leaves alone. */

@@ -14,6 +14,11 @@ export interface ListCommitsOptions {
   readonly offset?: number
 }
 
+/** The latest commit, or nothing before the workspace has history. */
+export async function headCommit(history: Pick<WorkspaceHistory, 'listCommits'>, workspace: Workspace): Promise<CommitSha | undefined> {
+  return (await history.listCommits(workspace, { limit: 1 }))[0]?.sha
+}
+
 export interface WorkspaceHistory {
   ensureInitialised: (workspace: Workspace) => Promise<void>
   /** No-op (returns current HEAD) when working tree is clean. */

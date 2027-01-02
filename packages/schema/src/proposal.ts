@@ -8,6 +8,7 @@ import {
   ProposalId,
   SkillId,
   SkillRunId,
+  SourceReference,
   Timestamp,
   UserId,
   WorkspaceId,
@@ -145,6 +146,13 @@ export const ProposalConflict = z.object({
   proposed: conflictValue('the proposal would write'),
 }).describe('One field the graph changed since the proposal was written, in a way the proposal also changes, so a person picks which stands.').openapi('ProposalConflict')
 export type ProposalConflict = z.infer<typeof ProposalConflict>
+
+export const ProposalConflictEvidence = z.object({
+  key: ProposalChangeKey,
+  current: z.array(SourceReference).describe('The passages behind what the graph holds for this node or edge.'),
+  proposed: z.array(SourceReference).describe('The passages behind what the proposal writes for it.'),
+}).describe('The evidence on each side of a node or edge in conflict, so the two versions can be weighed without reading the whole proposal.').openapi('ProposalConflictEvidence')
+export type ProposalConflictEvidence = z.infer<typeof ProposalConflictEvidence>
 
 export const ProposalConflictChoice = z.enum(['current', 'proposed', 'suggested']).describe('Which value settles a conflict. `current` keeps what the graph holds, `proposed` takes the proposal\'s, and `suggested` takes the merge suggestion written for it.')
 export type ProposalConflictChoice = z.infer<typeof ProposalConflictChoice>
@@ -330,7 +338,9 @@ export const ProposalMerge = z.object({
     outcome: ProposalMergeOutcome,
   })).describe('How each change the proposal holds meets the graph, one per node or edge.'),
   conflicts: z.array(ProposalConflict).describe('What a person must pick before the proposal applies. Empty when it applies as merged.'),
+  evidence: z.array(ProposalConflictEvidence).describe('Each node or edge in conflict with the passages behind both sides.'),
   suggestions: z.array(ProposalMergeSuggestion).describe('Conflicting fields a run has written into one.'),
-  canSuggest: z.boolean().describe('Whether the workspace\'s ontology names a skill that writes merge suggestions.'),
+  suggestionSkillId: SkillId.optional().describe('The skill the workspace\'s ontology names for writing merge suggestions. Absent when it names none, and then a person only picks a side.'),
+  suggesting: z.boolean().describe('Whether a run of that skill is writing suggestions for this proposal now.'),
 }).describe('A proposal merged onto the graph as it stands, with what still needs a person.').openapi('ProposalMerge')
 export type ProposalMerge = z.infer<typeof ProposalMerge>

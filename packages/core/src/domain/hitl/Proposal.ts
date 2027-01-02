@@ -58,13 +58,13 @@ export class Proposal {
    * `landed` is what was merged onto the graph and the commit it was merged onto,
    * so the applied proposal records what it wrote, the way a rebased commit does.
    */
-  markApplied(userId: UserId, reviewedAt: Timestamp, landed?: { operations: readonly GraphOperation[], baseCommit?: CommitSha }): Proposal {
+  markApplied(userId: UserId, reviewedAt: Timestamp, landed: { operations: readonly GraphOperation[], baseCommit?: CommitSha }): Proposal {
     this.requireStatus('pending')
     const { baseCommit: _base, ...rest } = this.data
     return new Proposal({
-      ...(landed ? rest : this.data),
-      ...(landed ? { operations: [...landed.operations] } : {}),
-      ...(landed?.baseCommit ? { baseCommit: landed.baseCommit } : {}),
+      ...rest,
+      operations: [...landed.operations],
+      ...(landed.baseCommit ? { baseCommit: landed.baseCommit } : {}),
       status: 'applied',
       reviewedBy: userId,
       reviewedAt,

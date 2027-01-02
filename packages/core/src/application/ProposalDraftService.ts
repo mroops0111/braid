@@ -24,6 +24,7 @@ import type { ModelValidationService } from './ModelValidationService.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import type { WritingStyleService } from './WritingStyleService.js'
 import { ConflictError, NotFoundError } from '../domain/errors.js'
+import { headCommit } from '../domain/history/WorkspaceHistory.js'
 import { issuesWorthReporting } from '../domain/hitl/issuesWorthReporting.js'
 import { ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
 import { proposalSubmission } from '../domain/hitl/runSubmission.js'
@@ -92,8 +93,7 @@ export class ProposalDraftService {
   private async headCommit(workspaceId: WorkspaceId): Promise<CommitSha | undefined> {
     if (!this.deps.history)
       return undefined
-    const workspace = await this.deps.workspaceService.findById(workspaceId)
-    return (await this.deps.history.listCommits(workspace, { limit: 1 }))[0]?.sha
+    return headCommit(this.deps.history, await this.deps.workspaceService.findById(workspaceId))
   }
 
   async get(workspaceId: WorkspaceId, draftId: ProposalId, caller: DraftAuthor): Promise<ProposalDraftData> {
