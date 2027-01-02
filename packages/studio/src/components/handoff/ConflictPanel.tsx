@@ -1,14 +1,17 @@
 import type { NodeId, ProposalConflict, ProposalConflictChoice, ProposalConflictResolution, ProposalMergeSuggestion } from '@braidhq/schema'
 import type { TranslationKey } from '@/lib/i18n'
-import { useMutation } from '@tanstack/react-query'
-import { Loader2, Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { ProposalSuggestibleField } from '@braidhq/schema'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Check, Loader2, Sparkles } from 'lucide-react'
+import { useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeReferenceTag } from '@/components/references/ReferenceTag'
+import { Markdown } from '@/components/SkillTranscript/Markdown'
 import { Button } from '@/components/ui/button'
 import { api } from '@/lib/api'
-import { useRuns } from '@/lib/queries'
+import { queryKeys } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { changeTarget } from './proposalChange'
 
 /** Which value settles each conflict so far, by `conflictId`. */
 export type ConflictChoices = ReadonlyMap<string, ProposalConflictChoice>
@@ -34,7 +37,23 @@ export function resolutionsFor(
   })
 }
 
-const SUGGESTIBLE = new Set<ProposalConflict['field']>(['name', 'description'])
+// Picks by proposal, kept outside any component,
+// since the merge skill's own run refreshes the queue and can remount the pane while a reviewer is halfway through.
+const picksByProposal = new Map<string, ConflictChoices>()
+const NO_CHOICES: ConflictChoices = new Map()
+
+/** The picks made on a proposal's conflicts, which survive the pane remounting. */
+export function useConflictChoices(proposalId: string): [ConflictChoices, (conflict: ProposalConflict, take: ProposalConflictChoice) => void] {
+  const [, refresh] = useReducer((count: number) => count + 1, 0)
+  const choices = picksByProposal.get(proposalId) ?? NO_CHOICES
+  function choose(conflict: ProposalConflict, take: ProposalConflictChoice): void {
+    picksByProposal.set(proposalId, new Map(picksByProposal.get(proposalId) ?? NO_CHOICES).set(conflictId(conflict), take))
+    refresh()
+  }
+  return [choices, choose]
+}
+
+const SUGGESTIBLE: ReadonlySet<string> = new Set(ProposalSuggestibleField.options)
 
 const CHOICE_LABEL = {
   current: 'review.proposals.merge.current',
@@ -56,26 +75,35 @@ const CHOICE_HEADING = {
  * When the ontology names a skill for it, a run can write a conflicting name or description into one,
  * which appears as a third card once written.
  */
-export function ConflictPanel({ workspaceId, proposalId, conflicts, suggestions, choices, onChoose, canSuggest, canWrite }: {
+export function ConflictPanel({ workspaceId, proposalId, conflicts, suggestions, suggesting, choices, onChoose, canSuggest, canWrite }: {
   workspaceId: string
   proposalId: string
   conflicts: readonly ProposalConflict[]
   suggestions: readonly ProposalMergeSuggestion[]
+  /** Whether the merge skill is writing suggestions for this proposal now, as the server sees it. */
+  suggesting: boolean
   choices: ConflictChoices
   onChoose: (conflict: ProposalConflict, take: ProposalConflictChoice) => void
+  /** Whether the ontology names a merge skill this reader may run. */
   canSuggest: boolean
   canWrite: boolean
 }) {
   const { t } = useTranslation()
   const offersSuggestion = canSuggest && canWrite && conflicts.some(conflict => SUGGESTIBLE.has(conflict.field))
+  const picked = conflicts.filter(conflict => choices.has(conflictId(conflict))).length
   return (
     <section className="space-y-3 rounded-md border border-attention-border bg-attention-muted px-3 py-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
-          <h3 className="text-xs font-semibold text-attention-ink">{t('review.proposals.merge.title', { count: conflicts.length })}</h3>
+          <h3 className="flex items-center gap-2 text-xs font-semibold text-attention-ink">
+            {t('review.proposals.merge.title', { count: conflicts.length })}
+            <span className="font-normal text-muted-foreground">{t('review.proposals.merge.picked', { picked, count: conflicts.length })}</span>
+          </h3>
           <p className="text-xs text-foreground">{t('review.proposals.merge.lead')}</p>
         </div>
-        {offersSuggestion && <SuggestButton workspaceId={workspaceId} proposalId={proposalId} />}
+        {offersSuggestion && (
+          <SuggestButton workspaceId={workspaceId} proposalId={proposalId} suggesting={suggesting} again={suggestions.length > 0} />
+        )}
       </div>
       <ul className="space-y-3">
         {conflicts.map((conflict) => {
@@ -104,7 +132,7 @@ function ConflictRow({ conflict, suggestion, choice, onChoose, disabled }: {
   disabled: boolean
 }) {
   const { t } = useTranslation()
-  const [kind, id] = splitKey(conflict.key)
+  const target = changeTarget(conflict.key)
   const sides: { take: ProposalConflictChoice, value: string | null }[] = [
     { take: 'current', value: conflict.current },
     { take: 'proposed', value: conflict.proposed },
@@ -113,9 +141,12 @@ function ConflictRow({ conflict, suggestion, choice, onChoose, disabled }: {
   return (
     <li className="space-y-1.5">
       <p className="flex flex-wrap items-center gap-x-1.5 text-xs">
-        {kind === 'node' && conflict.current !== null
-          ? <NodeReferenceTag nodeId={id as NodeId} className="font-medium" />
-          : <span className="font-mono text-2xs">{id}</span>}
+        {choice
+          ? <Check aria-hidden className="size-3.5 text-success-ink" />
+          : <span aria-hidden className="size-3.5" />}
+        {target.kind === 'node' && conflict.current !== null
+          ? <NodeReferenceTag nodeId={target.id as NodeId} className="font-medium" />
+          : <span className="font-mono text-2xs">{target.id}</span>}
         <span className="text-muted-foreground">·</span>
         <span className="font-medium text-foreground">{t(`review.proposals.merge.field.${conflict.field}`)}</span>
       </p>
@@ -141,8 +172,10 @@ function ConflictRow({ conflict, suggestion, choice, onChoose, disabled }: {
               <span className="font-medium text-foreground">{t(CHOICE_LABEL[side.take])}</span>
               <span className="text-2xs text-muted-foreground">{t(CHOICE_HEADING[side.take])}</span>
             </span>
-            <span className="max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed text-foreground scrollbar-thin">
-              {sideText(conflict, side.take, side.value, t)}
+            <span className="max-h-64 overflow-y-auto scrollbar-thin">
+              {conflict.field === 'description' && side.value !== null
+                ? <Markdown text={side.value} />
+                : <span className="whitespace-pre-wrap leading-relaxed text-foreground">{sideText(conflict, side.take, side.value, t)}</span>}
             </span>
           </label>
         ))}
@@ -152,36 +185,27 @@ function ConflictRow({ conflict, suggestion, choice, onChoose, disabled }: {
 }
 
 /**
- * Starts the ontology's merge skill, and shows it working until the run ends.
- * The suggestions arrive on the proposal itself, which the workspace's events refresh.
+ * Starts the ontology's merge skill.
+ * Whether it is running comes from the server, so a remount or a second tab cannot start it twice,
+ * and the suggestions arrive on the proposal, which the run's completion refreshes.
  */
-function SuggestButton({ workspaceId, proposalId }: { workspaceId: string, proposalId: string }) {
+function SuggestButton({ workspaceId, proposalId, suggesting, again }: { workspaceId: string, proposalId: string, suggesting: boolean, again: boolean }) {
   const { t } = useTranslation()
-  const [runId, setRunId] = useState<string | null>(null)
-  const runs = useRuns(runId ? workspaceId : undefined)
-  const run = runId ? runs.data?.items.find(item => item.runId === runId) : undefined
-  const running = runId !== null && (run === undefined || run.completedAt === undefined)
-  const failed = run?.completedAt !== undefined && run.exitCode !== 0
+  const queryClient = useQueryClient()
   const start = useMutation({
     mutationFn: () => api.startMergeSuggestion(workspaceId, proposalId),
-    onSuccess: started => setRunId(started.runId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.proposalMerge(workspaceId, proposalId) }),
   })
+  const busy = start.isPending || suggesting
   return (
     <div className="flex flex-col items-end gap-1">
-      <Button variant="outline" size="sm" disabled={start.isPending || running} onClick={() => start.mutate()}>
-        {start.isPending || running ? <Loader2 className="animate-spin" /> : <Sparkles />}
-        {running ? t('review.proposals.merge.suggesting') : t('review.proposals.merge.suggest')}
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => start.mutate()}>
+        {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+        {busy ? t('review.proposals.merge.suggesting') : again ? t('review.proposals.merge.suggestAgain') : t('review.proposals.merge.suggest')}
       </Button>
-      {(failed || start.error) && (
-        <p role="alert" className="text-2xs text-danger-ink">{start.error?.message ?? t('review.proposals.merge.suggestFailed')}</p>
-      )}
+      {start.error && <p role="alert" className="text-2xs text-danger-ink">{start.error.message}</p>}
     </div>
   )
-}
-
-function splitKey(key: string): ['node' | 'edge', string] {
-  const at = key.indexOf(':')
-  return [key.slice(0, at) === 'edge' ? 'edge' : 'node', key.slice(at + 1)]
 }
 
 /** A side's value as a reader sees it, with absence said in words. */

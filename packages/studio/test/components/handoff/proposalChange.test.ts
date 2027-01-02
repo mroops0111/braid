@@ -1,7 +1,7 @@
 import type { EdgeTypeId, GraphEdge, GraphNode, GraphOperation, ModelSnapshot, NodeId, SourceId, ValidationIssue } from '@braidhq/schema'
 import { makeEdge, makeNode } from '@braidhq/test-utils'
 import { describe, expect, it } from 'vitest'
-import { describeProposalChange, descriptionExcerpt } from '../../../src/components/handoff/proposalChange'
+import { changeTarget, describeProposalChange, descriptionExcerpt } from '../../../src/components/handoff/proposalChange'
 
 function node(id: string, extra: Partial<GraphNode> = {}): GraphNode {
   return makeNode(id, {
@@ -98,5 +98,13 @@ describe('descriptionExcerpt', () => {
   it('previews only the opening paragraph, so a section heading never runs into it', () => {
     const description = 'Records **who** did what.\nAdmins read it.\n\n## Problem\n\nWithout it nothing is traced.'
     expect(descriptionExcerpt(description)).toBe('Records who did what. Admins read it.')
+  })
+})
+
+describe('changeTarget', () => {
+  // An id may itself hold a colon, so only the first one separates the kind.
+  it('reads the kind and the id from a change key', () => {
+    expect(changeTarget('node:ctx.chat')).toEqual({ kind: 'node', id: 'ctx.chat' })
+    expect(changeTarget('edge:a:b')).toEqual({ kind: 'edge', id: 'a:b' })
   })
 })

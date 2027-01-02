@@ -2,7 +2,6 @@ import type { GraphOperation, ModelSnapshot, Proposal, ProposalConflict, Validat
 import type { UseMutationResult } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
-import type { ConflictChoices } from './ConflictPanel'
 import type { PlacedNode, Placement } from './placement'
 import type { ProposalChange } from './proposalChange'
 import type { HandoffReceipt } from './receipt'
@@ -32,20 +31,20 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { firstSentence } from '@/lib/prose'
-import { queryKeys, useModelSnapshot, useProposalMerge, useProposalValidation } from '@/lib/queries'
+import { queryKeys, useModelSnapshot, useProposalMerge, useProposalValidation, useSkills } from '@/lib/queries'
 import { useControllableState } from '@/lib/useControllableState'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { cn } from '@/lib/utils'
 import { useWorkspacePolicy } from '@/policy'
-import { conflictId, ConflictPanel, resolutionsFor } from './ConflictPanel'
+import { ConflictPanel, resolutionsFor, useConflictChoices } from './ConflictPanel'
 import { NO_PLACEMENT, placeProposal } from './placement'
-import { describeProposalChange } from './proposalChange'
+import { changeTarget, describeProposalChange } from './proposalChange'
 import { isDriftIssue, IssueList, IssueMarks, ProposalChangeList } from './ProposalChangeList'
 
 const EMPTY_SNAPSHOT: ModelSnapshot = { nodes: [], edges: [] }
 const NO_ISSUES: readonly ValidationIssue[] = []
 const NO_CONFLICTS: readonly ProposalConflict[] = []
-const NO_MERGED: ReadonlySet<string> = new Set()
+const NO_IDS: ReadonlySet<string> = new Set()
 /** How many regions a header or a sentence names before it counts the rest. */
 const REGIONS_NAMED = 2
 /** Tailwind's `md`, from where the detail drawer covers only the map's right edge rather than all of it. */
@@ -79,7 +78,8 @@ export function ProposalDetail({
   // Apply and Reject are only meaningful while the proposal is pending.
   // Applied and rejected entries are read-only history.
   const isPending = proposal.status === 'pending'
-  const canWrite = useWorkspacePolicy(workspaceId).can('handoff.write')
+  const policy = useWorkspacePolicy(workspaceId)
+  const canWrite = policy.can('handoff.write')
 
   const validation = useProposalValidation(workspaceId, isPending ? proposal.id : null)
   const issues = validation.data?.issues ?? NO_ISSUES
@@ -91,10 +91,14 @@ export function ProposalDetail({
   const merge = useProposalMerge(workspaceId, isPending ? proposal.id : null)
   const operations = (isPending ? merge.data?.operations : undefined) ?? proposal.operations
   const conflicts = merge.data?.conflicts ?? NO_CONFLICTS
-  const merged = useMemo(() => mergedIds(merge.data?.outcomes), [merge.data?.outcomes])
+  const merged = useMemo(() => idsWith(merge.data?.outcomes, 'merged'), [merge.data?.outcomes])
+  const conflicted = useMemo(() => idsWith(merge.data?.outcomes, 'conflict'), [merge.data?.outcomes])
   const converged = merge.data?.outcomes.filter(item => item.outcome === 'converged').length ?? 0
-  const [choices, setChoices] = useState<ConflictChoices>(new Map())
-  useEffect(() => setChoices(new Map()), [proposal.id])
+  const [choices, choose] = useConflictChoices(proposal.id)
+  // Offered only to a reader who may run the skill the ontology names, the check the server makes when it starts.
+  const skills = useSkills(merge.data?.suggestionSkillId ? workspaceId : undefined)
+  const suggestionSkill = skills.data?.items.find(skill => skill.id === merge.data?.suggestionSkillId)
+  const canSuggest = suggestionSkill !== undefined && policy.can('skill.run', { skill: suggestionSkill.frontmatter, skillId: suggestionSkill.id })
   const suggestions = merge.data?.suggestions ?? []
   const resolutions = resolutionsFor(conflicts, choices, suggestions)
   const unresolved = conflicts.length - resolutions.length
@@ -160,6 +164,7 @@ export function ProposalDetail({
           workspaceId={workspaceId}
           operations={operations}
           merged={merged}
+          conflicted={conflicted}
           change={change}
           snapshotLoading={snapshot.isLoading}
           {...(hasMoreRationale ? { rationale: proposal.rationale } : {})}
@@ -174,9 +179,10 @@ export function ProposalDetail({
                   proposalId={proposal.id}
                   conflicts={conflicts}
                   suggestions={suggestions}
+                  suggesting={merge.data?.suggesting ?? false}
                   choices={choices}
-                  onChoose={(conflict, take) => setChoices(held => new Map(held).set(conflictId(conflict), take))}
-                  canSuggest={merge.data?.canSuggest ?? false}
+                  onChoose={choose}
+                  canSuggest={canSuggest}
                   canWrite={canWrite}
                 />
               )}
@@ -528,12 +534,14 @@ export type PreviewView = 'list' | 'graph'
  * From `xl` there is room for both, side by side, so the change reads as a change to the graph without a click.
  * Narrower, they share the pane behind a tab, the list first since it shows the whole effect.
  */
-function ProposalPreview({ workspaceId, operations, merged, change, snapshotLoading, rationale, before: leading, after: trailing, view: controlledView, onViewChange }: {
+function ProposalPreview({ workspaceId, operations, merged, conflicted, change, snapshotLoading, rationale, before: leading, after: trailing, view: controlledView, onViewChange }: {
   workspaceId: string
   /** What applying writes, which for a pending proposal is its merge onto the graph as it stands. */
   operations: readonly GraphOperation[]
   /** Nodes and edges the merge folded into what the graph already holds. */
   merged: ReadonlySet<string>
+  /** Nodes and edges with a conflict the panel above settles. */
+  conflicted: ReadonlySet<string>
   change: ProposalChange
   snapshotLoading: boolean
   rationale?: string
@@ -602,7 +610,7 @@ function ProposalPreview({ workspaceId, operations, merged, change, snapshotLoad
         {leading}
         {snapshotLoading
           ? <p className="text-xs text-muted-foreground">{t('review.proposals.readingGraph')}</p>
-          : <ProposalChangeList change={change} merged={merged} {...(rationale ? { rationale } : {})} />}
+          : <ProposalChangeList change={change} merged={merged} conflicted={conflicted} {...(rationale ? { rationale } : {})} />}
         {trailing}
       </div>
     </div>
@@ -730,9 +738,9 @@ function ProposalPreview({ workspaceId, operations, merged, change, snapshotLoad
   )
 }
 
-/** The ids of nodes and edges the merge folded into what the graph already holds. */
-function mergedIds(outcomes: readonly { key: string, outcome: string }[] | undefined): ReadonlySet<string> {
+/** The ids of the nodes and edges the merge gave this outcome. */
+function idsWith(outcomes: readonly { key: string, outcome: string }[] | undefined, outcome: string): ReadonlySet<string> {
   if (!outcomes)
-    return NO_MERGED
-  return new Set(outcomes.filter(item => item.outcome === 'merged').map(item => item.key.slice(item.key.indexOf(':') + 1)))
+    return NO_IDS
+  return new Set(outcomes.filter(item => item.outcome === outcome).map(item => changeTarget(item.key).id))
 }
