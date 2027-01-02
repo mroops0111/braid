@@ -1,5 +1,35 @@
 export const review = {
   proposals: {
+    merge: {
+      title: '{count, plural, one {# conflict with the graph} other {# conflicts with the graph}}',
+      lead: 'The graph changed after this proposal was written. Pick which value stands for each, then apply.',
+      current: 'Keep current',
+      proposed: 'Take proposed',
+      suggested: 'Take suggestion',
+      currentHeading: 'Current',
+      proposedHeading: 'Proposed',
+      suggestedHeading: 'Merge suggestion',
+      absent: 'No longer in the graph',
+      removedByProposal: 'Removed by this proposal',
+      unset: 'Not set',
+      field: {
+        presence: 'Presence',
+        type: 'Type',
+        name: 'Name',
+        description: 'Description',
+        status: 'Status',
+        fromNodeId: 'From',
+        toNodeId: 'To',
+      },
+      suggest: 'Suggest merge',
+      suggestAgain: 'Suggest merge again',
+      picked: '{picked} of {count} picked',
+      conflictAbove: 'Conflict, settled above',
+      suggesting: 'Suggesting merge…',
+      mergedIntoExisting: 'Merged into existing',
+      converged: '{count, plural, one {# change is already in the graph, skipped} other {# changes are already in the graph, skipped}}',
+      unresolved: '{count, plural, one {Pick a value for # conflict first} other {Pick a value for # conflicts first}}',
+    },
     // Empty-state copy keyed by the status filter (pending, applied, rejected).
     empty: {
       pending: {

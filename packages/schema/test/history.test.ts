@@ -20,6 +20,7 @@ describe('CommitKind', () => {
       'proposal-submit',
       'proposal-apply',
       'proposal-reject',
+      'proposal-suggest',
       'clarification-submit',
       'clarification-answer',
       'clarification-apply',

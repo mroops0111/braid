@@ -8,7 +8,7 @@ The package is an `OntologyPlugin` for DDD. It says what a DDD graph is made of,
 
 - **The Vocabulary**: Eight node types (bounded context, aggregate, command, query, event, rule, actor, policy) and fifteen edge types, each tagged with the sub-domain and canonical source it comes from.
 - **The Skills**: The `ddd:scan`, `ddd:extract`, `ddd:clarify`, and `ddd:reconcile` SKILL.md prompts, plus the shared reference docs they all consult. Each directory is the bare verb, the `ddd` namespace comes from the ontology. Each declares its `order` and its `label`, which is what Build reads to draw the pipeline across the top.
-- **The Binding**: The required source roles, and the batch and reactor loop that drives per-unit extraction with periodic reconcile checkpoints.
+- **The Binding**: The required source roles, the batch and reactor loop that drives per-unit extraction with periodic reconcile checkpoints, and the merge suggestion, which points `ddd:reconcile merge <proposal-id>` at a pending proposal's conflicting name or description.
 
 ## Structure
 
@@ -23,11 +23,11 @@ skills/
 ├── scan/       decompose a codebase into extraction units when no intent docs exist
 ├── extract/    per-unit extraction prompt
 ├── clarify/    clarification prompt
-├── reconcile/  merge concepts split across slices, cross-link them, and validate the whole graph
+├── reconcile/  merge concepts split across slices, cross-link them, validate the whole graph, and write merge suggestions
 └── shared/     reference docs every prompt consults
 ```
 
-- **DDDOntology**: The single `defineOntologyPlugin` call. Node and edge types with their labels, colors, and render hints, the required source roles, the skills, and the batch binding.
+- **DDDOntology**: The single `defineOntologyPlugin` call. Node and edge types with their labels, colors, and render hints, the required source roles, the skills, the batch binding, and the merge-suggestion binding.
 - **types**: The closed `DDDNodeType` and `DDDEdgeType` enums, the type-level mirror of the ids declared in the ontology.
 - **skills**: The SKILL.md prompts. DDD-specific reasoning lives here rather than in core, so a different worldview cannot inherit it.
 

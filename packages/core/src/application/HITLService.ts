@@ -5,8 +5,11 @@ import type {
   ClarificationCreate,
   ClarificationId,
   CommitMessage,
+  CommitSha,
   GraphOperation,
+  ProposalConflictResolution,
   ProposalId,
+  ProposalMergeSuggestion,
   RunRecord,
   SkillRunId,
   SourceUnit,
@@ -16,6 +19,7 @@ import type {
 import type { Clock } from '../domain/Clock.js'
 import type { WorkspaceHistory } from '../domain/history/WorkspaceHistory.js'
 import type { ClarificationRepository } from '../domain/hitl/ClarificationRepository.js'
+import type { ProposalMergeResult } from '../domain/hitl/mergeProposal.js'
 import type { ProposalFiling } from '../domain/hitl/Proposal.js'
 import type { ProposalRepository } from '../domain/hitl/ProposalRepository.js'
 import type { RunSubmissionRule } from '../domain/hitl/runSubmission.js'
@@ -32,7 +36,9 @@ import type { WorkspaceEventBus } from './WorkspaceEventBus.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import { SourceId, UserId } from '@braidhq/schema'
 import { ConflictError, ValidationError } from '../domain/errors.js'
+import { headCommit } from '../domain/history/WorkspaceHistory.js'
 import { Clarification } from '../domain/hitl/Clarification.js'
+import { mergeProposal } from '../domain/hitl/mergeProposal.js'
 import { Proposal, UNNAMED_SKILL_MESSAGE } from '../domain/hitl/Proposal.js'
 import { clarificationSubmission, proposalSubmission } from '../domain/hitl/runSubmission.js'
 import { proposalsSupersededBy } from '../domain/hitl/supersession.js'
@@ -42,6 +48,21 @@ import { sourceUnitsForRun } from '../domain/source/sourceUnitsForRun.js'
 import { noopUserDirectory } from '../domain/users/UserDirectory.js'
 import { enrichCommitAuthor } from './enrichCommitAuthor.js'
 import { WorkspaceLock } from './WorkspaceLock.js'
+
+/** A proposal merged onto the graph as it stands. */
+export interface MergedProposal extends ProposalMergeResult {
+  /** The commit whose graph it was merged onto. Absent with no history. */
+  readonly headCommit?: CommitSha
+}
+
+/** A merge suggestion as it is written, before the server stamps when and by whom. */
+export type ProposalMergeSuggestionInput = Pick<ProposalMergeSuggestion, 'key' | 'field' | 'value'>
+
+/** Who writes a merge suggestion: a person, or a run acting for one. */
+export interface SuggestionAuthor {
+  readonly userId: UserId
+  readonly skillRunId?: SkillRunId
+}
 
 // Generic system author for submit commits, until account management supplies real per-user attribution.
 const SUBMIT_USER_ID = UserId.parse('braid-skill')
@@ -198,6 +219,7 @@ export class HITLService {
       ...(submission.clarificationId ? { clarificationId: submission.clarificationId } : {}),
       ...(submission.skillRunId ? { skillRunId: submission.skillRunId } : {}),
       ...(sourceUnits.length > 0 ? { sourceUnits } : {}),
+      ...(submission.baseCommit ? { baseCommit: submission.baseCommit } : {}),
       owner: submission.submitterId ?? 'system',
       ...(submitter?.displayName ? { ownerDisplayName: submitter.displayName } : {}),
       ...(submitter?.kind ? { ownerKind: submitter.kind } : {}),
@@ -286,14 +308,35 @@ export class HITLService {
     })
   }
 
-  async applyProposal(proposalId: ProposalId, userId: UserId): Promise<Proposal> {
+  /**
+   * The proposal carried onto the graph as it stands, with what still needs a person.
+   * Read without the lock, so it is a preview. Apply merges again under the lock.
+   */
+  async mergeOf(proposalId: ProposalId): Promise<MergedProposal> {
+    const proposal = await this.deps.proposalRepository.load(proposalId)
+    const workspace = await this.deps.workspaceService.findById(proposal.workspaceId)
+    return this.mergeOnto(workspace, proposal, [])
+  }
+
+  /**
+   * Applies the proposal merged onto the graph as it stands, refused while a conflict is left unsettled.
+   * The applied proposal records the operations it wrote and the commit it landed on.
+   */
+  async applyProposal(proposalId: ProposalId, userId: UserId, resolutions: readonly ProposalConflictResolution[] = []): Promise<Proposal> {
     // Outer load discovers the workspace for the lock key. The inner load is the authoritative read post-lock.
     const initial = await this.deps.proposalRepository.load(proposalId)
     return this.withLockedWorkspace(initial.workspaceId, async (workspace) => {
       const proposal = await this.deps.proposalRepository.load(proposalId)
-      const applied = proposal.markApplied(userId, this.deps.clock.now())
-      await this.assertOperationsValid(proposal.workspaceId, [...proposal.operations])
-      await this.deps.modelRepository.applyOperations(proposal.workspaceId, [...proposal.operations])
+      assertSuggestionsExist(proposal, resolutions)
+      const merged = await this.mergeOnto(workspace, proposal, resolutions)
+      if (merged.conflicts.length > 0)
+        throw new ConflictError(`Proposal "${proposalId}" conflicts with the graph on ${merged.conflicts.map(conflict => `${conflict.key} ${conflict.field}`).join(', ')}. Send a resolution for each in \`resolutions\`, as the proposal's merge lists them.`)
+      const applied = proposal.markApplied(userId, this.deps.clock.now(), {
+        operations: merged.operations,
+        ...(merged.headCommit ? { baseCommit: merged.headCommit } : {}),
+      })
+      await this.assertOperationsValid(proposal.workspaceId, merged.operations)
+      await this.deps.modelRepository.applyOperations(proposal.workspaceId, merged.operations)
       await this.deps.proposalRepository.save(applied)
       await this.applyLinkedClarification(proposal)
       await this.commitWorkspaceChange(
@@ -309,6 +352,53 @@ export class HITLService {
       })
       return applied
     })
+  }
+
+  /**
+   * Keeps the fields a run wrote into one for a pending proposal, each replacing any held for the same field.
+   * Only a field the proposal conflicts on is kept, since a suggestion for anything else would never be offered.
+   */
+  async suggestMerge(proposalId: ProposalId, suggestions: readonly ProposalMergeSuggestionInput[], author: SuggestionAuthor): Promise<Proposal> {
+    const { skillRunId } = author
+    const initial = await this.deps.proposalRepository.load(proposalId)
+    return this.withLockedWorkspace(initial.workspaceId, async (workspace) => {
+      const proposal = await this.deps.proposalRepository.load(proposalId)
+      // Built first, so a settled proposal is refused as settled rather than as having no such conflict.
+      const suggestedAt = this.deps.clock.now()
+      const suggested = proposal.withMergeSuggestions(suggestions.map(item => ({ ...item, suggestedAt, ...(skillRunId ? { skillRunId } : {}) })))
+      const { conflicts } = await this.mergeOnto(workspace, proposal, [])
+      const stray = suggestions.filter(item => !conflicts.some(conflict => conflict.key === item.key && conflict.field === item.field))
+      if (stray.length > 0)
+        throw new ValidationError(`Proposal "${proposalId}" has no conflict on ${stray.map(item => `${item.key} ${item.field}`).join(', ')}, so there is nothing to merge there.`)
+      await this.deps.proposalRepository.save(suggested)
+      await this.commitWorkspaceChange(workspace, {
+        kind: 'proposal-suggest',
+        subject: `suggested a merge for ${proposalId}`,
+        // A run's writes are filed generically, as its submits are. A person's carry their own name.
+        userId: skillRunId ? SUBMIT_USER_ID : author.userId,
+        proposalId,
+      })
+      this.deps.eventBus?.publish({
+        type: 'proposal.updated',
+        workspaceId: proposal.workspaceId,
+        proposalId,
+        at: suggestedAt,
+      })
+      return suggested
+    })
+  }
+
+  /**
+   * The proposal merged onto the graph as it stands, measured against the graph at its base commit,
+   * or against the graph as it stands when no base was recorded.
+   */
+  private async mergeOnto(workspace: Workspace, proposal: Proposal, resolutions: readonly ProposalConflictResolution[]): Promise<MergedProposal> {
+    const { history } = this.deps
+    const current = await this.deps.modelRepository.load(proposal.workspaceId)
+    const base = proposal.baseCommit && history ? await history.readGraphAtCommit(workspace, proposal.baseCommit) : current
+    const head = history ? await headCommit(history, workspace) : undefined
+    const merged = mergeProposal({ base, current, operations: proposal.operations, resolutions, suggestions: proposal.mergeSuggestions })
+    return { ...merged, ...(head ? { headCommit: head } : {}) }
   }
 
   // Close the clarification a proposal resolved, if any, once the change lands.
@@ -563,4 +653,15 @@ export class HITLService {
       at: this.deps.clock.now(),
     })
   }
+}
+
+/**
+ * Refuses a resolution that takes a suggestion nobody wrote.
+ * Left in, it would settle nothing, and the refusal would name the conflict rather than the missing suggestion.
+ */
+function assertSuggestionsExist(proposal: Proposal, resolutions: readonly ProposalConflictResolution[]): void {
+  const missing = resolutions.filter(resolution => resolution.take === 'suggested'
+    && !proposal.mergeSuggestions.some(suggestion => suggestion.key === resolution.key && suggestion.field === resolution.field))
+  if (missing.length > 0)
+    throw new ValidationError(`Proposal "${proposal.id}" holds no merge suggestion for ${missing.map(resolution => `${resolution.key} ${resolution.field}`).join(', ')}, so it cannot be taken.`)
 }

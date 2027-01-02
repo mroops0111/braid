@@ -1,4 +1,5 @@
 import type {
+  CommitSha,
   EdgeId,
   GraphOperation,
   ModelSnapshot,
@@ -18,6 +19,7 @@ import type {
 import type { ProposalFiling } from './Proposal.js'
 import { ValidationError } from '../errors.js'
 import { UNNAMED_SKILL_MESSAGE } from './Proposal.js'
+import { changeKeyOf, foldChange, inApplyOrder, setFields } from './proposalChange.js'
 
 /**
  * Who is writing a draft.
@@ -32,16 +34,6 @@ export type DraftAuthor
 
 /** What a proposal is filed with, taken from a finished draft, which always knows its id and who files it. */
 export type DraftSubmission = Omit<ProposalFiling, 'workspaceId' | 'id' | 'submitterId'> & { readonly id: ProposalId, readonly submitterId: UserId }
-
-// The order operations are applied in. Additions come before what needs them, and node removals last.
-const OPERATION_RANK: Record<ProposalChange['operation'], number> = {
-  removeEdge: 0,
-  addNode: 1,
-  updateNode: 2,
-  addEdge: 3,
-  updateEdge: 4,
-  removeNode: 5,
-}
 
 /** The run behind an author, when there is one. */
 export function runOf(author: DraftAuthor): SkillRunId | undefined {
@@ -63,11 +55,6 @@ export function sameAuthor(one: DraftAuthor, other: DraftAuthor): boolean {
   }
 }
 
-/** The key a change on this node or edge is held under. */
-export function changeKey(target: { readonly nodeId: NodeId } | { readonly edgeId: EdgeId }): ProposalChangeKey {
-  return 'nodeId' in target ? `node:${target.nodeId}` : `edge:${target.edgeId}`
-}
-
 /**
  * A proposal still being written, held as one change per node or edge.
  *
@@ -81,13 +68,17 @@ export class ProposalDraft {
     readonly author: DraftAuthor,
     private readonly fields: ProposalDraftCreate,
     private readonly changes: ReadonlyMap<ProposalChangeKey, ProposalChange>,
+    private readonly baseCommit: CommitSha | undefined,
   ) {}
 
-  /** A run is known by its credential, so only a person writing without one names the skill. */
-  static open(input: { id: ProposalId, workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate }): ProposalDraft {
+  /**
+   * A run is known by its credential, so only a person writing without one names the skill.
+   * `baseCommit` is the commit whose graph the author writes against, absent before the workspace has history.
+   */
+  static open(input: { id: ProposalId, workspaceId: WorkspaceId, author: DraftAuthor, fields: ProposalDraftCreate, baseCommit?: CommitSha }): ProposalDraft {
     if (input.author.kind === 'person' && !input.fields.generatedBy)
       throw new ValidationError(UNNAMED_SKILL_MESSAGE)
-    return new ProposalDraft(input.id, input.workspaceId, input.author, input.fields, new Map())
+    return new ProposalDraft(input.id, input.workspaceId, input.author, input.fields, new Map(), input.baseCommit)
   }
 
   get changeCount(): number { return this.changes.size }
@@ -107,7 +98,7 @@ export class ProposalDraft {
    * Any other change replaces what was held, so a caller corrects a node by sending it again.
    */
   put(changes: readonly ProposalChange[]): { draft: ProposalDraft, keys: ProposalChangeKey[] } {
-    const keys = changes.map(keyOf)
+    const keys = changes.map(changeKeyOf)
     const repeated = keys.filter((key, index) => keys.indexOf(key) !== index)
     if (repeated.length > 0)
       throw new ValidationError(`One call changes ${[...new Set(repeated)].join(', ')} more than once. Send one change per node or edge.`)
@@ -115,7 +106,7 @@ export class ProposalDraft {
     changes.forEach((change, index) => {
       const key = keys[index]!
       const held = next.get(key)
-      next.set(key, held ? fold(held, change) : change)
+      next.set(key, held ? foldChange(held, change) : change)
     })
     return { draft: this.with(this.fields, next), keys }
   }
@@ -157,10 +148,9 @@ export class ProposalDraft {
    * The changes as operations, in an order the graph can apply in one pass.
    *
    * Nodes are added before the edges that need them, and an edge is changed before a node it leaves is removed.
-   * The rank is a record over every kind, so a new kind of change cannot be added without being placed.
    */
   toOperations(): GraphOperation[] {
-    return [...this.changes.values()].sort((left, right) => OPERATION_RANK[left.operation] - OPERATION_RANK[right.operation])
+    return inApplyOrder([...this.changes.values()])
   }
 
   /** What the proposal is filed with. A draft with no changes has nothing to file. */
@@ -174,6 +164,7 @@ export class ProposalDraft {
       operations: this.toOperations(),
       submitterId: this.author.userId,
       ...(skillRunId ? { skillRunId } : {}),
+      ...(this.baseCommit ? { baseCommit: this.baseCommit } : {}),
     }
   }
 
@@ -187,56 +178,8 @@ export class ProposalDraft {
   }
 
   private with(fields: ProposalDraftCreate, changes: ReadonlyMap<ProposalChangeKey, ProposalChange>): ProposalDraft {
-    return new ProposalDraft(this.id, this.workspaceId, this.author, fields, changes)
+    return new ProposalDraft(this.id, this.workspaceId, this.author, fields, changes, this.baseCommit)
   }
-}
-
-function keyOf(change: ProposalChange): ProposalChangeKey {
-  switch (change.operation) {
-    case 'addNode':
-      return changeKey({ nodeId: change.payload.id })
-    case 'updateNode':
-    case 'removeNode':
-      return changeKey({ nodeId: change.nodeId })
-    case 'addEdge':
-      return changeKey({ edgeId: change.payload.id })
-    case 'updateEdge':
-    case 'removeEdge':
-      return changeKey({ edgeId: change.edgeId })
-  }
-}
-
-/**
- * The change that results from putting `next` where `held` already stands for the same target.
- *
- * An update is applied on top of what is held, the way the graph would apply the two in turn.
- * Updating something the draft removes contradicts the draft, so it is refused.
- */
-function fold(held: ProposalChange, next: ProposalChange): ProposalChange {
-  switch (next.operation) {
-    case 'updateNode':
-      if (held.operation === 'addNode')
-        return { ...held, payload: { ...held.payload, ...setFields(withoutId(next.patch)) } }
-      if (held.operation === 'updateNode')
-        return { ...held, patch: { ...held.patch, ...setFields(next.patch) } }
-      throw new ValidationError(`The draft removes node "${next.nodeId}", so it cannot also update it. Drop the removal first.`)
-    case 'updateEdge':
-      if (held.operation === 'addEdge')
-        return { ...held, payload: { ...held.payload, ...setFields(withoutId(next.patch)) } }
-      if (held.operation === 'updateEdge')
-        return { ...held, patch: { ...held.patch, ...setFields(next.patch) } }
-      throw new ValidationError(`The draft removes edge "${next.edgeId}", so it cannot also update it. Drop the removal first.`)
-    case 'addNode':
-    case 'removeNode':
-    case 'addEdge':
-    case 'removeEdge':
-      return next
-  }
-}
-
-function withoutId<T extends { id?: unknown }>(patch: T): Omit<T, 'id'> {
-  const { id: _id, ...rest } = patch
-  return rest
 }
 
 /** The edge a change adds or updates and the nodes it ends at afterwards, or nothing for any other kind of change. */
@@ -255,9 +198,4 @@ function edgeEnds(change: ProposalChange, snapshot: ModelSnapshot): { edgeId: Ed
     case 'removeEdge':
       return undefined
   }
-}
-
-/** A patch's fields with the ones it leaves unset taken out, so spreading it never clears a field. */
-function setFields<T extends object>(patch: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
-  return Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> }
 }

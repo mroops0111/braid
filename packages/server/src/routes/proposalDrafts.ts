@@ -1,5 +1,5 @@
 import type { DraftAuthor, ProposalDraftService } from '@braidhq/core'
-import type { Context, MiddlewareHandler } from 'hono'
+import type { Context } from 'hono'
 import type { RunOutputGate } from '../infrastructure/skill/RunOutputGate.js'
 import {
   Proposal,
@@ -13,7 +13,7 @@ import {
 } from '@braidhq/schema'
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi'
 import { getSkillRunId, getUserId } from '../middleware/auth.js'
-import { requirePermission } from '../middleware/workspaceAccess.js'
+import { requireRunOrPermission } from '../middleware/workspaceAccess.js'
 import { getWorkspaceId } from '../middleware/workspaceId.js'
 import { ForbiddenResponse, forRuns, NotFoundResponse, ProblemJsonResponseContent, ValidationFailureResponse, WorkspaceIdParam } from './_shared.js'
 
@@ -187,17 +187,8 @@ const discardProposalDraftRoute = createRoute(forRuns({
   },
 }, ['build']))
 
-/**
- * A person files a proposal only with the right to settle one.
- *
- * A run is let through, since starting it already passed `skill.run` for its skill.
- */
-const handoffWrite = requirePermission('handoff.write')
-const runOrHandoffWriter: MiddlewareHandler = async (context, next) => {
-  if (getSkillRunId(context))
-    return next()
-  return handoffWrite(context, next)
-}
+// A person files a proposal only with the right to settle one.
+const runOrHandoffWriter = requireRunOrPermission('handoff.write')
 
 export function createProposalDraftsRouter(deps: ProposalDraftsRouterDeps): OpenAPIHono {
   const router = new OpenAPIHono()

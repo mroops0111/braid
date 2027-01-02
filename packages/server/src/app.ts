@@ -273,6 +273,8 @@ export function createApp(deps: AppDependencies, options: AppOptions = {}): Open
     modelRepository: deps.modelRepository,
     modelValidationService: deps.modelValidationService,
     workspaceService: deps.workspaceService,
+    mergeSuggestionService: deps.mergeSuggestionService,
+    ...(deps.skillRegistry ? { skillRegistry: deps.skillRegistry } : {}),
   }))
   workspaceScoped.route('/clarifications', createClarificationRouter({
     hitlService: deps.hitlService,

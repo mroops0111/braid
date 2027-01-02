@@ -11,6 +11,7 @@ export const CommitKind = z.enum([
   'proposal-submit',
   'proposal-apply',
   'proposal-reject',
+  'proposal-suggest',
   'clarification-submit',
   'clarification-answer',
   'clarification-apply',

@@ -5,7 +5,7 @@ import type { WorkspaceRegistryFile } from '../infrastructure/workspace/Workspac
 import type { Capability, ViewerContext } from '../policy/index.js'
 import { ForbiddenError } from '@braidhq/core'
 import { defaultPermissionRegistry, resolveViewer } from '../policy/index.js'
-import { getUserId } from './auth.js'
+import { getSkillRunId, getUserId } from './auth.js'
 import { getWorkspaceId } from './workspaceId.js'
 
 /**
@@ -105,6 +105,19 @@ export function requirePermission(
       return forbid(`Your role cannot perform "${capability}".`)
     await next()
     return undefined
+  }
+}
+
+/**
+ * A run is let through, since starting it already passed `skill.run` for its skill.
+ * A person needs the capability, as with `requirePermission`.
+ */
+export function requireRunOrPermission(capability: Capability): MiddlewareHandler {
+  const gate = requirePermission(capability)
+  return async (context, next) => {
+    if (getSkillRunId(context))
+      return next()
+    return gate(context, next)
   }
 }
 

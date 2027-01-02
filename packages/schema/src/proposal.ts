@@ -1,12 +1,14 @@
 import { z } from 'zod'
 import {
   ClarificationId,
+  CommitSha,
   EdgeId,
   ExternalReference,
   NodeId,
   ProposalId,
   SkillId,
   SkillRunId,
+  SourceReference,
   Timestamp,
   UserId,
   WorkspaceId,
@@ -120,6 +122,57 @@ export type GraphOperation = z.infer<typeof GraphOperation>
 export const ProposalStatus = z.enum(['pending', 'applied', 'rejected', 'superseded']).describe('Where the proposal stands. `pending` is waiting on a person, `applied` and `rejected` are what they decided, and `superseded` means a newer proposal from the same document replaced it before anyone decided, which happens only for a skill that declares it restates a document.')
 export type ProposalStatus = z.infer<typeof ProposalStatus>
 
+export const ProposalChangeKey = z.string().regex(/^(?:node|edge):.+$/).describe('Which change, as `node:<node id>` or `edge:<edge id>`, the id of the node or edge it targets.')
+export type ProposalChangeKey = z.infer<typeof ProposalChangeKey>
+
+/**
+ * A part of one node or edge that a proposal and the graph can disagree on.
+ *
+ * `presence` is whether the target exists at all, for a change to something removed since, or a removal of something changed since.
+ */
+export const ProposalConflictField = z.enum(['presence', 'type', 'name', 'description', 'status', 'fromNodeId', 'toNodeId']).describe('What the proposal and the graph disagree on. `presence` is whether the node or edge exists at all, and the rest are its fields.')
+export type ProposalConflictField = z.infer<typeof ProposalConflictField>
+
+/** The fields a merge suggestion can write, the ones that are prose rather than a choice. */
+export const ProposalSuggestibleField = ProposalConflictField.extract(['name', 'description']).describe('A field whose two versions can be written into one, rather than only picked between.')
+export type ProposalSuggestibleField = z.infer<typeof ProposalSuggestibleField>
+
+const conflictValue = (side: string): z.ZodNullable<z.ZodString> => z.string().nullable().describe(`The value ${side}. For \`presence\`, the target's name when it exists and null when it does not. For a field, null when it is unset.`)
+
+export const ProposalConflict = z.object({
+  key: ProposalChangeKey,
+  field: ProposalConflictField,
+  current: conflictValue('the graph holds now'),
+  proposed: conflictValue('the proposal would write'),
+}).describe('One field the graph changed since the proposal was written, in a way the proposal also changes, so a person picks which stands.').openapi('ProposalConflict')
+export type ProposalConflict = z.infer<typeof ProposalConflict>
+
+export const ProposalConflictEvidence = z.object({
+  key: ProposalChangeKey,
+  current: z.array(SourceReference).describe('The passages behind what the graph holds for this node or edge.'),
+  proposed: z.array(SourceReference).describe('The passages behind what the proposal writes for it.'),
+}).describe('The evidence on each side of a node or edge in conflict, so the two versions can be weighed without reading the whole proposal.').openapi('ProposalConflictEvidence')
+export type ProposalConflictEvidence = z.infer<typeof ProposalConflictEvidence>
+
+export const ProposalConflictChoice = z.enum(['current', 'proposed', 'suggested']).describe('Which value settles a conflict. `current` keeps what the graph holds, `proposed` takes the proposal\'s, and `suggested` takes the merge suggestion written for it.')
+export type ProposalConflictChoice = z.infer<typeof ProposalConflictChoice>
+
+export const ProposalConflictResolution = z.object({
+  key: ProposalChangeKey,
+  field: ProposalConflictField,
+  take: ProposalConflictChoice,
+}).describe('How one conflict is settled. One that no longer conflicts when the proposal is applied is ignored.').openapi('ProposalConflictResolution')
+export type ProposalConflictResolution = z.infer<typeof ProposalConflictResolution>
+
+export const ProposalMergeSuggestion = z.object({
+  key: ProposalChangeKey,
+  field: ProposalSuggestibleField,
+  value: z.string().min(1).describe('The two versions written as one, in the form the field takes.'),
+  skillRunId: SkillRunId.optional().describe('The run that wrote it, taken from its credential.'),
+  suggestedAt: Timestamp,
+}).describe('One conflicting field with its two versions written into one, for a person to take or leave.').openapi('ProposalMergeSuggestion')
+export type ProposalMergeSuggestion = z.infer<typeof ProposalMergeSuggestion>
+
 export const Proposal = HandoffOwner.extend({
   id: ProposalId,
   workspaceId: WorkspaceId,
@@ -151,6 +204,8 @@ export const Proposal = HandoffOwner.extend({
    * while the model reflected none of it.
    */
   sourceUnits: z.array(SourceUnit).optional(),
+  baseCommit: CommitSha.optional().describe('The workspace commit whose graph this was written against, or, once applied, the one it landed on. Absent on a proposal filed before it was recorded, which is then merged as if written against the graph as it stands.'),
+  mergeSuggestions: z.array(ProposalMergeSuggestion).optional().describe('Conflicting fields written into one by a run, at most one per field, the newest kept.'),
 }).describe('A set of graph changes waiting on a person to apply or reject.').openapi('Proposal')
 export type Proposal = z.infer<typeof Proposal>
 
@@ -173,7 +228,7 @@ export type ProposalChangeCounts = z.infer<typeof ProposalChangeCounts>
  * Operations carry every description and piece of evidence,
  * so a list of whole proposals outgrows what a run reads from one call.
  */
-export const ProposalSummary = Proposal.omit({ operations: true }).extend({
+export const ProposalSummary = Proposal.omit({ operations: true, mergeSuggestions: true }).extend({
   changeCounts: ProposalChangeCounts,
 }).describe('A proposal without its operations, counted by kind of change instead. Fetch the proposal by id to read its operations.').openapi('ProposalSummary')
 export type ProposalSummary = z.infer<typeof ProposalSummary>
@@ -227,9 +282,6 @@ export const ProposalChange = z.discriminatedUnion('operation', [
 ]).describe('One change to one node or one edge. `operation` says which kind, and the rest of the fields belong to that kind.').openapi('ProposalChange')
 export type ProposalChange = z.infer<typeof ProposalChange>
 
-export const ProposalChangeKey = z.string().regex(/^(?:node|edge):.+$/).describe('Which change in a draft, as `node:<node id>` or `edge:<edge id>`, the id of the node or edge it targets.')
-export type ProposalChangeKey = z.infer<typeof ProposalChangeKey>
-
 export const ProposalDraftCreate = ProposalCreate.pick({
   rationale: true,
   externalReferences: true,
@@ -273,3 +325,22 @@ export const ProposalDraft = ProposalDraftCreate.extend({
   })).describe('Every change the draft holds, with its key.'),
 }).describe('A proposal still being written. Nobody reviews it until it is submitted.').openapi('ProposalDraft')
 export type ProposalDraft = z.infer<typeof ProposalDraft>
+
+export const ProposalMergeOutcome = z.enum(['clean', 'merged', 'converged', 'conflict']).describe('How one change meets the graph as it stands. `clean` applies as written, `merged` was folded into what the graph already holds, `converged` is already true and is dropped, and `conflict` needs a person to pick.')
+export type ProposalMergeOutcome = z.infer<typeof ProposalMergeOutcome>
+
+export const ProposalMerge = z.object({
+  baseCommit: CommitSha.optional().describe('The commit the proposal was written against. Absent when it was filed before that was recorded.'),
+  headCommit: CommitSha.optional().describe('The commit whose graph it was merged onto, the latest. Absent before the workspace has any history.'),
+  operations: z.array(GraphOperation).describe('What applying would write now, with each unsettled conflict keeping the graph\'s value.'),
+  outcomes: z.array(z.object({
+    key: ProposalChangeKey,
+    outcome: ProposalMergeOutcome,
+  })).describe('How each change the proposal holds meets the graph, one per node or edge.'),
+  conflicts: z.array(ProposalConflict).describe('What a person must pick before the proposal applies. Empty when it applies as merged.'),
+  evidence: z.array(ProposalConflictEvidence).describe('Each node or edge in conflict with the passages behind both sides.'),
+  suggestions: z.array(ProposalMergeSuggestion).describe('Conflicting fields a run has written into one.'),
+  suggestionSkillId: SkillId.optional().describe('The skill the workspace\'s ontology names for writing merge suggestions. Absent when it names none, and then a person only picks a side.'),
+  suggesting: z.boolean().describe('Whether a run of that skill is writing suggestions for this proposal now.'),
+}).describe('A proposal merged onto the graph as it stands, with what still needs a person.').openapi('ProposalMerge')
+export type ProposalMerge = z.infer<typeof ProposalMerge>

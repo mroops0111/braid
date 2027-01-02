@@ -34,6 +34,12 @@ describe('dddOntology configuration', () => {
     expect(verbs).toEqual(['extract', 'clarify', 'reconcile', 'scan'])
   })
 
+  it('binds merge suggestions to reconcile, pointed at one proposal', () => {
+    const binding = dddOntology.mergeSuggestion
+    expect(binding?.skillId).toBe('ddd:reconcile')
+    expect(binding?.argsFor('proposal-abc' as never)).toBe('merge proposal-abc')
+  })
+
   it('binds the batch loop: extract per unit, reconcile as the chunked checkpoint, scan to derive units', () => {
     const batch = dddOntology.batch
     expect(batch?.perUnit.skillId).toBe('ddd:extract')

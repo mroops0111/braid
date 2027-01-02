@@ -301,3 +301,9 @@ export function descriptionExcerpt(markdown: string): string {
   const opening = markdown.trim().split(/\n\s*\n/)[0] ?? ''
   return opening.replace(/[*`#>]+/g, '').replace(/\s+/g, ' ').trim()
 }
+
+/** The node or edge a change key names, read from its `node:<id>` or `edge:<id>` form. */
+export function changeTarget(key: string): { kind: 'node' | 'edge', id: string } {
+  const at = key.indexOf(':')
+  return { kind: key.slice(0, at) === 'edge' ? 'edge' : 'node', id: key.slice(at + 1) }
+}

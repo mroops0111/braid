@@ -1,4 +1,5 @@
 import type {
+  CommitSha,
   ModelSnapshot,
   ProposalChange,
   ProposalChangeKey,
@@ -12,6 +13,7 @@ import type {
   ValidationIssue,
   WorkspaceId,
 } from '@braidhq/schema'
+import type { WorkspaceHistory } from '../domain/history/WorkspaceHistory.js'
 import type { Proposal } from '../domain/hitl/Proposal.js'
 import type { DraftAuthor } from '../domain/hitl/ProposalDraft.js'
 import type { ProposalDraftRepository } from '../domain/hitl/ProposalDraftRepository.js'
@@ -22,6 +24,7 @@ import type { ModelValidationService } from './ModelValidationService.js'
 import type { WorkspaceService } from './WorkspaceService.js'
 import type { WritingStyleService } from './WritingStyleService.js'
 import { ConflictError, NotFoundError } from '../domain/errors.js'
+import { headCommit } from '../domain/history/WorkspaceHistory.js'
 import { issuesWorthReporting } from '../domain/hitl/issuesWorthReporting.js'
 import { ProposalDraft, runOf } from '../domain/hitl/ProposalDraft.js'
 import { proposalSubmission } from '../domain/hitl/runSubmission.js'
@@ -45,6 +48,8 @@ export interface ProposalDraftServiceDeps {
   workspaceService: WorkspaceService
   /** Applies the writing style's mechanical fixes to the descriptions a draft holds, on each put and at submit. */
   writingStyle?: WritingStyleService
+  /** Names the commit a draft is written against, so its proposal can be merged onto a graph that moved since. Absent, drafts record none. */
+  history?: Pick<WorkspaceHistory, 'listCommits'>
 }
 
 /**
@@ -78,10 +83,17 @@ export class ProposalDraftService {
       const held = await this.deps.draftRepository.findOpen(input.workspaceId, input.author)
       if (held)
         throw new ConflictError(`Draft "${held.id}" is already open. Put changes into it, submit it, or discard it, rather than opening another.`)
-      const draft = ProposalDraft.open({ id: newProposalId(), ...input })
+      const baseCommit = await this.headCommit(input.workspaceId)
+      const draft = ProposalDraft.open({ id: newProposalId(), ...input, ...(baseCommit ? { baseCommit } : {}) })
       await this.deps.draftRepository.save(draft)
       return draft.toData()
     })
+  }
+
+  private async headCommit(workspaceId: WorkspaceId): Promise<CommitSha | undefined> {
+    if (!this.deps.history)
+      return undefined
+    return headCommit(this.deps.history, await this.deps.workspaceService.findById(workspaceId))
   }
 
   async get(workspaceId: WorkspaceId, draftId: ProposalId, caller: DraftAuthor): Promise<ProposalDraftData> {

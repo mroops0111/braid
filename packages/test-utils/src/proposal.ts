@@ -1,4 +1,4 @@
-import type { Actor, ClarificationId, NodeStatus, NodeTypeId, ProposalId, ProposalStatus, SkillId, SkillRunId, SourceRole, SourceUnit, Timestamp, WorkspaceId } from '@braidhq/schema'
+import type { Actor, ClarificationId, CommitSha, GraphOperation, NodeStatus, NodeTypeId, ProposalId, ProposalStatus, SkillId, SkillRunId, SourceRole, SourceUnit, Timestamp, WorkspaceId } from '@braidhq/schema'
 import { Proposal } from '@braidhq/core'
 import { mintTestId } from './ids.js'
 import { T0 } from './time.js'
@@ -21,6 +21,10 @@ export interface MakeProposalOptions {
   readonly sourceUnits?: readonly SourceUnit[]
   /** Whose it is. Defaults to `system`. */
   readonly owner?: Actor
+  /** What it changes, in place of the default single addNode. */
+  readonly operations?: readonly GraphOperation[]
+  /** The commit it was written against. Left off, it reads as filed before that was recorded. */
+  readonly baseCommit?: string
 }
 
 /**
@@ -35,16 +39,18 @@ export function makeProposal(workspaceId: WorkspaceId, opts: MakeProposalOptions
     id: (opts.id ?? mintTestId('p')) as ProposalId,
     workspaceId,
     status: opts.status ?? 'pending',
-    operations: [{
-      operation: 'addNode',
-      payload: {
-        type: 'command' as NodeTypeId,
-        name,
-        id: (opts.nodeId ?? mintTestId('n')) as never,
-        status: 'draft' as NodeStatus,
-        metadata: { sourceReferences: [], missingRoles: ['alpha' as SourceRole] },
-      },
-    }],
+    operations: opts.operations
+      ? [...opts.operations]
+      : [{
+          operation: 'addNode',
+          payload: {
+            type: 'command' as NodeTypeId,
+            name,
+            id: (opts.nodeId ?? mintTestId('n')) as never,
+            status: 'draft' as NodeStatus,
+            metadata: { sourceReferences: [], missingRoles: ['alpha' as SourceRole] },
+          },
+        }],
     generatedBy: (opts.generatedBy ?? 'extract') as SkillId,
     generatedAt: (opts.generatedAt ?? T0) as Timestamp,
     rationale: opts.rationale ?? 'add voidTask',
@@ -52,6 +58,7 @@ export function makeProposal(workspaceId: WorkspaceId, opts: MakeProposalOptions
     ...(opts.skillRunId ? { skillRunId: opts.skillRunId as SkillRunId } : {}),
     ...(opts.reviewedAt ? { reviewedAt: opts.reviewedAt as Timestamp } : {}),
     ...(opts.sourceUnits ? { sourceUnits: [...opts.sourceUnits] } : {}),
+    ...(opts.baseCommit ? { baseCommit: opts.baseCommit as CommitSha } : {}),
     owner: opts.owner ?? 'system',
   })
 }

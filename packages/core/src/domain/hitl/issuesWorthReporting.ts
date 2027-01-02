@@ -1,5 +1,5 @@
 import type { ProposalChangeKey, ValidationIssue } from '@braidhq/schema'
-import { changeKey } from './ProposalDraft.js'
+import { changeKey } from './proposalChange.js'
 
 /**
  * The issues a write reports, out of everything validation finds on the draft after it.
